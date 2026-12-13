@@ -44,6 +44,8 @@ def main():
         raise ValueError("Expected pinned LiteRT-LM runtime")
     if re.search(r"(?:io\.ktor|com\.squareup\.okhttp3|com\.google\.firebase|io\.sentry):", dependencies):
         raise ValueError("Unexpected server, HTTP or telemetry dependency")
+    if re.search(r"com\.google\.android\.play:(?:ai-delivery|asset-delivery):", dependencies):
+        raise ValueError("Unexpected Play model delivery integration")
     print(f"PASS {args.apk.name}: package, permissions, exported components, backup, "
           "runtime dependencies and ARM64 JNI library")
 

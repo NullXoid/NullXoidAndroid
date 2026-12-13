@@ -35,9 +35,9 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.05.00"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.material3:material3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1") {
-        // This foreground-only app owns import and inference lifecycle itself.
-        exclude(group = "androidx.work")
+        // File-based CPU inference does not use Play AI packs or their exported service.
+        exclude(group = "com.google.android.play", module = "ai-delivery")
     }
 }

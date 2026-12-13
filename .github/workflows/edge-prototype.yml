@@ -41,6 +41,8 @@ jobs:
           mkdir -p build/verified
           cp build/outputs/apk/debug/*.apk build/verified/NullXoidEdge-prototype-debug.apk
           cd build/verified
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$signer" verify --verbose --print-certs NullXoidEdge-prototype-debug.apk
           sha256sum *.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
