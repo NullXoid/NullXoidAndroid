@@ -16,6 +16,12 @@ The owner's phone report above covers the prototype. The M2 test suite uses synt
 
 Edge 0.3.0 (4) adds private chat, an optional model downloader and installed-model deletion. `com.nullxoid.android.models` is a separate owner-signed APK. Manual import and the original native samples remain available. Chat history and drafts use schema v3 inside SQLCipher and are included in portable backups. The publisher check matched both immutable model revisions, filenames, sizes, digests and license fields. [Model and chat instructions](MODELS.md)
 
+### M3 phone testing
+
+On December 13, 2026, the owner reported that creating, restoring, unlocking and locking the vault all appear to work on the phone. The restore target and the checks performed on the restored contents were unspecified. Previous fresh-install and failure-path results are tracked separately in the [verification report](VERIFICATION.md).
+
+The phone showed **Load on CPU** for Gemma 3 270M, confirming that Edge recognized an installed copy. The 1B downloader displayed **Publisher access was denied**. The owner reported signing in and accepting the terms in the browser. A successful 1B transfer back to Edge and an offline private reply on this phone still await confirmation.
+
 ## Current builds and evidence
 
 Install the M3 Edge APK for the vault, journal and private chat. M2 is available for reviewing the standalone vault milestone. Both Edge versions can coexist with the original prototype, and M3 updates an installed M2 vault in place. The optional Models APK has its own Android identity. Extract the individual APKs from the GitHub Actions artifacts below. All three APKs verified against the owner signing certificate.

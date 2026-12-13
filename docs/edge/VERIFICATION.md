@@ -31,7 +31,7 @@ The revised driver waits for a single focused Android credential editor, confirm
 
 ## Pending physical and external evidence
 
-The new vault and downloader have not been measured on the owner's physical phone in this development run. New real-weight JNI generation through a lock or a model switch, SoC/RAM performance, first-token latency, throughput, thermal response, memory pressure, physical biometric changes, packet-level capture, recent-app thumbnail sampling and manufacturer backup/device-transfer behavior have separate pending gates. The published Gemma weights require licensed Hub access. Both exact artifact endpoints returned HTTP 401 without credentials. The new downloader's real, authenticated publisher transfer remains pending. Its protocol, full-length rejection and resumable byte transport have separate automated coverage.
+The owner's subsequent [M3 phone test](PROGRESS.md#m3-phone-testing) covers vault creation, restore, unlock and lock. New real-weight JNI generation through a lock or a model switch, SoC/RAM performance, first-token latency, throughput, thermal response, memory pressure, physical biometric changes, packet-level capture, recent-app thumbnail sampling and manufacturer backup/device-transfer behavior have separate pending gates. The published Gemma weights require licensed Hub access. Both exact artifact endpoints returned HTTP 401 without credentials. The new downloader's real, authenticated publisher transfer remains pending. Its protocol, full-length rejection and resumable byte transport have separate automated coverage.
 
 ## Reproduce
 

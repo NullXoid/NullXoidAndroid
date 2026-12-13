@@ -11,6 +11,10 @@ The checked-in catalog binds each model to its publisher, immutable revision, ex
 
 Open the publisher’s model page to sign in and accept its access terms. [Gemma 3 270M](https://huggingface.co/litert-community/gemma-3-270m-it) · [Gemma 3 1B](https://huggingface.co/litert-community/Gemma3-1B-IT)
 
+If the 1B downloader shows **Publisher access was denied**, use the Hugging Face account that has access to `litert-community/Gemma3-1B-IT`. Open the token form in that browser, review the selected repository and read permission, then choose **Create token** and copy the entire `hf_` value. Paste it into **Optional Hugging Face read token** in NullXoid Models and tap **Download model**. The app clears the field after starting a request or leaving the screen. [Create a read token for the 1B model](https://huggingface.co/settings/tokens/new?tokenType=fineGrained&displayName=NullXoid-1B&repos=model%3Alitert-community%2FGemma3-1B-IT&repoPermissions=repo.content.read) · [Publisher’s token instructions](https://huggingface.co/docs/hub/security-tokens)
+
+To use the signed-in browser directly, save the pinned file, then open **Import model file** on the matching 1B row and select it in **Downloads**. [Download gemma3-1b-it-int4.litertlm](https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/6d54daa71cfbffba6b2843c08eeb1a27e7430bf0/gemma3-1b-it-int4.litertlm?download=true)
+
 1. In Edge, find a model and choose **Download with NullXoid Models**. Use the publisher button to review the model's access and license requirements. If Hugging Face requires authentication, obtain access and enter a read token into the downloader. The downloader keeps it in memory for that request and sends it only on the initial request to the approved publisher origin.
 2. Choose **Download model**. Keep that screen open. If interrupted, open the model again and choose **Resume download**. A partial download resumes only when the server confirms the same strong ETag and the requested byte range. A complete 200 response restarts from byte zero. The downloader validates the final size and SHA-256.
 3. Choose **Return verified model to Edge**. Edge checks the paired app's identity, its Android signing certificate, the requested revision and a one-use request nonce. It reads a single URI under a temporary grant, copies bounded bytes into its own staging directory and independently verifies the installed artifact. The two apps have separate copies, so allow space for both copies plus staging. You can remove the downloader copy once Edge confirms the import.
@@ -21,6 +25,6 @@ The downloader has INTERNET permission. Edge has no INTERNET permission. The dow
 
 ## Try an encrypted conversation
 
-1. Open **NullXoid Edge Vault**, unlock the vault and finish its backup choice. Under **Models**, tap **Load on CPU** for an installed bundle. After installation, you can do this in airplane mode.
+1. Open **NullXoid Edge Vault** and unlock it. If you see **Create encrypted backup** and **Continue without a backup**, finish either choice to reveal **New journal entry** and **Private chat** above **Models**. Under **Models**, tap **Load on CPU** for an installed bundle. After installation, you can do this in airplane mode.
 2. Under **Private chat**, enter a synthetic prompt such as “Name one color in a rainbow.” Tap **Send privately**. The completed reply appears under **Edge**. Enter a second line and leave it as a draft.
 3. Tap **Lock vault** and unlock again. Open the selected chat to see the saved exchange and draft. If you have both bundles installed, load the other one on CPU to continue the same conversation. **New chat** starts a separate transcript, and **Previous chat** returns to the earlier one.
