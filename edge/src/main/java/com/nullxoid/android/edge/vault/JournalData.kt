@@ -113,6 +113,11 @@ internal class JournalData(private val db: SQLiteDatabase) {
     }
 
     fun policy(entry: String, allow: Boolean) {
+        val already=db.rawQuery("SELECT recall,(SELECT count(*) FROM grants WHERE entry=j.entry) FROM journal j WHERE entry=?",arrayOf(entry)).use {
+            check(it.moveToFirst())
+            (it.getInt(0)==1)==allow && it.getInt(1)==0
+        }
+        if(already) return
         invalidate(entry)
         db.delete("grants","entry=?",arrayOf(entry))
         db.execSQL("UPDATE journal SET recall=? WHERE entry=?",arrayOf<Any>(if (allow) 1 else 0,entry))

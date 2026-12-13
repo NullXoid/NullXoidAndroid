@@ -1,0 +1,64 @@
+# NullXoid Edge · Journal Edition
+
+## Test build and product scope
+
+Edge 0.4.0 (6) is an ARM64 test update on the existing owner-signed installation. M4 puts writing first, followed by Discuss, user-controlled recall, and milestones. Calendar and planning follow acceptance of the first journal release. Companion and the separately installed Models 0.3.1 (5) keep their existing Android identities.
+
+## Writing, sharing and recovery
+
+Journal opens after unlock. Tap **New entry**, write immediately, and optionally add a title. The encrypted automatic draft and the saved entry are separate. **Save entry** confirms a local commit. Return to Journal to resume an unfinished draft. The existing store allows 64 KiB per original. Long entries can be written offline with the model unloaded. Journal keeps an entry's original date on subsequent edits. Older entries use the date already present in the vault. Journal and Discuss are adjacent swipe destinations. The Screens button and hold-then-swipe-up gesture open Journal, Discuss, Search and Settings.
+
+**Organize** acts on the saved version of the selected entry. It breaks the original into numbered passages and submits bounded batches to the installed local model. The model assigns section labels. Edge arranges the original excerpts under those labels. Unknown labels fall back to Your words. Tentative language and unconfirmed accomplishments are never promoted to completed milestones. The progress counter is the number of passages returned through the model. Acceptance saves a separate editable draft. Interruption preserves the previous completed draft and original.
+
+A new entry starts with **Keep private**. The writer can search their entire unlocked journal. Model retrieval runs a different query on the encrypted database.
+
+- **Discuss this** authorizes this entry in the selected conversation. While that scope is active, it excludes other entries, including those allowed for future recall.
+- **Allow future recall** permits lexical matching across conversations. Edge ranks bounded passages using words in the question, title and passage. At most two passages are supplied. Morphology, conceptual similarity and multilingual segmentation can reduce recall.
+- **Keep private** withdraws future and conversation grants. **End sharing** closes the single-entry discussion scope. Source buttons display the actual entries supplied to the model. A source button opens the original for inspection. The model cannot issue permissions or create a link by inventing an identifier.
+- Editing, withdrawing permission or deleting an original invalidates affected generated replies, subsequent assistant turns and dependent saved copies. Explicitly editing a saved reply makes it the writer's independent entry. Earlier sourced answers are excluded from subsequent implicit history. User-written messages stay in their originating conversation.
+- **Mark as a milestone** requires a title and confirmation. The star retains its identifier across edits, links to the original and disappears when undone or its original is deleted. Settings offers Quiet, Gentle and Celebratory feedback, a reduced-motion choice and light, dark or system appearance. Sound is off.
+
+In **Settings → Vault and recovery**, choose **Create encrypted backup**, select a private destination, record the recovery key separately, and verify it to finish export. A local save or a star does not refresh an older external archive. To rehearse recovery, use synthetic entries and a separate Android installation with a secure device lock. Choose **Restore encrypted backup**, select the archive, enter its recovery key, and use that installation's device authentication. Verify the original, draft, star, grants and preferences. Existing-vault replacement requires explicit confirmation. Keep the owner's phone and its only copy intact.
+
+## Conversation and diagnostics
+
+Discuss uses the catalog artifact's native chat template through LiteRT-LM 0.20.1. Complete user/model turns are passed as structured initial messages. An application-owned system instruction identifies NullXoid, declares available sources, and denies unsupported tools or filesystem access. The current question is always kept whole. A transient native prefill counts model tokens for the templated input, including the available evidence. The planner reserves output capacity and template headroom and drops oldest complete turns first. It reports omissions and oversized turns. A fresh generation session reconstructs authorized history from SQLCipher, with no disk KV cache. The reply-length notice uses runtime decode/context counters. Stop, lock and model switch revoke callbacks. The app holds just one active inference operation.
+
+| Profile | Requested context | Reserved output | Status |
+| --- | ---: | ---: | --- |
+| Prototype | 512 | 128 | Previously used runtime limits, retained as the starting profile pending weight-based measurements |
+| Conservative | 1,024 | 256 | Experimental, selectable with the model unloaded |
+| Balanced | 2,048 | 512 | Experimental, selectable with the model unloaded |
+| Extended | 4,096 | 1,024 | Experimental, selectable with the model unloaded |
+
+Use **Settings → Advanced diagnostics**, unload the model, choose a profile, load the model and run **Run synthetic conversation trial**. Review identity, preservation of the tentative rail idea, recall of cedar, switching to a color, recognition of missing information and completion. The trial uses fixed synthetic prompts and avoids the vault's personal conversations. It reports per-turn input and decode counts, first visible text, wall time and end-of-turn process PSS. First-text time includes trial prefill preparation. End PSS is a point sample. The native runtime may report a different context than requested. Confirm sustained memory behavior separately on the intended phone. The trial does not automatically recommend a model.
+
+| Artifact | Owner observations before 0.4.0 | Qualification |
+| --- | --- | --- |
+| Gemma 3 270M Q8 | Generated locally, repeated unrelated answers, missed subject changes, sometimes echoed roles | Experimental |
+| Gemma 3 1B INT4 | More conversational, asked answered questions, lost the thread, made unsupported app/storage claims, appeared to stop early, displayed Markdown | Experimental, everyday-use candidate |
+
+Both artifacts remain pinned by exact revision, byte count and SHA-256. Manual import and the browser-download picker remain available. This development environment received HTTP 401 for both publisher weight downloads. Native template behavior, actual model quality, memory peaks, sustained stability and best settings for these two files on an ARM64 phone remain qualification work. Synthetic responses used in application tests and screenshots are fixtures.
+
+## Privacy and migration
+
+The owner installation stays `com.nullxoid.android.edge`. Models stays `com.nullxoid.android.models` and owns network access. Search runs locally over eligible SQLCipher rows without a plaintext index. Private source references, editor drafts, titles, grants, milestone data, organization output, reply flags and preferences live in the encrypted vault. Intermediate organization work is in process memory and cleared on cancellation or lock. Generated text is rendered as styled text. Images, HTML and remote links have no network or execution handlers.
+
+Existing v1–v3 records migrate transactionally through revisioned journal metadata and source tracking to schema 5. Restored archives undergo the same canonical schema, integrity, foreign-key and size checks in staging. Existing entries default to private and the selected conversation, message text, models, association with the device wrapper and package identity are preserved. Newer vaults require the new reader. Install the signed APK over the existing owner-signed app using Android **Update**.
+
+## Physical-phone acceptance checklist
+
+Use synthetic content. Record Android version, model, context profile and outcome separately for each case.
+
+1. Install the update over the current Edge, unlock, check one prior entry and one installed model. Leave the downloader closed.
+2. In airplane mode with the model unloaded, start a long entry with distinct beginning, middle and ending facts. Lock before saving, reopen, resume the draft, then save. Restart and inspect the entire original.
+3. Swipe left to Discuss and right to Journal. Hold an empty area and swipe up. Open Search and Settings. Try enlarged text, a screen reader and reduced motion.
+4. Load the 1B model. Run the synthetic trial, switch topics, then stop a streaming reply. Record any echoed labels, repetition, omitted-history notice or visibly unfinished reply. Repeat the same trial for each profile and model that loads.
+5. Organize the long entry containing “Maybe I should build a rail” and a completed action. Check beginning, middle and end. Edit and accept the separate draft. Cancel a second pass and lock during generation. Verify Your words after unlock.
+6. Save a private entry with a unique detail. Confirm it is absent in a new chat, then discuss that entry and open its source. Allow future recall and try a second chat. Correct, revoke and delete the entry in turn. Recheck sources, saved copies and later replies.
+7. Confirm, edit and undo a milestone. Mark it again, inspect the star in Journal and Search, switch models and verify history, appearance and feedback.
+8. Export a synthetic encrypted backup. On a second installation, try a wrong key and a damaged copy first, then restore the intact archive. Check the original, draft, star and recall settings. Record any actual measurements and exceptions.
+
+## Next releases
+
+After owner acceptance and model qualification, design calendar and planning with tasks, opt-in reminders, selected-calendar access, custom schedules and overnight activity. Determine local versus external calendar authority during that milestone. Later extensions retain opt-in voice, media and broader automation. Personal Universe begins with the stable private milestone source and star. Future constellations, project planets, chapters, retrospectives, timeline replay and optional cosmetic or companion features remain on the roadmap. Access and earned accomplishments never depend on continued engagement.

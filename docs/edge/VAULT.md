@@ -1,5 +1,8 @@
 # Vault setup and recovery
 
+Journal Edition adds encrypted entry titles, dates and revisions, organized drafts, explicit conversation grants, future-recall permissions, stable milestone IDs, response provenance and preferences. The current database schema is 5. Portable backup includes those records in the existing authenticated archive and still requires the separate recovery key. See [Journal Edition](JOURNAL.md) for the current interface, migration and rehearsal instructions. Earlier sections describe the original vault format.
+
+
 Install the owner-signed Edge APK using [the installation instructions](SIGNING.md). Set a secure screen-lock PIN, pattern or password on Android. The app also accepts a strong biometric when the device supports it. Open **NullXoid Edge Vault**, tap **Set up vault** and complete the Android authentication prompt. Create a test entry. Save it, lock the vault, unlock and reopen it. The editor stores its draft inside the vault between edits. In Edge 0.3.1, **Notes** holds the editor. Swipe left for **Chat** or tap **Screens → Vault** for backup, restore and the auto-lock timeout. **Lock vault** is in the header on every unlocked screen.
 
 ## Back up

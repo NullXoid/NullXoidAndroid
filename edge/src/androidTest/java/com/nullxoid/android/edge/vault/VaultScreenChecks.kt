@@ -70,7 +70,6 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
     try {
         check((activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0)
         await("new vault screen") { controller.state.value.phase == VaultPhase.NEW }
-        if (chat != null) checkNavigation(ui, rendered)
         fun unlock(create: Boolean) {
             val caption = if (create) "Set up vault" else "Unlock vault"
             await(caption) { rendered.click(caption) }
@@ -103,6 +102,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             await("sample chat rendered") { rendered.visible("Which material") }
             chat.capture(activity,"discuss")
             rendered.choose("Journal")
+            checkNavigation(ui, rendered)
         }
         instrument.runOnMainSync {
             controller.setTimeout(0)
@@ -285,6 +285,7 @@ private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
     swipe(ui, bounds("Discuss"), .22f, .72f, .78f, .72f)
     swipe(ui, bounds("Journal"), .76f, .80f, .76f, .38f)
     check(rendered.pane("Journal") != null && rendered.pane("Choose a screen") == null)
+    ui.waitForIdle(250,3000)
     swipe(ui, bounds("Journal"), .76f, .80f, .76f, .38f, hold = true)
     await("held upward swipe opened picker") { rendered.pane("Choose a screen") != null }
     check(listOf("Journal", "Discuss", "Settings", "Search").all(rendered::visible))
@@ -294,7 +295,7 @@ private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
     key(ui, KeyEvent.KEYCODE_BACK)
     bounds("Settings")
     rendered.choose("Search")
-    await("private search locked") { rendered.visible("Unlock vault") }
+    await("private search ready") { rendered.visible("Search your journal") }
     rendered.choose("Journal")
 }
 

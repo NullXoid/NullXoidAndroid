@@ -1,5 +1,12 @@
 # NullXoid Edge development
 
+
+## Current assignment · Journal Edition M4
+
+The owner confirmed vault creation, restoration, locking, unlocking, journal creation, editing, deletion, local generation and manual import on the phone. The previously accepted prototype remains a separate owner-reported result. On 270M the owner observed repeated answers, missed topic changes and role echoes. On 1B the owner saw better conversation as well as repeated questions, topic loss, unsupported app/storage claims, unclear identity, an apparently incomplete answer and raw Markdown. The prior app had no journal retrieval. The owner did not report numerical performance, a complete browser-to-Edge 1B transfer, or a new airplane-mode 1B acceptance result.
+
+The active release is the private, journal-first M4 described in [Journal Edition](JOURNAL.md). The milestone foundation is a user-confirmed star. Calendar follows first-release acceptance. Earlier milestone entries below retain their original implementation and evidence dates.
+
 ## Owner acceptance · December 13, 2026
 
 Xase installed the prototype on a physical phone and reported that everything worked as intended and that no bugs were observed during that testing. This is user-confirmed functional acceptance of M1. The report did not supply per-case results, timings, memory measurements, a security audit, or recovery/failure-path evidence. Those gates are tracked independently. M2 continues from branch head `51817f90df0354c3a065f65ebd7e09dcdc8e492e`, preserving the tested runtime at `6af3a92a9484a228758e3eca9a74d90bc1a41ff3`.

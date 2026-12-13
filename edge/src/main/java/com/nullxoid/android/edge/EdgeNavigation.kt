@@ -88,20 +88,19 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
     }
 }
 
-/** Let controls claim their down event, and let ordinary drags reach the pager or the page scroller. */
+/** Observe the press before a settling pager consumes it. Ordinary drags pass through untouched. */
 @Composable
 private fun Modifier.holdAndSwipeUp(open: () -> Unit): Modifier {
     val onOpen by rememberUpdatedState(open)
     return pointerInput(Unit) {
         val distance = 48.dp.toPx()
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
-            if (down.isConsumed) return@awaitEachGesture
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val slop = viewConfiguration.touchSlop
             var draggingUp = false
             while (true) {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
-                if (change.id != down.id || !change.pressed || change.isConsumed) break
+                if (change.id != down.id || !change.pressed) break
                 val delta = change.position - down.position
                 if (change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
                     if (delta.getDistance() > slop) break

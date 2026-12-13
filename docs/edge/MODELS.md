@@ -1,5 +1,8 @@
 # Model acquisition and local chat
 
+Journal Edition moves model import, loading and diagnostics into Settings. Both existing Gemma artifacts are experimental. The 1B artifact is the everyday-use candidate. The structured chat change and synthetic trial need real-weight qualification on the target phone. See [model profiles and the phone checklist](JOURNAL.md). Models 0.3.1 still supports a signed-in browser and the downloaded-file picker.
+
+
 Install the owner-signed **NullXoid Edge Vault** APK. Install **NullXoid Models** if you want to download weights from the app. The downloader has its own Android ID and private files. The vault remains usable with the downloader removed.
 
 | Model file | Exact publisher revision | Bytes | SHA-256 |

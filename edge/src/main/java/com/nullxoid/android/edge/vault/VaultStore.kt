@@ -131,7 +131,10 @@ class VaultStore(val root: File) {
                 check(number(db, "SELECT count(*) FROM entries") < MAX_ENTRIES)
                 db.execSQL("INSERT INTO entries VALUES(?,?,?)",arrayOf<Any>(record,body,now))
                 db.execSQL("INSERT INTO journal VALUES(?,?,?,1,0)",arrayOf<Any>(record,title.orEmpty(),now))
-            } else {
+            } else if(db.rawQuery("SELECT e.body,j.title FROM entries e JOIN journal j ON j.entry=e.id WHERE e.id=?", arrayOf(id)).use {
+                    check(it.moveToFirst()) { "Entry no longer exists" }
+                    it.getString(0)!=body || title!=null && it.getString(1)!=title
+                }) {
                 JournalData(db).invalidate(id)
                 // Explicit edits create the writer's independent version of a saved reply.
                 db.delete("saved_sources","copy=?",arrayOf(id))
@@ -705,7 +708,7 @@ class VaultStore(val root: File) {
         private const val MAX_DB_BYTES = 256L * 1024 * 1024
         private const val MAX_ENTRIES = 256
         const val MAX_ENTRY_BYTES = 65536
-        const val MAX_DRAFT_BYTES = 6 * MAX_ENTRY_BYTES + 1024
+        const val MAX_DRAFT_BYTES = 6 * (MAX_ENTRY_BYTES + 512) + 1024
         const val MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
         const val MAX_OUTLINE_BYTES = 120000
         internal const val CHAT_INPUT_BYTES = 16384

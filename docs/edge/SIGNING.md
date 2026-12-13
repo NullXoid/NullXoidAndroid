@@ -1,5 +1,8 @@
 # Android installation identities
 
+For Journal Edition, install Edge 0.4.0 (6) as an update to the existing owner-signed Edge. Keep the prototype, Models and Companion installed. Android should offer **Update**. If it reports a signing conflict, cancel the installer and check the package and signer using the process below. Keep the current vault and model files in place.
+
+
 The M1 prototype installs as `com.nullxoid.android.edge.prototype`. Its runner-generated Android debug certificate has SHA-256 `04dcb1c413b99c0a90adbf56dd820270f32bca691550a044436f53096bd18d8e`. The original ephemeral runner's private key was not retained by the build. Android requires signing continuity for an in-place update.
 
 The personal-data build has a separate ID, `com.nullxoid.android.edge`. Install its owner-signed APK alongside the prototype. Its launcher label is **NullXoid Edge Vault**. Android allocates it a separate private directory and UID. Your existing installation and imported weights stay available in the prototype. Select the original licensed model file from Downloads to import it into the new installation. A source file that has already been removed from Downloads can be obtained again from its publisher. No app-data copying or automatic uninstall is part of this transition.

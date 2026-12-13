@@ -287,7 +287,7 @@ if not passed:
               "vault restore control", "scroll fixtures saved", "scrollable notes", "vertical note scroll",
               "notes scroll position on return", "editable chat field", "journal draft editor", "chat draft retained on return",
               "sample journal rendered","open synthetic source","open original words","back to journal","sample chat rendered",
-              "private search locked","return to journal list","new entry action",
+              "private search ready","return to journal list","new entry action",
               "note draft retained on return", "lock from screen picker", "locked chat and dismissed picker",
               *(f"{action} {page}" for action in ("destination", "screen choice") for page in ("Journal", "Discuss", "Search", "Settings")))
     for label in labels:
