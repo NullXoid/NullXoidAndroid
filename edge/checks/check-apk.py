@@ -16,7 +16,7 @@ def main():
     xml = subprocess.check_output([args.apkanalyzer, "manifest", "print", str(args.apk)])
     root = ET.fromstring(xml)
     attr = "{http://schemas.android.com/apk/res/android}"
-    app_id = "com.nullxoid.android.edge.prototype"
+    app_id = "com.nullxoid.android.edge" + (".testbuild" if "debug" in args.apk.name else "")
     if root.get("package") != app_id:
         raise ValueError("Unexpected package ID")
     permissions = {node.get(attr + "name") for node in root if node.tag.startswith("uses-permission")}

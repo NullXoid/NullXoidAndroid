@@ -10,12 +10,15 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.nullxoid.android.edge.prototype"
+        applicationId = "com.nullxoid.android.edge"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1-prototype"
+        versionCode = 2
+        versionName = "0.2-vault"
         ndk { abiFilters += "arm64-v8a" }
+    }
+    buildTypes {
+        debug { applicationIdSuffix = ".testbuild" }
     }
     buildFeatures { compose = true }
     compileOptions {

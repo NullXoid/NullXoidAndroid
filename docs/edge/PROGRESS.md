@@ -1,4 +1,10 @@
-# NullXoid Edge Android prototype
+# NullXoid Edge development
+
+## Owner acceptance · December 13, 2026
+
+Xase installed the prototype on a physical phone and reported that everything worked as intended and that no bugs were observed during that testing. This is user-confirmed functional acceptance of M1. The report did not supply per-case results, timings, memory measurements, a security audit, or recovery/failure-path evidence. Those gates are tracked independently. M2 continues from branch head `51817f90df0354c3a065f65ebd7e09dcdc8e492e`, preserving the tested runtime at `6af3a92a9484a228758e3eca9a74d90bc1a41ff3`.
+
+## Historical M1 checkpoint
 
 The prototype imports a local Gemma bundle, verifies and installs it in app-private storage, and offers two built-in prompts for native CPU inference. Its screen has controls to stop, run a fresh turn, switch installed models and unload. Backgrounding clears the response and requests teardown. The only content a user can enter is a model selection. Journal entries and free-form chat belong to the vault milestone.
 
@@ -59,8 +65,8 @@ The source requests secure windows, disables automatic backup, and excludes clou
 | VAULT-01 / VAULT-02 / DATA-01 / DATA-02 | Encrypted user data, lock/key changes and fresh-install recovery are future milestones. |
 | MODEL-01 / MODEL-05 / VOICE-01 / PLAN-01–03 / REG-01 / UPDATE-01 | Downloader, model quality, voice, planning, authoritative Companion regression and signed updates remain pending. |
 
-### Next device check
+### Unmeasured M1 device checks
 
-No physical phone, licensed model weights or recovered vault participated in this build. JNI generation, model suitability, throughput, thermal behavior and fresh-install restore have no measured result yet.
+The original automated build ran without a physical phone or model weights. The later owner acceptance is recorded above. Model suitability, throughput, thermal behavior and detailed on-device failure handling have no individual measured result from that report.
 
 On an ARM64 phone, record Android version, SoC, RAM, free storage, chosen model digest and power mode. In airplane mode, run a sample, stop it, run the next sample, switch models, background, reopen and unload. Record cold load time, first-token latency, generation rate and peak memory. Repeat with connectivity enabled and attribute any traffic to the appropriate UID. The first personal-data milestone is the encrypted vault with fresh-install recovery.
