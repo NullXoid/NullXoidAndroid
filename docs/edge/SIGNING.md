@@ -9,3 +9,5 @@ The repository owner's existing Android signing credentials supply the durable c
 Install the owner APK using the Android package installer or `adb -d install -r NullXoidEdge.apk`. Subsequent owner builds update the same package. If Android reports a signer conflict, stop and compare the APK's signing certificate with `apksigner verify --print-certs NullXoidEdge.apk`. Keep the existing data installation until a verified backup is available.
 
 Version 0.3.0 (4) of **NullXoid Edge Vault** updates the owner-signed 0.2.0 (3) vault in place. **NullXoid Models** installs separately as `com.nullxoid.android.models` under the same owner certificate. Each app has a separate Android UID. Install the Edge APK to use a vault or to import files manually. Install the Models APK to acquire models from the catalog. The CI artifact includes both APKs and their SHA-256 checksums.
+
+Edge 0.3.1 (5) updates the owner-signed 0.3.0 (4) vault in place. Select the Edge APK and tap **Update** for the swipeable screens. Keep the existing Models installation for downloads.

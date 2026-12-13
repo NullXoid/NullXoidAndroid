@@ -32,10 +32,11 @@ Edge 0.3.1 opens on Notes on a fresh launch. Swipe left to Chat, then Models and
 
 ## Current builds and evidence
 
-Install the M3 Edge APK for the vault, journal and private chat. M2 is available for reviewing the standalone vault milestone. Both Edge versions can coexist with the original prototype, and M3 updates an installed M2 vault in place. The optional Models APK has its own Android identity. Extract the individual APKs from the GitHub Actions artifacts below. All listed APKs verified against the owner signing certificate. If Edge 0.3.0 and Models 0.3.0 are already installed, select only the Models 0.3.1 APK and choose **Update** in Android.
+For the swipeable interface, open the Edge 0.3.1 APK and choose **Update** over the installed **NullXoid Edge Vault**. That update keeps the existing vault and model storage under the same Android identity. NullXoid Models has its own package and update path. The original prototype can coexist with both apps. The GitHub Actions artifacts contain individual APKs and their checksums.
 
 | APK in the artifact | Version | SHA-256 | Source and download |
 | --- | --- | --- | --- |
+| `NullXoidEdge.apk` · swipeable screens | 0.3.1 (5) | `dee45c77ec06dfb028b16a5d6ecad1c13f109c74b60641009754d37a26475ef5` | [Source](https://github.com/NullXoid/NullXoidAndroid/commit/39f0782f348f2baf5ea1f617c446a0de6bec23ae) · [Signed APKs](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49167507130/artifacts/16698583514) |
 | `NullXoidEdge.apk` · M3 | 0.3.0 (4) | `0b8802ef950cc9d1acfc28bf48f23483baeab159c6a21b0e5fd60345df891ffe` | [Source](https://github.com/NullXoid/NullXoidAndroid/commit/5ebb11623e473f847c8df4e21d027b71d4230db2) · [Signed M3 APKs](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/artifacts/16687034970) |
 | `NullXoidModels.apk` · browser download update | 0.3.1 (5) | `3588a7be99314323a80024dac001027ca6701ddb9cf6faec7be5eb53fb518992` | [Source](https://github.com/NullXoid/NullXoidAndroid/commit/3fee743e8a62cd4f4e79b1fdac5f1e6245af5a79) · [Signed APKs](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49162673776/artifacts/16696797013) |
 | `NullXoidModels.apk` · earlier M3 companion downloader | 0.3.0 (4) | `33ecda49482d6dd7739895c038a1f59c42c40fa28f8d52ed239ae663cc62344c` | [Source](https://github.com/NullXoid/NullXoidAndroid/commit/5ebb11623e473f847c8df4e21d027b71d4230db2) · [Signed M3 APKs](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/artifacts/16687034970) |

@@ -6,6 +6,14 @@ On December 13, 2026 Xase reported installing and using the prototype on a physi
 
 The signed vault checkpoint is [af6a056](https://github.com/NullXoid/NullXoidAndroid/commit/af6a056f5db41796244de27093ca0148ec8d9646). The signed vault-plus-downloader checkpoint is [5ebb116](https://github.com/NullXoid/NullXoidAndroid/commit/5ebb11623e473f847c8df4e21d027b71d4230db2). A separate check of the three downloaded APKs used the Android APK Signature Scheme verifier, confirmed v3 signatures against the owner certificate, and inspected the compiled application IDs, version codes and minimum Android API. The filenames, download links and individual file digests are in the [build table](PROGRESS.md#current-builds-and-evidence).
 
+## Edge 0.3.1 swipeable screens
+
+All nine jobs passed, including the vault upgrade and recovery regressions. [Complete workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49167507130)
+
+- On a disposable Android 15 emulator, injected touchscreen events swiped from Notes to Chat and back. An ordinary upward drag kept Notes open. Holding before the upward swipe opened the screen picker. All four destinations were available, and Android Back dismissed the picker. A longer synthetic journal scrolled vertically and kept its position on return from Chat. [Android interface checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49167507130/job/151252114350)
+- The same test edited the journal and chat fields, switched screens, and found the drafts in their respective editors on return. Opening the picker removed the private page views. Locking the vault from the picker returned to the locked Chat page and cleared the private content. The existing native credential prompt, Home, screen-off and delayed private-work checks passed. Physical-phone gesture feel and accessibility-service testing are pending.
+- All 38 JVM tests passed. Both packaged apps passed their permission and component checks. An independent verification of the signed distribution confirmed that Edge code 5 and the previous Edge code 4 share the same package and owner v3 signing certificate. The Models APK matched the prior 0.3.1 digest. [Build results](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49167507130/job/151250365447) · [Signing results](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49167507130/job/151251988973) · [APK hashes and update instructions](PROGRESS.md#current-builds-and-evidence)
+
 ## Models 0.3.1 browser download
 
 All nine jobs passed on the browser-download source commit, including the M2 and M3 interface, recovery and upgrade regressions. [Complete workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49162673776)
