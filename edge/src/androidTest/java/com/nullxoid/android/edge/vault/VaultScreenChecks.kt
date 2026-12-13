@@ -7,16 +7,18 @@ import android.app.UiAutomation
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.TextView
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
@@ -29,8 +31,10 @@ import androidx.test.runner.lifecycle.Stage
 import com.nullxoid.android.edge.EdgeActivity
 import com.nullxoid.android.edge.EdgeApplication
 import java.io.File
+import java.nio.CharBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /** Present on M3. The same instrumentation helper can run the original M2 app and its journal. */
@@ -55,6 +59,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
     val edge = activity.application as EdgeApplication
     val controller = edge.vault
     val rendered = RenderedVault(instrument)
+    val prompt = NativeCredential(ui, guard)
     val entered = CountDownLatch(1)
     val finishWork = CountDownLatch(1)
     val result = AtomicReference<Boolean?>()
@@ -64,7 +69,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         fun unlock(create: Boolean) {
             val caption = if (create) "Set up vault" else "Unlock vault"
             await(caption) { rendered.click(caption) }
-            submitDevicePin(ui, pin)
+            prompt.enter(if (create) "Set up NullXoid vault" else "Unlock NullXoid vault", pin)
             await("visible unlocked vault") { controller.unlocked.value && controller.state.value.phase == VaultPhase.OPEN }
         }
         unlock(create = true)
@@ -119,9 +124,10 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         instrument.runOnMainSync { controller.setTimeout(60) }
         key(ui, KeyEvent.KEYCODE_SLEEP)
         await("screen-off lock and redacted view") { guard.isDeviceLocked && hidden() }
-    } catch (error: AssertionError) {
-        // Only report categorical window state. No labels, hierarchy dump, note or credential leaves this process.
-        throw AssertionError(rendered.diagnostic(controller.state.value.phase.name), error)
+    } catch (error: Throwable) {
+        if (error !is AssertionError && error !is Exception) throw error
+        // Only categorical state leaves the process. This never includes field contents or a hierarchy dump.
+        throw AssertionError(rendered.diagnostic(controller.state.value.phase.name) + " " + prompt.diagnostic(), error)
     } finally {
         finishWork.countDown()
         pin.fill(0)
@@ -204,65 +210,151 @@ private fun click(node: AccessibilityNodeInfo): Boolean {
     return button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
 }
 
-private fun tap(ui: UiAutomation, bounds: Rect) {
-    val down = SystemClock.uptimeMillis()
-    for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
-            bounds.exactCenterX(), bounds.exactCenterY(), 0)
-        try {
-            event.source = InputDevice.SOURCE_TOUCHSCREEN
-            check(ui.injectInputEvent(event, true)) { "System credential control was unavailable" }
-        } finally { event.recycle() }
-    }
-}
+/** Drive the actual BiometricPrompt credential editor, not the lock screen, status bar or IME window. */
+private class NativeCredential(private val ui: UiAutomation, private val guard: KeyguardManager) {
+    private data class Surface(val window: Int, val editor: AccessibilityNodeInfo, val bounds: Rect)
+    private var title = ""
+    private var selectedWindow = -1
+    private var clickedFallback = false
+    private var focusRequested = false
+    private var stable = false
+    private var received = false
+    private var delivery = "NONE"
+    private var confirmation = "NONE"
 
-private fun systemRoots(ui: UiAutomation): List<AccessibilityNodeInfo> =
-    (listOfNotNull(ui.rootInActiveWindow) + ui.windows.filter { it.isFocused || it.isActive }.mapNotNull { it.root })
-        .filter { it.packageName?.toString() in credentialPackages }
-
-private fun submitDevicePin(ui: UiAutomation, pin: ByteArray) {
-    // Inject digits only into a system-owned credential view. Never read passwords from nodes.
-    val keypad = mutableMapOf<Int, Rect>()
-    var enter: Rect? = null
-    await("native system credential prompt") {
-        keypad.clear()
-        enter = null
-        val nodes = ArrayDeque<AccessibilityNodeInfo>()
-        nodes.addAll(systemRoots(ui))
-        var pinView = false
-        while (nodes.isNotEmpty()) {
-            val node = nodes.removeFirst()
-            val cls = node.className?.toString().orEmpty()
-            val label = if (node.isPassword) "" else
-                (node.text ?: node.contentDescription)?.toString().orEmpty()
-            val id = node.viewIdResourceName.orEmpty()
-            val suffix = id.substringAfterLast('/').lowercase()
-            val number = Regex("(?:key|digit|num)_?([0-9])").matchEntire(suffix)?.groupValues?.get(1)
-                ?: label.trim().takeIf { it.length == 1 && it[0] in '0'..'9' }
-            val bounds = Rect().also { node.getBoundsInScreen(it) }
-            if (!bounds.isEmpty) {
-                if (number != null) keypad.putIfAbsent(number.toInt(), bounds)
-                if (suffix in listOf("key_enter", "keyenter", "enter_key", "confirm_button") ||
-                    label.equals("Enter", true) || label.equals("OK", true)) enter = bounds
+    private fun surface(selectFallback: Boolean = false): Surface? {
+        if (guard.isDeviceLocked) return null
+        val windows = ui.windows.filter {
+            (it.isFocused || it.isActive) &&
+                (it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM)
+        }.sortedByDescending { it.isFocused }
+        for (window in windows) {
+            if (selectedWindow != -1 && selectedWindow != window.id) continue
+            val root = window.root ?: continue
+            if (root.packageName?.toString() !in credentialPackages) continue
+            var named = false
+            var credentialLayout = false
+            var choice: AccessibilityNodeInfo? = null
+            var editor: AccessibilityNodeInfo? = null
+            val nodes = ArrayDeque<AccessibilityNodeInfo>()
+            nodes.add(root)
+            while (nodes.isNotEmpty()) {
+                val node = nodes.removeFirst()
+                val id = node.viewIdResourceName.orEmpty().substringAfterLast('/')
+                if (node.isVisibleToUser && node.isEnabled) {
+                    if (node.isEditable && (node.isPassword || id == "lockPassword")) {
+                        editor = node
+                    } else if (!node.isPassword && !node.isEditable) {
+                        val label = (node.text ?: node.contentDescription)?.toString().orEmpty()
+                        if (label == title) named = true
+                        if (id == "auth_credential_input" || id == "auth_credential_header") credentialLayout = true
+                        if (label.equals("Use PIN", true) || label.equals("Use screen lock", true) ||
+                            label.equals("Use device credential", true)) choice = node
+                    }
+                }
+                for (i in 0 until node.childCount) node.getChild(i)?.let(nodes::addLast)
             }
-            if (node.isPassword || cls.endsWith("EditText") || cls.endsWith("PasswordTextView") ||
-                id.endsWith("/pinEntry") || id.endsWith("/lockPassword") ||
-                label.contains("enter", true) && label.contains("PIN", true)) pinView = true
-            if (label.equals("Use PIN", true) || label.equals("Use screen lock", true) ||
-                label.equals("Use device credential", true)) {
-                if (click(node)) return@await false
+            val field = editor
+            if (field != null && (named || credentialLayout && field.viewIdResourceName.orEmpty().endsWith("/lockPassword"))) {
+                val bounds = Rect().also(field::getBoundsInScreen)
+                if (!bounds.isEmpty) return Surface(window.id, field, bounds)
             }
-            for (index in 0 until node.childCount) node.getChild(index)?.let(nodes::addLast)
+            if (selectFallback && named && !clickedFallback && choice != null) {
+                clickedFallback = click(choice)
+            }
         }
-        pinView || keypad.size == 10
+        return null
     }
-    for (digit in pin) {
-        check(systemRoots(ui).isNotEmpty())
-        val number = digit.toInt() - 48
-        if (keypad.size == 10) tap(ui, requireNotNull(keypad[number]))
-        else key(ui, KeyEvent.KEYCODE_0 + number)
+
+    fun enter(expectedTitle: String, pin: ByteArray) {
+        title = expectedTitle
+        selectedWindow = -1
+        clickedFallback = false
+        focusRequested = false
+        stable = false
+        received = false
+        delivery = "NONE"
+        confirmation = "NONE"
+        var previous: Pair<Int, Rect>? = null
+        var settledAt = 0L
+        var ready: Surface? = null
+        await("settled native credential editor") {
+            val now = SystemClock.elapsedRealtime()
+            val panel = surface(selectFallback = true)
+            if (panel == null || !panel.editor.isFocused) {
+                if (panel != null && !focusRequested) {
+                    focusRequested = panel.editor.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                }
+                previous = null
+                return@await false
+            }
+            val geometry = panel.window to panel.bounds
+            if (geometry != previous) { previous = geometry; settledAt = now }
+            if (now - settledAt < 500) return@await false
+            ready = panel
+            true
+        }
+        val panel = requireNotNull(ready)
+        selectedWindow = panel.window
+        stable = true
+        val changedTo = AtomicInteger(-1)
+        ui.setOnAccessibilityEventListener { event ->
+            if (event.windowId == selectedWindow && event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+                // Character counts are enough to acknowledge delivery; never read or retain event text.
+                val source = event.source
+                if (source?.isEditable == true && source.viewIdResourceName == panel.editor.viewIdResourceName) {
+                    changedTo.set(event.fromIndex + event.addedCount)
+                }
+            }
+        }
+        try {
+            val setText = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT.id
+            if (panel.editor.actionList.any { it.id == setText }) {
+                delivery = "EDITOR"
+                val chars = CharArray(pin.size) { pin[it].toInt().toChar() }
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, CharBuffer.wrap(chars))
+                }
+                try {
+                    check(panel.editor.performAction(setText, args)) { "System credential editor rejected input" }
+                } finally { args.clear(); chars.fill('\u0000') }
+            } else {
+                delivery = "KEYS"
+                for (i in pin.indices) {
+                    val current = surface()
+                    check(current?.editor?.isFocused == true)
+                    key(ui, KeyEvent.KEYCODE_0 + pin[i].toInt() - 48)
+                    await("credential key delivered") {
+                        changedTo.get() == i + 1 || surface()?.editor?.textSelectionEnd == i + 1
+                    }
+                }
+            }
+            await("credential field accepted input") {
+                changedTo.get() == pin.size || surface()?.editor?.textSelectionEnd == pin.size
+            }
+            received = true
+        } finally { ui.setOnAccessibilityEventListener(null) }
+
+        // Some device policies auto-confirm. Once the editor is gone, never send a stray Enter.
+        val field = surface()?.editor
+        if (field == null) {
+            confirmation = "CLOSED"
+            return
+        }
+        check(field.isFocused)
+        val ime = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+        if (field.actionList.any { it.id == ime }) {
+            confirmation = "IME"
+            check(field.performAction(ime)) { "System credential editor rejected confirmation" }
+        } else {
+            confirmation = "KEY"
+            key(ui, KeyEvent.KEYCODE_ENTER)
+        }
+        await("native credential window dismissed") { surface() == null }
     }
-    if (systemRoots(ui).isNotEmpty()) {
-        enter?.let { tap(ui, it) } ?: key(ui, KeyEvent.KEYCODE_ENTER)
+
+    fun diagnostic(): String {
+        val present = title.isNotEmpty() && runCatching { surface() != null }.getOrDefault(false)
+        return "EDGE_CREDENTIAL stable=$stable received=$received method=$delivery confirm=$confirmation visible=$present"
     }
 }

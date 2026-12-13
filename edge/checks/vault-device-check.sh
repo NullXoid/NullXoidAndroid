@@ -274,8 +274,11 @@ if not passed:
     print("Exception classes:", sorted(set(re.findall(r"\b[\w.$]+(?:Exception|Error)\b", output)))[:12])
     for state in sorted(set(re.findall(r"EDGE_UI_STATE phase=(?:NEW|HIDDEN|OPEN|LOCKED|CHECKING) roots=\d{1,3} setup=(?:true|false) unlock=(?:true|false)", output))):
         print(state)
+    for state in sorted(set(re.findall(r"EDGE_CREDENTIAL stable=(?:true|false) received=(?:true|false) method=(?:NONE|EDITOR|KEYS) confirm=(?:NONE|CLOSED|IME|KEY) visible=(?:true|false)", output))):
+        print(state)
     labels = ("Set up vault", "Unlock vault", "new vault screen", "native system credential prompt",
-              "visible unlocked vault", "encrypted recovery acknowledgement", "protected chat loaded",
+              "settled native credential editor", "credential key delivered", "credential field accepted input",
+              "native credential window dismissed", "visible unlocked vault", "encrypted recovery acknowledgement", "protected chat loaded",
               "encrypted entry in the visible journal", "the saved entry rendered in the activity",
               "encrypted chat draft saved", "real Activity.onStop", "rejection of the late protected completion",
               "locked screen on return", "rendered lock screen with private text removed",
