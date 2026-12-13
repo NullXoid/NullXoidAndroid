@@ -54,6 +54,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: edge/**/*.gradle.kts
       - name: Check import and inference lifecycle
         run: sh checks/run-host.sh
       - name: Check the compiled catalog against publisher-controlled metadata
@@ -144,17 +146,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: edge/**/*.gradle.kts
       - name: Check out the signed-identity M2 source for an in-place data migration
         uses: actions/checkout@v4
         with:
           ref: af6a056f5db41796244de27093ca0148ec8d9646
           path: prior-vault
           persist-credentials: false
+      - name: Build separate x86_64 instrumentation packages
+        run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug :assembleDebugAndroidTest
       - name: Build M2 upgrade fixtures under the same disposable debug signer
         working-directory: prior-vault/edge
         run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
-      - name: Build separate x86_64 instrumentation packages
-        run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug :assembleDebugAndroidTest
       - name: Verify recovery, upgrades and cross-app isolation on a fresh Android emulator
         run: |
           bash checks/on-disposable-avd.sh bash -euo pipefail -c '
