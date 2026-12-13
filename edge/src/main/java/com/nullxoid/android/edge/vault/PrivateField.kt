@@ -20,6 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 
 /** Retains normal accessible editing while excluding text from Android saved state and autofill. */
 private class PrivateEdit(context: Context, secret: Boolean, maxUtf8Bytes: Int?) : EditText(context) {
+    var rejected: () -> Unit = {}
     var edited: (String) -> Unit = {}
     private var replacing = false
 
@@ -38,16 +39,12 @@ private class PrivateEdit(context: Context, secret: Boolean, maxUtf8Bytes: Int?)
             maxLines = 8
             gravity = Gravity.START or Gravity.TOP
         }
-        val limit = InputFilter.LengthFilter(if (secret) 128 else VaultController.MAX_NOTE_CHARS)
-        filters = if (maxUtf8Bytes == null) arrayOf(limit) else arrayOf(limit, InputFilter { source, start, end, old, from, to ->
-            val candidate = buildString {
-                append(old, 0, from)
-                append(source, start, end)
-                append(old, to, old.length)
-            }.toByteArray(Charsets.UTF_8)
-            try {
-                if (candidate.size <= maxUtf8Bytes) null else old.subSequence(from, to)
-            } finally { candidate.fill(0) }
+        val maxBytes = maxUtf8Bytes ?: if(secret) 128 else VaultController.MAX_NOTE_CHARS
+        filters = arrayOf(InputFilter { source,start,end,old,from,to ->
+            val candidate=buildString { append(old,0,from);append(source,start,end);append(old,to,old.length) }
+            val bytes=candidate.toByteArray(Charsets.UTF_8)
+            try { if(bytes.size<=maxBytes) null else { post { rejected() }; old.subSequence(from,to) } }
+            finally { bytes.fill(0) }
         })
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -69,7 +66,7 @@ private class PrivateEdit(context: Context, secret: Boolean, maxUtf8Bytes: Int?)
 }
 
 @Composable
-internal fun PrivateField(label: String, value: String, secret: Boolean, enabled: Boolean, maxUtf8Bytes: Int? = null, minLines: Int = 3, changed: (String) -> Unit) {
+internal fun PrivateField(label: String, value: String, secret: Boolean, enabled: Boolean, maxUtf8Bytes: Int? = null, minLines: Int = 3, limitHit: ()->Unit = {}, changed: (String) -> Unit) {
     val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
     Column {
@@ -88,6 +85,7 @@ internal fun PrivateField(label: String, value: String, secret: Boolean, enabled
                 input.setHintTextColor(muted)
                 input.hint = label
                 input.isEnabled = enabled
+                input.rejected=limitHit
                 input.edited = changed
                 input.show(value)
             }

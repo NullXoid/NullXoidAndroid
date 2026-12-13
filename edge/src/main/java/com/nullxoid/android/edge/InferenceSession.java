@@ -148,12 +148,17 @@ public final class InferenceSession {
         if (privateOutput != null) stop();
     }
 
-    private void endPrivate(boolean completed) {
+    private PrivateOutput detachPrivate() {
         PrivateOutput sink = privateOutput;
         privateOutput = null;
         context = null;
         privateText = "";
         pendingPrompt = null;
+        return sink;
+    }
+
+    private void endPrivate(boolean completed) {
+        PrivateOutput sink = detachPrivate();
         if (sink != null) sink.finished(completed);
     }
 
@@ -325,6 +330,8 @@ public final class InferenceSession {
                 return;
             }
         }
+        PrivateOutput completedSink;
+        boolean completed;
         synchronized (this) {
             if (!isActive(id)) return;
             if (stopTimer != null) stopTimer.cancel(false);
@@ -333,9 +340,11 @@ public final class InferenceSession {
                 desired = null;
                 error = "Generation failed. Reload the model to try again.";
             }
-            endPrivate(!failed && phase == Phase.GENERATING);
+            completed = !failed && phase == Phase.GENERATING;
+            completedSink = detachPrivate();
             active = 0;
         }
         reconcile();
+        if (completedSink != null) completedSink.finished(completed);
     }
 }

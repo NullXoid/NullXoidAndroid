@@ -19,6 +19,9 @@ internal val journalSchema = linkedMapOf(
     "journal_preferences" to "CREATE TABLE journal_preferences(slot INTEGER PRIMARY KEY CHECK(slot=1),theme TEXT NOT NULL CHECK(theme IN ('System','Light','Dark')),celebration TEXT NOT NULL CHECK(celebration IN ('Quiet','Gentle','Celebratory')),motion INTEGER NOT NULL CHECK(motion IN (0,1)))"
 )
 
+internal val copySchema = mapOf("saved_sources" to "CREATE TABLE saved_sources(copy TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,source TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,PRIMARY KEY(copy,source),CHECK(copy<>source))",
+    "reply_status" to "CREATE TABLE reply_status(message INTEGER PRIMARY KEY REFERENCES messages(sequence) ON DELETE CASCADE,omitted INTEGER NOT NULL CHECK(omitted IN (0,1)),limited INTEGER NOT NULL CHECK(limited IN (0,1)))")
+
 internal class JournalData(private val db: SQLiteDatabase) {
     fun entries(): List<VaultEntry> = buildList {
         db.rawQuery("""SELECT e.id,e.body,j.title,j.created,j.revision,j.recall,s.id,s.title,s.day,s.description,
@@ -79,11 +82,23 @@ internal class JournalData(private val db: SQLiteDatabase) {
 
     /** Discard every downstream assistant turn which could have used a corrected source. */
     fun invalidate(entry: String) {
+        val copies=mutableListOf<String>()
+        db.rawQuery("""WITH RECURSIVE affected(id) AS (SELECT copy FROM saved_sources WHERE source=? UNION
+            SELECT s.copy FROM saved_sources s JOIN affected a ON s.source=a.id) SELECT id FROM affected""",arrayOf(entry)).use {
+            while(it.moveToNext()) copies+=it.getString(0)
+        }
+        for (id in copies) {
+            invalidateReplies(id)
+            db.delete("entries","id=?",arrayOf(id))
+        }
+        invalidateReplies(entry)
+        db.execSQL("DELETE FROM outlines WHERE entry=?",arrayOf(entry))
+        db.execSQL("UPDATE journal SET revision=revision+1 WHERE entry=?",arrayOf(entry))
+    }
+    private fun invalidateReplies(entry:String) {
         db.execSQL("""DELETE FROM messages WHERE sequence IN (SELECT m.sequence FROM messages m JOIN
             (SELECT prior.conversation_id AS chat,min(prior.sequence) AS first FROM sources s JOIN messages prior ON s.message=prior.sequence
             WHERE s.entry=? GROUP BY prior.conversation_id) affected ON affected.chat=m.conversation_id WHERE m.role='assistant' AND m.sequence>=affected.first)""", arrayOf(entry))
-        db.execSQL("DELETE FROM outlines WHERE entry=?",arrayOf(entry))
-        db.execSQL("UPDATE journal SET revision=revision+1 WHERE entry=?",arrayOf(entry))
     }
 
     fun grant(chat: String, entry: String?) {

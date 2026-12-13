@@ -131,7 +131,10 @@ private fun JournalEditor(edge: EdgeApplication,v: VaultView,back:()->Unit,discu
         }
         Text(if(e==null) dateLabel(System.currentTimeMillis()) else dateLabel(e.date),style=MaterialTheme.typography.labelLarge)
         PrivateField("Title (optional)",d.title,false,!v.busy,512,1) { edge.vault.draft(d.id,d.body,it) }
-        PrivateField("Your words",d.body,false,!v.busy,VaultStore.MAX_ENTRY_BYTES,8) { edge.vault.draft(d.id,it,d.title) }
+        var limitHit by remember { mutableStateOf(false) }
+        PrivateField("Your words",d.body,false,!v.busy,VaultStore.MAX_ENTRY_BYTES,8,{limitHit=true}) { limitHit=false;edge.vault.draft(d.id,it,d.title) }
+        if(limitHit) Text("This entry can hold 64 KiB of writing. The last edit exceeded that space and was left out.")
+
         Text(if(v.dirty) (if(v.draftSaved) "✓ Draft saved locally" else "Saving draft…") else "Stored on this device",
             style=MaterialTheme.typography.labelLarge)
         if(v.message.isNotBlank()) Text(v.message,color=MaterialTheme.colorScheme.primary)
@@ -226,6 +229,17 @@ private fun JournalEditor(edge: EdgeApplication,v: VaultView,back:()->Unit,discu
             TextButton(enabled=status?.phase==InferenceSession.Phase.EMPTY,onClick={edge.setContext(item);profile=item}) {
                 Text((if(item==profile) "✓ " else "")+item.title+" · ${item.context} context / ${item.output} output")
             }
+        }
+        val trial by edge.trial.state.collectAsState()
+        if(trial.running) TextButton(onClick=edge.trial::reset) {Text("Stop synthetic trial")}
+        else Button(enabled=status?.phase==InferenceSession.Phase.READY,onClick=edge.trial::start) {Text("Run synthetic conversation trial")}
+        if(trial.notice.isNotBlank()) Text(trial.notice)
+        for(row in trial.results) {
+            Text(row.question,style=MaterialTheme.typography.titleSmall)
+            Text(journalMarkdown(row.response))
+            if(row.notice.isNotEmpty()) Text(row.notice)
+            row.metrics?.let { Text("${it.profile.title} · ${it.input} in / ${it.output} out · first ${it.firstMs ?: "—"} ms · total ${it.elapsedMs} ms · end PSS ${it.endPssKiB} KiB",
+                style=MaterialTheme.typography.labelMedium) }
         }
         metrics?.let { m -> Text("Last turn · ${m.profile.title}\n${m.input} input tokens · ${m.output} output tokens\n"+
             "Runtime context ${m.actualContext} · first text ${m.firstMs ?: "—"} ms · elapsed ${m.elapsedMs} ms\n"+

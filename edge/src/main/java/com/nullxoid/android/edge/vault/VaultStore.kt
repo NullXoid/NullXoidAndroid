@@ -18,7 +18,7 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicLong
 
-data class VaultMessage(val role: String, val body: String, val sources: List<String> = emptyList())
+data class VaultMessage(val role: String, val body: String, val sources: List<String> = emptyList(), val omitted: Boolean = false, val limited: Boolean = false)
 internal data class ChatPage(
     val number: Long, val id: String, val draft: String, val messages: List<VaultMessage>,
     val total: Int, val page: Int, val previous: Long?, val next: Long?, val scope: String? = null,
@@ -128,6 +128,8 @@ class VaultStore(val root: File) {
                 db.execSQL("INSERT INTO journal VALUES(?,?,?,1,0)",arrayOf<Any>(record,title.orEmpty(),now))
             } else {
                 JournalData(db).invalidate(id)
+                // Explicit edits create the writer's independent version of a saved reply.
+                db.delete("saved_sources","copy=?",arrayOf(id))
                 db.compileStatement("UPDATE entries SET body=?,modified=? WHERE id=?").use {
                     it.bindString(1,body); it.bindLong(2,now); it.bindString(3,id)
                     check(it.executeUpdateDelete()==1)
@@ -246,9 +248,9 @@ class VaultStore(val root: File) {
             val total = messageCount(db, id)
             val p = page.coerceIn(0, (maxOf(1, total) - 1) / CHAT_PAGE_SIZE)
             val rows = ArrayList<VaultMessage>()
-            db.rawQuery("SELECT role,body,sequence FROM messages WHERE conversation_id=? ORDER BY sequence DESC LIMIT ? OFFSET ?",
+            db.rawQuery("SELECT m.role,m.body,m.sequence,COALESCE(s.omitted,0),COALESCE(s.limited,0) FROM messages m LEFT JOIN reply_status s ON s.message=m.sequence WHERE m.conversation_id=? ORDER BY m.sequence DESC LIMIT ? OFFSET ?",
                 arrayOf(id, CHAT_PAGE_SIZE.toString(), (p * CHAT_PAGE_SIZE).toString())).use { c ->
-                while (c.moveToNext()) rows += VaultMessage(c.getString(0), c.getString(1),JournalData(db).sources(c.getLong(2)))
+                while (c.moveToNext()) rows += VaultMessage(c.getString(0), c.getString(1),JournalData(db).sources(c.getLong(2)),c.getInt(3)==1,c.getInt(4)==1)
             }
             db.rawQuery("SELECT max(CASE WHEN number<? THEN number END),min(CASE WHEN number>? THEN number END) FROM chats",
                 arrayOf(number.toString(), number.toString())).use { neighbors ->
@@ -307,7 +309,7 @@ class VaultStore(val root: File) {
         }
     }
 
-    @Synchronized internal fun saveChatAnswer(id: String, body: String, refs: List<Passage> = emptyList(), commit: (() -> Unit) -> Unit) {
+    @Synchronized internal fun saveChatAnswer(id: String, body: String, refs: List<Passage> = emptyList(), omitted: Boolean = false, limited: Boolean = false, commit: (() -> Unit) -> Unit) {
         require(body.isNotBlank() && body.length <= 16384)
         val db = database()
         fencedChatWrite(db, commit) {
@@ -316,10 +318,29 @@ class VaultStore(val root: File) {
                 it.bindString(1, body); it.bindString(2, id)
                 val seq = it.executeInsert()
                 check(seq != -1L)
+                if(omitted || limited) db.execSQL("INSERT INTO reply_status VALUES(?,?,?)",arrayOf<Any>(seq,if(omitted)1 else 0,if(limited)1 else 0))
                 val journal = JournalData(db)
                 journal.requireSources(id,refs)
                 for (p in refs) db.execSQL("INSERT INTO sources VALUES(?,?,?)",arrayOf<Any>(seq,p.id,p.revision))
             }
+        }
+    }
+
+    @Synchronized internal fun saveAnswerAsEntry(chat: String, message: VaultMessage) {
+        require(message.role=="assistant")
+        val db=database()
+        tx(db) {
+            val journal=JournalData(db)
+            val sourceIds=message.sources.toSet()
+            val found=db.rawQuery("SELECT sequence FROM messages WHERE conversation_id=? AND role='assistant' AND body=?",
+                arrayOf(chat,message.body)).use { c ->
+                var match=false
+                while(!match && c.moveToNext()) match=journal.sources(c.getLong(0)).toSet()==sourceIds
+                match
+            }
+            check(found) { "Source answer changed" }
+            val copy=saveEntry(null,message.body)
+            for(source in sourceIds) db.execSQL("INSERT INTO saved_sources VALUES(?,?)",arrayOf(copy,source))
         }
     }
 
@@ -589,7 +610,7 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3, 4 -> Unit
+                3, 4, 5 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -599,7 +620,12 @@ class VaultStore(val root: File) {
             db.execSQL("INSERT INTO journal SELECT id,'',modified,1,0 FROM entries")
             db.version = 4
         }
-        verifySchema(db, SCHEMA + journalSchema)
+        if(db.version==4) tx(db) {
+            verifySchema(db,SCHEMA+journalSchema)
+            copySchema.values.forEach { db.execSQL(it) }
+            db.version=5
+        }
+        verifySchema(db, SCHEMA + journalSchema + copySchema)
     }
 
     private fun verifySchema(db: SQLiteDatabase, expected: Map<String, String>) {

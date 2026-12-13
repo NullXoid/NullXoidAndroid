@@ -123,7 +123,8 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     var sourceRequest by remember(vault.epoch) { mutableStateOf<com.nullxoid.android.edge.vault.VaultEntry?>(null) }
     fun editEntry(entry: com.nullxoid.android.edge.vault.VaultEntry?) {
         if(vault.dirty && entry?.id!=vault.draft.id) { sourceRequest=entry; navigate(EdgePage.JOURNAL); editor=false; return }
-        edge.vault.draft(entry?.id,entry?.body.orEmpty(),entry?.title.orEmpty())
+        if(!vault.dirty) edge.vault.draft(entry?.id,entry?.body.orEmpty(),entry?.title.orEmpty())
+        sourceRequest=null
         editor=true; navigate(EdgePage.JOURNAL)
     }
     EdgeNavigation(pager,utility,::navigate,{ utility=null },vault.epoch,vault.phase==VaultPhase.OPEN,edge.vault::lock) { page ->

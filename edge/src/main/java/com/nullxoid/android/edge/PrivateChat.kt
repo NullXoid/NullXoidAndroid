@@ -36,7 +36,6 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
     private val gate = Any()
     @Volatile private var screen = 0L
     @Volatile private var turn = 0L
-    private var writingDraft = false
 
     private fun canEnter(): Boolean = vault.unlocked.value && vault.state.value.allowsChat()
 
@@ -54,7 +53,6 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         synchronized(gate) {
             screen++
             turn++
-            writingDraft = false
             states.value = ChatView()
         }
         session.stopPrivate()
@@ -125,24 +123,18 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
             return
         }
         states.value = s.copy(draft = value, draftSaved = false, notice = "")
-        if (!writingDraft) saveLatest()
+        saveLatest()
     }
 
     fun saveLatest() {
-        val s = states.value
-        val page = s.page ?: return
-        if (!vault.unlocked.value || writingDraft || s.draftSaved || s.phase != ChatPhase.IDLE) return
-        writingDraft = true
-        val ticket = screen
-        val value = s.draft
-        vault.withUnlockedStore({ it.chatDraft(page.id, value, fence(ticket)) }) { ok ->
-            if (!live(ticket)) return@withUnlockedStore
-            writingDraft = false
-            when {
-                !ok -> states.value = states.value.copy(notice = "Draft could not be saved. Retry before sending.")
-                states.value.draft != value -> saveLatest()
-                else -> states.value = states.value.copy(draftSaved = true)
-            }
+        val s=states.value
+        val page=s.page ?: return
+        if (!canEnter() || s.draftSaved || s.phase!=ChatPhase.IDLE) return
+        val ticket=screen
+        val text=s.draft
+        vault.persistChatDraft(page.id,text) { ok ->
+            if(live(ticket) && states.value.draft==text) states.value=states.value.copy(draftSaved=ok,
+                notice=if(ok) "" else "Draft could not be saved. Retry before sending.")
         }
     }
 
@@ -210,8 +202,9 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
                     load(0, listOf(states.value.notice,"No completed reply was saved.").filter { it.isNotBlank() }.joinToString(" "))
                     return@post
                 }
+                val notice=states.value.notice
                 states.value = states.value.copy(phase = ChatPhase.SAVING)
-                vault.withUnlockedStore({ it.saveChatAnswer(id, answer, refs, fence(ticket, generation)) }) { ok ->
+                vault.withUnlockedStore({ it.saveChatAnswer(id, answer, refs, notice.contains("omitted"), notice.contains("limit"), fence(ticket, generation)) }) { ok ->
                     if (live(ticket, generation)) {
                         load(0, if (ok) states.value.notice else "The reply could not be saved.")
                     }

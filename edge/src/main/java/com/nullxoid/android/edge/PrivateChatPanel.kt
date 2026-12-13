@@ -99,11 +99,13 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
                     Surface(shape=MaterialTheme.shapes.medium,color=if(mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
                         if(mine) Text(msg.body,Modifier.padding(12.dp)) else Text(journalMarkdown(msg.body),Modifier.padding(8.dp))
                     }
+                    if(msg.omitted) Text("Earlier messages omitted",style=MaterialTheme.typography.labelSmall)
+                    if(msg.limited) Text("Reply reached its limit",style=MaterialTheme.typography.labelSmall)
                     for(id in msg.sources) protection.entries.find { it.id==id }?.let { e ->
                         TextButton(onClick={source(id)}) {Text("Journal source · "+e.title.ifBlank { e.body.take(40) })}
                     }
                     if(!mine) TextButton(enabled=!protection.busy,onClick={
-                        vault.withUnlockedStore({it.saveEntry(null,msg.body)}) {ok -> if(ok) vault.refreshJournal("✓ Saved locally") }
+                        vault.withUnlockedStore({it.saveAnswerAsEntry(page.id,msg)}) {ok -> vault.refreshJournal(if(ok) "✓ Saved locally" else "The source changed. Reopen the reply.") }
                     }) {Text("Save to journal")}
                 }
             }
@@ -116,7 +118,9 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
         if(s.notice.isNotBlank()) Text(s.notice,style=MaterialTheme.typography.labelMedium)
         if(protection.message=="✓ Saved locally") Text(protection.message,style=MaterialTheme.typography.labelMedium)
         val full=page.total>VaultStore.CHAT_MAX_MESSAGES-2
-        PrivateField("Message",s.draft,false,idle && !full,VaultStore.CHAT_INPUT_BYTES,1,chat::edit)
+        var longMessage by remember { mutableStateOf(false) }
+        if(longMessage) Text("This message is too long. Keep longer writing in Journal.")
+        PrivateField("Message",s.draft,false,idle && !full,VaultStore.CHAT_INPUT_BYTES,1,{longMessage=true}) { longMessage=false; chat.edit(it) }
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
             if(model!=InferenceSession.Phase.READY && idle) TextButton(onClick=settings) {Text("Load a model")}
             else Text(if(full)"Conversation full" else if(idle)"Ready · local CPU" else "Working locally",style=MaterialTheme.typography.labelMedium)

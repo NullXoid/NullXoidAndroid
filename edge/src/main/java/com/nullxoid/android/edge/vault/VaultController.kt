@@ -369,6 +369,16 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         }
     }
 
+    internal fun persistChatDraft(id:String, body:String, done:(Boolean)->Unit) {
+        if(!isOpen.value) {done(false);return}
+        val ticket=epoch
+        // A previously accepted edit is ordered before lock/close and restore on this serial worker.
+        db.execute {
+            val ok=try { store.chatDraft(id,body) { it() }; true } catch (_:Exception) { false }
+            main.post { if(live(ticket) && isOpen.value) done(ok) }
+        }
+    }
+
     internal fun commitEntry() {
         val value = states.value.draft
         if (value.body.isBlank()) return

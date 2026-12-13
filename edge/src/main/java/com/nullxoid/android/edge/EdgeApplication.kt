@@ -45,6 +45,8 @@ class EdgeApplication : Application() {
     internal val vault: VaultController by lazy { VaultController(this, ::revokeInference) }
     private val chatDelegate = lazy { PrivateChat(vault, session) }
     internal val chat: PrivateChat by chatDelegate
+    private val trialDelegate=lazy { ModelTrial(vault,session) { turnMetrics.value } }
+    internal val trial:ModelTrial by trialDelegate
     private val organizerDelegate = lazy { JournalOrganizer(vault,session) }
     internal val organizer: JournalOrganizer by organizerDelegate
     internal fun invalidateJournalWork() {
@@ -84,6 +86,7 @@ class EdgeApplication : Application() {
     private var request: ImportRequest? = null
 
     private fun revokeInference() {
+        if(trialDelegate.isInitialized()) trial.reset()
         invalidateJournalWork()
         turnMetrics.value = null
         session.select(null)
@@ -121,6 +124,7 @@ class EdgeApplication : Application() {
     internal fun selectModel(model: ModelStore.Model?) {
         if (model != null && (models.value.deleting != null || !store.installed(model))) return
         if (organizerDelegate.isInitialized()) organizer.cancel()
+        if(trialDelegate.isInitialized()) trial.reset()
         if (chatDelegate.isInitialized()) chat.cancelTurn()
         session.select(model?.let(store::file))
     }

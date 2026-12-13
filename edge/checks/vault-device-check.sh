@@ -286,6 +286,8 @@ if not passed:
               "screen picker button", "screen picker", "held upward swipe opened picker", "model import control",
               "vault restore control", "scroll fixtures saved", "scrollable notes", "vertical note scroll",
               "notes scroll position on return", "editable chat field", "journal draft editor", "chat draft retained on return",
+              "sample journal rendered","open synthetic source","open original words","back to journal","sample chat rendered",
+              "private search locked","return to journal list","new entry action",
               "note draft retained on return", "lock from screen picker", "locked chat and dismissed picker",
               *(f"{action} {page}" for action in ("destination", "screen choice") for page in ("Journal", "Discuss", "Search", "Settings")))
     for label in labels:
@@ -377,7 +379,10 @@ else
   echo "PENDING Android emulator: reopenRestoredAfterProcessDeath needs a successful restore"
 fi
 independent_check migrateRealV1AndRejectCorruptDatabase
-if [[ "$stage" == m3 ]]; then independent_check recoverV2ConversationsAndRejectRevokedWrites; fi
+if [[ "$stage" == m3 ]]; then
+  independent_check recoverV2ConversationsAndRejectRevokedWrites
+  independent_check journalPermissionsCorrectionsAndMilestones
+fi
 if [[ "$suite" == full ]]; then run_ui_check; fi
 fi
 

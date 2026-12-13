@@ -90,6 +90,14 @@ class VaultDeviceChecks {
         store.saveChatAnswer(chat.id, content.entry) { it() }
         store.chatDraft(chat.id, content.draft) { it() }
         store.acknowledgeRecovery()
+        val marker = store.commitEntry(null,content.migration,"Synthetic milestone")
+        store.journalWrite {
+            it.policy(marker,true)
+            it.star(marker,content.migration,1700000000000L,"Verified synthetic record")
+            it.outline(marker,2,Outline(content.migration,1,1,true))
+            it.preferences(JournalPrefs("Light","Quiet",false))
+        }
+        store.saveDraft(content.draft)
     }
 
     private fun checkV2Records(store: VaultStore, content: Content, expectLater: Boolean = false) {
@@ -107,6 +115,10 @@ class VaultDeviceChecks {
 
     private fun checkRecords(store: VaultStore, content: Content, expectLater: Boolean = false) {
         checkV2Records(store, content, expectLater)
+        val milestone=store.entries().single { it.title=="Synthetic milestone" }
+        check(milestone.star?.title==content.migration && milestone.star?.day==1700000000000L)
+        check(milestone.recall && milestone.outline==Outline(content.migration,1,1,true))
+        check(store.readJournal { it.preferences() }==JournalPrefs("Light","Quiet",false))
         val chat = store.chatPage()
         check(chat.draft == content.draft && chat.messages ==
             listOf(VaultMessage("user", content.message), VaultMessage("assistant", content.entry)))
@@ -142,7 +154,7 @@ class VaultDeviceChecks {
             check(migrated.id == content.conversation && migrated.draft.isEmpty() &&
                 migrated.messages == listOf(VaultMessage("user", content.message)))
             store.close()
-            check(schemaVersion() == 4 && store.wrappedKey().contentEquals(wrapped))
+            check(schemaVersion() == 5 && store.wrappedKey().contentEquals(wrapped))
             check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
             open(store, ring)
             checkV2Records(store, content)
@@ -367,7 +379,7 @@ class VaultDeviceChecks {
             val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
             SQLiteDatabase.openDatabase(database.path, master, null, flags, null, null).use { legacy ->
                 // Deliberately materialize the real v1 table layout in this isolated fixture.
-                journalSchema.keys.reversed().forEach { legacy.execSQL("DROP TABLE $it") }
+                (journalSchema + copySchema).keys.reversed().forEach { legacy.execSQL("DROP TABLE $it") }
                 legacy.execSQL("DROP INDEX entries_modified")
                 for (name in listOf("drafts", "attachments", "messages", "settings", "chats")) {
                     legacy.execSQL("DROP TABLE $name")
@@ -431,7 +443,7 @@ class VaultDeviceChecks {
             val database = File(dir, "vault.db")
             val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
             SQLiteDatabase.openDatabase(database.path, master, null, flags, null, null).use { db ->
-                journalSchema.keys.reversed().forEach { db.execSQL("DROP TABLE $it") }
+                (journalSchema + copySchema).keys.reversed().forEach { db.execSQL("DROP TABLE $it") }
                 db.execSQL("DROP TABLE chats")
                 db.execSQL("PRAGMA user_version=2")
             }
@@ -473,6 +485,64 @@ class VaultDeviceChecks {
             master.fill(0)
             secret.fill(0)
         }
+    }
+
+    @Test fun journalPermissionsCorrectionsAndMilestones() {
+        val store=VaultStore(File(context.noBackupFilesDir,"ci-journal"))
+        val key=randomKey()
+        val ring=DeviceKeyring()
+        try {
+            store.create(key,ring.wrapNew(key))
+            val longText="Beginning of the footbridge. "+"First walk. ".repeat(1000)+"MIDDLE cedar. "+
+                "Second walk. ".repeat(1000)+"END finished bridge."
+            val id=store.commitEntry(null,longText,"Cedar walk")
+            val secret=store.commitEntry(null,"Private footbridge material is gold","Closed notebook")
+            val chat=store.chatPage().id
+            fun hits(q:String)=store.readJournal { it.recall(chat,q) }
+            check(hits("footbridge").isEmpty())
+            store.journalWrite { it.grant(chat,id) }
+            val scoped=hits("finished")
+            check(scoped.single().id==id && "END" in scoped.single().text)
+            store.newChat()
+            val second=store.chatPage().id
+            check(store.readJournal { it.recall(second,"footbridge") }.isEmpty())
+            store.selectChat(1)
+            store.saveChatAnswer(chat,"The bridge is complete.",scoped) { it() }
+            val answer=store.chatPage().messages.last()
+            check(answer.sources==listOf(id))
+            store.saveAnswerAsEntry(chat,answer)
+            store.journalWrite { it.star(id,"Finished bridge",1700000000000L,"First crossing") }
+            val starId=store.entries().single { it.id==id }.star!!.id
+            store.journalWrite { it.star(id,"Bridge ready",1710000000000L,"Edited");it.outline(id,1,Outline("Draft",2,2,false)) }
+            check(store.entries().single { it.id==id }.star!!.id==starId)
+            store.commitEntry(id,"Changed material to birch.","Corrected bridge")
+            check(store.chatPage().messages.isEmpty() && store.entries().none { it.body==answer.body })
+            check(store.entries().single { it.id==id }.outline==null)
+            rejected("stale answer after correction") {store.saveChatAnswer(chat,"stale",scoped) {it()}}
+            rejected("stale organization after correction") {store.journalWrite {it.outline(id,1,Outline("stale",1,1,false))}}
+            store.journalWrite { it.policy(id,true) }
+            check(store.readJournal { it.recall(second,"birch") }.single().id==id)
+            check(hits("footbridge").none { it.id==secret })
+            val fresh=hits("birch")
+            store.saveChatAnswer(chat,"Birch.",fresh) {it()}
+            store.journalWrite { it.policy(id,false);it.removeStar(id) }
+            check(hits("birch").isEmpty() && store.chatPage().messages.isEmpty())
+            rejected("revoked result") {store.saveChatAnswer(chat,"stale",fresh) {it()}}
+            store.journalWrite { it.grant(chat,id) }
+            store.saveChatAnswer(chat,"Birch again.",hits("birch")) {it()}
+            store.journalWrite { it.grant(chat,null) }
+            check(store.chatPage().messages.isEmpty())
+            store.deleteEntry(id)
+            check(store.entries().none { it.id==id } && store.entries().any { it.id==secret })
+            rejected("deleted entry recreated by background job") {store.journalWrite {it.outline(id,1,Outline("late",1,1,false))}}
+            val parts=com.nullxoid.android.edge.OutlineSections.passages(longText)
+            check(parts.first().startsWith("Beginning") && parts.any{"MIDDLE" in it} && "END" in parts.last())
+            check(parts.flatMap { it.filterNot(Char::isWhitespace).toList() }==longText.filterNot(Char::isWhitespace).toList())
+            check(com.nullxoid.android.edge.OutlineSections.group("Maybe I should build it.","Decisions")=="Your words")
+            check(com.nullxoid.android.edge.OutlineSections.group("I hope we finished it.","Reported accomplishments")=="Your words")
+            check(com.nullxoid.android.edge.OutlineSections.group("I finished the bridge.","Reported accomplishments")=="Reported accomplishments")
+            check(com.nullxoid.android.edge.journalMarkdown("**strong** [read](https://example.invalid)").text=="strong read")
+        } finally { store.close();key.fill(0) }
     }
 
     @Test fun nativePromptAndScreenLock() {
