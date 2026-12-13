@@ -1,5 +1,10 @@
 # NullXoid Edge development
 
+## Journal Edition test delivery
+
+The owner-signed Edge 0.4.0 (6) APK comes from `a1c4c42a2a4a5ae074780f390c4cb4e03b6ffa2f` with SHA-256 `488b1a6a5c845ef08ed9de2dc7d3f4fbf283dba0f0a1b55049ec5f1bd5ccc14c`. All 10 workflow jobs passed, including fresh-install recovery, the previous 0.3.1 in-place update and the synthetic Journal, editor and Discuss screens. The next gate is real-weight evaluation and owner acceptance on the phone before calendar/planning begins. [Verification](VERIFICATION.md) · [Physical-phone checklist](JOURNAL.md) · [Build](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49173239777)
+
+
 
 ## Current assignment · Journal Edition M4
 
