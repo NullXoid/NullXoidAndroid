@@ -26,7 +26,22 @@ public final class PrivatePrompt {
         this.omittedHistory = omitted;
     }
 
-    public static int bytes(String text) { return text.getBytes(StandardCharsets.UTF_8).length; }
+    public static int bytes(String text) {
+        byte[] encoded = text.getBytes(StandardCharsets.UTF_8);
+        try { return encoded.length; } finally { java.util.Arrays.fill(encoded, (byte) 0); }
+    }
+
+    /** Holds space for the model's generation prefix and the complete requested output. */
+    public static int inputAllowance(int requested, int reported, int output) {
+        int capacity = reported > 0 ? Math.min(requested, reported) : requested;
+        return Math.max(0, capacity - output - 12);
+    }
+
+    public static int dropCount(int pairs, int measured, int allowance) {
+        if (pairs == 0) return 0;
+        if (measured <= 0) return (pairs + 1) / 2;
+        return Math.min(pairs, Math.max(1, (int) Math.ceil(pairs * (1.0 - (double) allowance / measured))));
+    }
 
     public static PrivatePrompt build(List<String> roles, List<String> bodies, int total) {
         int last = roles.size() - 1;
@@ -40,9 +55,5 @@ public final class PrivatePrompt {
             }
         }
         return new PrivatePrompt(IDENTITY, turns, bodies.get(last), total > turns.size() * 2 + 1);
-    }
-
-    public PrivatePrompt withQuestion(String text) {
-        return new PrivatePrompt(instruction, history, text, omittedHistory);
     }
 }

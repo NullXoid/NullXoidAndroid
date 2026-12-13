@@ -14,6 +14,10 @@ final class PrivateTurnChecks {
     }
 
     static void promptBudget() {
+        check(PrivatePrompt.inputAllowance(2048,1024,512)==500, "runtime reported capacity wins");
+        check(PrivatePrompt.inputAllowance(1024,0,256)==756, "fallback capacity");
+        check(PrivatePrompt.dropCount(8,2048,1024)==4 && PrivatePrompt.dropCount(5,0,512)==3 &&
+                PrivatePrompt.dropCount(0,4096,512)==0,"remove whole older turns");
         PrivatePrompt single = PrivatePrompt.build(List.of("user"), List.of("test"), 1);
         check(single.question.equals("test") && single.history.isEmpty(), "current message");
         String newest = "日".repeat(400);

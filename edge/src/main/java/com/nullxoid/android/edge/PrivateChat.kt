@@ -1,5 +1,6 @@
 package com.nullxoid.android.edge
 
+import com.nullxoid.android.edge.vault.VaultMessage
 import com.nullxoid.android.edge.vault.Passage
 import org.json.JSONArray
 import org.json.JSONObject
@@ -149,9 +150,11 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         states.value = s.copy(phase = ChatPhase.SENDING, stream = "", notice = "")
         var sent: ChatPage? = null
         var refs = emptyList<Passage>()
+        var eligible = emptyList<VaultMessage>()
         vault.withUnlockedStore({ db ->
             db.sendChatDraft(page.id, s.draft, fence(ticket, generation))
             sent = db.chatPage()
+            eligible = db.modelHistory(page.id)
             refs = db.readJournal { it.recall(page.id,s.draft) }
         }) { ok ->
             if (!live(ticket, generation)) return@withUnlockedStore
@@ -162,7 +165,6 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
             }
             val prompt = try {
                 // Re-resolve permission each turn. Previously sourced replies are never recycled as implicit memory.
-                val eligible = saved.messages.drop(saved.messages.indexOfLast { it.sources.isNotEmpty() } + 1)
                 val context = PrivatePrompt.build(eligible.map { it.role }, eligible.map { it.body }, saved.total)
                 val quotes = JSONArray()
                 for (p in refs) quotes.put(JSONObject().put("quotation",p.text))

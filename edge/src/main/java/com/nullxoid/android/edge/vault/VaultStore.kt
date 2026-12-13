@@ -270,6 +270,23 @@ class VaultStore(val root: File) {
         }
     }
 
+    /** Transcript pagination is visual. Rebuild native history from authorized records independently. */
+    @Synchronized internal fun modelHistory(chat:String): List<VaultMessage> {
+        val rows=mutableListOf<VaultMessage>()
+        var chars=0
+        database().rawQuery("""SELECT m.role,m.body,EXISTS(SELECT 1 FROM sources s WHERE s.message=m.sequence)
+            FROM messages m WHERE m.conversation_id=? ORDER BY m.sequence DESC LIMIT 128""",arrayOf(chat)).use { c ->
+            while(c.moveToNext()) {
+                if(c.getInt(2)!=0) break
+                val body=c.getString(1)
+                if(rows.isNotEmpty() && chars+body.length>32768) break
+                chars+=body.length
+                rows+=VaultMessage(c.getString(0),body)
+            }
+        }
+        return rows.asReversed()
+    }
+
     @Synchronized internal fun newChat() {
         val db = database()
         tx(db) {

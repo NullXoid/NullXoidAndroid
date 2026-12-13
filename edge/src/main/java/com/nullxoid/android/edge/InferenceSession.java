@@ -192,7 +192,7 @@ public final class InferenceSession {
     }
 
     private synchronized void stall() {
-        error = "Native inference did not shut down safely. Close and reopen the prototype.";
+        error = "Native inference did not shut down safely. Close and reopen Edge.";
         text = "";
         publish(Phase.STALLED);
         endPrivate(false);

@@ -202,7 +202,7 @@ private fun LocalInference(edge: EdgeApplication, state: InferenceSession.View, 
     }
     Text(status)
     if (state.phase == InferenceSession.Phase.STALLED) {
-        Button(onClick = closeStalledProcess) { Text("Close prototype") }
+        Button(onClick = closeStalledProcess) { Text("Close Edge") }
     } else {
         for (sample in InferenceSession.Sample.values()) {
             OutlinedButton(

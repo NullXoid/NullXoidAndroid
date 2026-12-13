@@ -543,7 +543,7 @@ class VaultDeviceChecks {
             store.selectChat(1)
             store.saveChatAnswer(chat,"The bridge is complete.",scoped) { it() }
             val answer=store.chatPage().messages.last()
-            check(answer.sources==listOf(id))
+            check(answer.sources==listOf(id) && store.modelHistory(chat).isEmpty())
             store.saveAnswerAsEntry(chat,answer)
             store.journalWrite { it.star(id,"Finished bridge",1700000000000L,"First crossing") }
             val starId=store.entries().single { it.id==id }.star!!.id

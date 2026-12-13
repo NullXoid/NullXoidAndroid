@@ -44,16 +44,27 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
                     maxOutputToken = chosen.output, automaticToolCalling = false)
                 if (request != null) {
                     val before = history.size
+                    // Bound preflight work for old long messages. The final decision always uses the
+                    // model's actual token count, including non-Latin text and its native template.
+                    var historyChars=history.sumOf { it.user().length+it.model().length }
+                    while(history.isNotEmpty() && historyChars > chosen.context*6) {
+                        val oldest=history.removeAt(0)
+                        historyChars-=oldest.user().length+oldest.model().length
+                    }
                     // Measure the complete, templated input with the artifact's own tokenizer.
                     // This transient session is closed before the generation session allocates its KV cache.
                     while (true) {
                         if(cancelled.asBoolean) throw InferenceSession.ContextLimit("Turn stopped.")
+                        var measured = false
                         try {
                             native.createConversation(config(messages() + Message.user(question), true)).use { probe ->
                                 inputCount = probe.getTokenCount()
-                                actual = probe.getBenchmarkInfo().maxNumTokens.takeIf { it > 0 } ?: chosen.context
+                                // Some executors expose benchmark counters only after decoding.
+                                actual = try { probe.getBenchmarkInfo().maxNumTokens.takeIf { it > 0 } ?: chosen.context }
+                                    catch (_: RuntimeException) { chosen.context }
                             }
-                            if (inputCount > 0 && inputCount + chosen.output + 12 <= minOf(actual, chosen.context)) break
+                            measured = inputCount > 0
+                            if (measured && inputCount <= PrivatePrompt.inputAllowance(chosen.context,actual,chosen.output)) break
                         } catch (failure: RuntimeException) {
                             // Never log native exception text or send a partial user message.
                             if (history.isEmpty()) throw InferenceSession.ContextLimit(
@@ -61,7 +72,9 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
                         }
                         if (history.isEmpty()) throw InferenceSession.ContextLimit(
                             "The full question does not fit this context. Your writing is saved. Shorten it or choose a larger context in Settings.")
-                        history.removeAt(0)
+                        val usable=PrivatePrompt.inputAllowance(chosen.context,actual,chosen.output)
+                        val drop=PrivatePrompt.dropCount(history.size,if(measured) inputCount else 0,usable)
+                        history.subList(0,drop).clear()
                     }
                     if (history.size < before || request.omittedHistory) status.accept("Earlier messages were omitted from this turn.")
                 }
