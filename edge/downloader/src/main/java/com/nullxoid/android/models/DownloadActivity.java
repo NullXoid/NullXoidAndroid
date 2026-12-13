@@ -8,7 +8,10 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
+import android.provider.DocumentsContract;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.View;
@@ -19,31 +22,42 @@ import android.widget.*;
 import com.nullxoid.android.models.shared.ModelCatalog;
 import com.nullxoid.android.models.shared.ModelProtocol;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** This process holds only public models and transient, user-entered publisher credentials. */
 public final class DownloadActivity extends Activity {
     private static final ExecutorService FILES = Executors.newSingleThreadExecutor();
+    private static final int CHOOSE_FILE = 1;
     private static final int INK = Color.rgb(30, 43, 40), MUTED = Color.rgb(65, 80, 75);
     private ModelCatalog.Artifact selected;
     private String nonce, recipient;
     private TransferStore store;
-    private LinearLayout page;
-    private TextView detail, status;
+    private LinearLayout page, nativePanel;
+    private TextView detail, status, browserHelp;
     private ProgressBar progress;
     private EditText token;
     private RadioGroup choices;
-    private Button download, handoff, pause, remove, publisher;
+    private Button browser, choose, advanced, createToken, download, handoff, pause, remove, publisher;
+    private boolean advancedOpen;
+    private ModelCatalog.Artifact picking;
     private Job job;
     private static final class Job {
         final AtomicBoolean pause = new AtomicBoolean();
+        final CancellationSignal openSignal = new CancellationSignal();
+        final AtomicReference<InputStream> document = new AtomicReference<>();
         final char[] credential;
+        final boolean fileImport;
         volatile PinnedTransport source;
-        Job(char[] credential) { this.credential = credential; }
+        Job(char[] credential, boolean fileImport) {
+            this.credential = credential;
+            this.fileImport = fileImport;
+        }
     }
     private interface Work { String run(Job job) throws IOException; }
 
@@ -64,7 +78,14 @@ public final class DownloadActivity extends Activity {
             ModelCatalog.Artifact saved = ModelCatalog.byId(state.getString("selected"));
             if (saved != null) selected = saved;
         }
+        if (state != null) {
+            advancedOpen = state.getBoolean("advanced");
+            if (selected.id.equals(state.getString("picking"))) picking = selected;
+        }
         store = HandoffProvider.store(this);
+        FILES.execute(() -> {
+            try { store.clearSelectionStage(); } catch (IOException ignored) { /* Retried before the next import. */ }
+        });
         buildUi();
         refresh();
     }
@@ -94,15 +115,15 @@ public final class DownloadActivity extends Activity {
         return recipient != null && recipient.equals(getCallingPackage()) && ModelProtocol.sameSigner(this, recipient);
     }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
-    private TextView label(String s, int size, int color) {
+    private TextView label(LinearLayout parent, String s, int size, int color) {
         TextView v = new TextView(this);
         v.setText(s); v.setTextSize(size); v.setTextColor(color);
-        v.setPadding(0, dp(5), 0, dp(5)); page.addView(v);
+        v.setPadding(0, dp(5), 0, dp(5)); parent.addView(v);
         return v;
     }
-    private Button button(String s, View.OnClickListener action) {
+    private Button button(LinearLayout parent, String s, View.OnClickListener action) {
         Button b = new Button(this);
-        b.setText(s); b.setAllCaps(false); b.setOnClickListener(action); page.addView(b);
+        b.setText(s); b.setAllCaps(false); b.setOnClickListener(action); parent.addView(b);
         return b;
     }
     private void buildUi() {
@@ -121,8 +142,8 @@ public final class DownloadActivity extends Activity {
         page.setFocusableInTouchMode(true);
         scroller.addView(page);
         setContentView(scroller);
-        label("NullXoid Models", 27, INK);
-        if (recipient != null) label("Model requested by Edge", 16, MUTED);
+        label(page, "NullXoid Models", 27, INK);
+        if (recipient != null) label(page, "Model requested by Edge", 16, MUTED);
         else {
             choices = new RadioGroup(this); choices.setOrientation(RadioGroup.VERTICAL); page.addView(choices);
             for (ModelCatalog.Artifact a : ModelCatalog.MODELS) {
@@ -132,12 +153,24 @@ public final class DownloadActivity extends Activity {
                 radio.setOnClickListener(v -> { if (job == null) { selected = a; token.getText().clear(); refresh(); } });
             }
         }
-        detail = label("", 17, INK);
-        publisher = button("Publisher, access and model license", v -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://huggingface.co/" + selected.repository))); }
-            catch (ActivityNotFoundException unavailable) { status.setText("A browser is required to view the publisher page."); }
+        detail = label(page, "", 17, INK);
+        browserHelp = label(page, "", 15, MUTED);
+        browser = button(page, "Download in browser", v -> openPage(Uri.parse(PinnedTransport.origin(selected).toASCIIString())
+                .buildUpon().appendQueryParameter("download", "true").build()));
+        choose = button(page, "Choose downloaded file", v -> chooseDocument());
+        publisher = button(page, "Publisher and license", v -> openPage(Uri.parse("https://huggingface.co/" + selected.repository)));
+        advanced = button(page, "Advanced download options", v -> {
+            advancedOpen = !advancedOpen;
+            if (!advancedOpen) token.getText().clear();
+            controls();
         });
-        label("Optional Hugging Face read token", 15, MUTED);
+        nativePanel = new LinearLayout(this);
+        nativePanel.setOrientation(LinearLayout.VERTICAL);
+        page.addView(nativePanel);
+        label(nativePanel, "Use a Hugging Face read token for a resumable in-app download.", 15, MUTED);
+        createToken = button(nativePanel, "Create read token", v -> openPage(Uri.parse("https://huggingface.co/settings/tokens/new").buildUpon()
+                .appendQueryParameter("tokenType", "fineGrained").appendQueryParameter("displayName", "NullXoid Models")
+                .appendQueryParameter("repos", "model:" + selected.repository).appendQueryParameter("repoPermissions", "repo.content.read").build()));
         token = new EditText(this);
         token.setSingleLine(); token.setHint("hf_…");
         token.setContentDescription("Optional Hugging Face read token");
@@ -147,16 +180,54 @@ public final class DownloadActivity extends Activity {
         token.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
         token.setSaveEnabled(false); token.setFreezesText(false);
         token.setFilters(new InputFilter[]{new InputFilter.LengthFilter(203)});
-        page.addView(token);
-        label("Review any access terms on the publisher page. Downloads pause when you leave this screen. Enter your token again to resume gated downloads.", 14, MUTED);
-        status = label("", 16, INK);
+        nativePanel.addView(token);
+        label(nativePanel, "In-app downloads pause when you leave this screen. Re-enter the token to resume a gated download.", 14, MUTED);
+        download = button(nativePanel, "Download model", v -> startDownload());
+        status = label(page, "", 16, INK);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(1000); page.addView(progress);
-        download = button("Download model", v -> startDownload());
-        pause = button("Pause download", v -> pauseJob());
-        handoff = button("Return verified model to Edge", v -> returnModel());
-        remove = button("Delete downloader copy", v -> confirmRemove());
+        pause = button(page, "Pause download", v -> pauseJob());
+        handoff = button(page, "Return verified model to Edge", v -> returnModel());
+        remove = button(page, "Delete downloader copy", v -> confirmRemove());
+    }
+    private void openPage(Uri url) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE)); }
+        catch (ActivityNotFoundException unavailable) { status.setText("Install or enable a browser to open Hugging Face."); }
+    }
+    private void chooseDocument() {
+        if (job != null || picking != null) return;
+        picking = selected;
+        controls();
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*").putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                            DocumentsContract.buildDocumentUri("com.android.providers.downloads.documents", "downloads")), CHOOSE_FILE);
+        } catch (ActivityNotFoundException unavailable) {
+            picking = null; controls(); status.setText("The Android file picker is unavailable.");
+        }
+    }
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != CHOOSE_FILE) return;
+        ModelCatalog.Artifact requested = picking;
+        picking = null;
+        controls();
+        if (result != RESULT_OK || requested == null || requested != selected || job != null) return;
+        Uri uri = data == null ? null : data.getData();
+        if (uri == null || !"content".equals(uri.getScheme()) || data.getClipData() != null && data.getClipData().getItemCount() > 1) {
+            status.setText("Choose the model file in Android’s file picker."); return;
+        }
+        runTask("Checking the selected file…", new char[0], true, current -> {
+            ParcelFileDescriptor descriptor = getContentResolver().openFileDescriptor(uri, "r", current.openSignal);
+            if (descriptor == null) throw new TransferStore.Problem("The selected file could not be opened. Choose it again.");
+            try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(descriptor)) {
+                current.document.set(in);
+                store.importSelection(HandoffProvider.spec(requested), in, current.pause, meter(current, requested, "Reading "));
+            } finally { current.document.set(null); }
+            if (recipient != null) sendVerified(current, requested);
+            return recipient == null ? "Model verified. Open Edge, tap Download with NullXoid Models, then Return verified model to Edge." : "Model verified for Edge.";
+        });
     }
     private static String size(long bytes) {
         return String.format(Locale.getDefault(), "%.1f MiB", bytes / (1024.0 * 1024));
@@ -165,12 +236,20 @@ public final class DownloadActivity extends Activity {
         return store.completed(HandoffProvider.spec(selected)).isFile();
     }
     private void controls() {
-        boolean busy = job != null, complete = cached();
+        boolean busy = job != null || picking != null, complete = cached();
         if (choices != null) {
             for (int i = 0; i < choices.getChildCount(); i++) choices.getChildAt(i).setEnabled(!busy);
         }
+        browserHelp.setVisibility(complete ? View.GONE : View.VISIBLE);
+        browser.setVisibility(complete ? View.GONE : View.VISIBLE);
+        choose.setVisibility(complete ? View.GONE : View.VISIBLE);
+        browser.setEnabled(!busy); choose.setEnabled(!busy); advanced.setEnabled(!busy);
+        advanced.setText(advancedOpen ? "Hide advanced options" : "Advanced download options");
+        nativePanel.setVisibility(advancedOpen ? View.VISIBLE : View.GONE);
+        createToken.setEnabled(!busy);
         publisher.setEnabled(!busy); token.setEnabled(!busy);
-        pause.setVisibility(busy ? View.VISIBLE : View.GONE);
+        pause.setVisibility(job != null ? View.VISIBLE : View.GONE);
+        if (job != null) pause.setText(job.fileImport ? "Cancel file import" : "Pause");
         download.setVisibility(!busy && (!complete || recipient == null) ? View.VISIBLE : View.GONE);
         long partial = store.partialBytes(HandoffProvider.spec(selected));
         download.setText(complete ? "Verify downloaded copy" : partial > 0 ? "Resume download" : "Download model");
@@ -179,15 +258,17 @@ public final class DownloadActivity extends Activity {
         handoff.setVisibility(!busy && recipient != null && complete ? View.VISIBLE : View.GONE);
     }
     private void refresh() {
+        browserHelp.setText("Use the browser where you accepted the model agreement. After it saves " + selected.filename
+                + ", return here and choose the file from Downloads.");
         detail.setText(selected.title + "\n" + size(selected.bytes) + " download  ·  " + selected.license
                 + " license\n" + size(2 * selected.bytes + TransferStore.FREE_RESERVE)
-                + " free for both apps’ copies and staging\nhuggingface.co/" + selected.repository);
+                + " free for both apps after the browser saves its copy\nhuggingface.co/" + selected.repository);
         long partial = store.partialBytes(HandoffProvider.spec(selected));
         status.setText(cached() ? "Downloaded copy available." : partial > 0 ? size(partial) + " saved on this device." : "Ready to download.");
         progress.setProgress(cached() ? 1000 : (int) (1000 * partial / selected.bytes));
         controls();
     }
-    private TransferStore.Progress meter(Job current, ModelCatalog.Artifact a) {
+    private TransferStore.Progress meter(Job current, ModelCatalog.Artifact a, String transferLabel) {
         return new TransferStore.Progress() {
             long last;
             boolean lastPhase;
@@ -198,24 +279,25 @@ public final class DownloadActivity extends Activity {
                 runOnUiThread(() -> {
                     if (job != current || current.pause.get() || isDestroyed()) return;
                     progress.setProgress((int) (1000 * bytes / a.bytes));
-                    status.setText((verifying ? "Verifying " : "Downloading ") + size(bytes) + " of " + size(a.bytes));
+                    status.setText((verifying ? "Verifying " : transferLabel) + size(bytes) + " of " + size(a.bytes));
                 });
             }
         };
     }
     private void runTask(String initial, Work work) {
-        runTask(initial, new char[0], work);
+        runTask(initial, new char[0], false, work);
     }
-    private void runTask(String initial, char[] credential, Work work) {
+    private void runTask(String initial, char[] credential, boolean fileImport, Work work) {
         if (job != null) return;
-        Job current = new Job(credential);
+        Job current = new Job(credential, fileImport);
         job = current; controls(); status.setText(initial);
         FILES.execute(() -> {
             String message;
             try { message = work.run(current); }
             catch (TransferStore.Problem safe) { message = safe.getMessage(); }
             catch (IOException | RuntimeException failure) {
-                message = "The operation was interrupted. Check connectivity and storage, then retry.";
+                message = fileImport ? "Could not import this file. Check free space and choose it again from Downloads."
+                        : "The operation was interrupted. Check connectivity and storage, then retry.";
             }
             String finalMessage = message;
             runOnUiThread(() -> {
@@ -223,7 +305,10 @@ public final class DownloadActivity extends Activity {
                 job = null;
                 if (isFinishing()) return;
                 refresh();
-                status.setText(current.pause.get() ? "Paused. Resume here when ready." : finalMessage);
+                if (current.pause.get()) {
+                    status.setText(fileImport ? "File import stopped. Choose the downloaded file again to retry."
+                            : "Paused. Resume here when ready.");
+                } else status.setText(finalMessage);
             });
         });
     }
@@ -236,10 +321,10 @@ public final class DownloadActivity extends Activity {
             Arrays.fill(secret, '\0'); status.setText("Enter a valid Hugging Face read token or leave it blank."); return;
         }
         ModelCatalog.Artifact a = selected;
-        runTask("Checking model and space…", secret, current -> {
+        runTask("Checking model and space…", secret, false, current -> {
             try (PinnedTransport source = new PinnedTransport(a, secret, current.pause)) {
                 current.source = source;
-                store.obtain(HandoffProvider.spec(a), source, current.pause, meter(current, a));
+                store.obtain(HandoffProvider.spec(a), source, current.pause, meter(current, a, "Downloading "));
                 return "The model size and SHA-256 match the catalog.";
             } finally {
                 current.source = null;
@@ -251,22 +336,24 @@ public final class DownloadActivity extends Activity {
         if (job != null || !trustedCaller()) return;
         ModelCatalog.Artifact a = selected;
         runTask("Checking the file for Edge…", current -> {
-            if (!store.verifyCache(HandoffProvider.spec(a), current.pause, meter(current, a))) {
+            if (!store.verifyCache(HandoffProvider.spec(a), current.pause, meter(current, a, "Verifying "))) {
                 HandoffProvider.revokeOffers(this, a);
                 store.delete(HandoffProvider.spec(a));
                 throw new TransferStore.Problem("The cached model failed verification and was removed. Download it again.");
             }
-            if (current.pause.get()) throw new TransferStore.Paused();
-            Uri uri = HandoffProvider.issue(this, a, nonce, recipient);
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || current.pause.get() || job != current || !trustedCaller()) return;
-                Intent result = ModelProtocol.envelope(ModelProtocol.HANDOFF, a, nonce);
-                result.setData(uri);
-                result.setClipData(ClipData.newRawUri("Model", uri));
-                result.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                setResult(RESULT_OK, result); finish();
-            });
+            sendVerified(current, a);
             return "The model is ready for Edge.";
+        });
+    }
+    private void sendVerified(Job current, ModelCatalog.Artifact artifact) throws IOException {
+        if (current.pause.get()) throw new TransferStore.Paused();
+        Uri uri = HandoffProvider.issue(this, artifact, nonce, recipient);
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || current.pause.get() || job != current || !trustedCaller()) return;
+            Intent result = ModelProtocol.envelope(ModelProtocol.HANDOFF, artifact, nonce).setData(uri);
+            result.setClipData(ClipData.newRawUri("Model", uri));
+            result.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            setResult(RESULT_OK, result); finish();
         });
     }
     private void confirmRemove() {
@@ -284,8 +371,13 @@ public final class DownloadActivity extends Activity {
         if (current == null || !current.pause.compareAndSet(false, true)) return;
         synchronized (current.credential) { Arrays.fill(current.credential, '\0'); }
         status.setText("Pausing…");
-        PinnedTransport source = current.source;
-        if (source != null) new Thread(source::interrupt, "model-transfer-pause").start();
+        new Thread(() -> {
+            PinnedTransport source = current.source;
+            if (source != null) source.interrupt();
+            current.openSignal.cancel();
+            InputStream document = current.document.getAndSet(null);
+            if (document != null) try { document.close(); } catch (IOException ignored) { }
+        }, "model-transfer-pause").start();
     }
     @Override protected void onStop() {
         if (token != null) token.getText().clear();
@@ -294,5 +386,7 @@ public final class DownloadActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         if (selected != null) out.putString("selected", selected.id);
+        if (picking != null) out.putString("picking", picking.id);
+        out.putBoolean("advanced", advancedOpen);
     }
 }

@@ -162,6 +162,14 @@ run_case() {
 run_case identitiesPermissionsAndPrivateFixture
 run_case rejectMalformedAndUngrantedHandoffs
 
+timeout 80 adb -s "$serial" shell am instrument -w -e scenario browser-ui "$probe" > "$scratch/browser-ui" 2>&1
+if ! grep -Eq '^INSTRUMENTATION_RESULT: browser_ui=PASS[[:space:]]*$' "$scratch/browser-ui"; then
+  echo "FAILED: browser download controls and file picker" >&2
+  grep -Eo 'browser_ui=FAILED [A-Z]+' "$scratch/browser-ui" >&2 || true
+  exit 1
+fi
+echo "PASS Android emulator: token-free 1B controls, pinned browser URL, optional repo-scoped token form and rejection of a synthetic picked file"
+
 default_network() {
   # Consume the dump without logging or saving network names, routes, addresses or other diagnostics.
   ad shell dumpsys connectivity | python3 -c '

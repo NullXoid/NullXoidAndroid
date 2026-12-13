@@ -137,11 +137,10 @@ final class TransferStore {
         try { return value.matches("[0-9]{1,18}") && Long.parseLong(value) == expected; }
         catch (NumberFormatException invalid) { return false; }
     }
-    private void copy(Response response, Spec spec, long offset, long count,
-                      AtomicBoolean pause, Progress progress) throws IOException {
+    private static boolean copyExact(InputStream in, File target, long offset, long count,
+                                     AtomicBoolean pause, Progress progress) throws IOException {
         byte[] buffer = new byte[64 * 1024];
-        boolean overlong;
-        try (InputStream in = response.body(); FileOutputStream out = new FileOutputStream(part(spec), offset > 0)) {
+        try (FileOutputStream out = new FileOutputStream(target, offset > 0)) {
             long remaining = count;
             while (remaining > 0) {
                 check(pause);
@@ -153,12 +152,32 @@ final class TransferStore {
                 progress.update(offset + count - remaining, false);
             }
             check(pause);
-            overlong = in.read() != -1;
+            if (in.read() != -1) return false;
             out.getFD().sync();
+            return true;
         }
-        if (overlong) {
-            discard(spec);
-            throw new Problem("The server returned more bytes than the catalog permits.");
+    }
+    private File selectionStage() { return new File(dir, "browser-selection.tmp"); }
+    void clearSelectionStage() throws IOException { Files.deleteIfExists(selectionStage().toPath()); }
+
+    /** The caller owns the picker stream. A failed selection leaves cached and resumable copies intact. */
+    void importSelection(Spec spec, InputStream input, AtomicBoolean pause, Progress progress) throws IOException {
+        Files.createDirectories(dir.toPath());
+        clearSelectionStage();
+        check(pause);
+        checkSpace(spec, 0);
+        File stage = selectionStage();
+        try {
+            if (!copyExact(input, stage, 0, spec.bytes, pause, progress) || !verified(stage, spec, pause, progress)) {
+                throw new Problem("This file does not match the selected model. Choose the listed .litertlm file from Downloads.");
+            }
+            check(pause);
+            move(stage, completed(spec));
+            try { discard(spec); } catch (IOException ignored) { /* A verified copy takes precedence over a leftover partial. */ }
+        } catch (EOFException shortFile) {
+            throw new Problem("This file is incomplete. Wait for the browser download to finish and choose it again.");
+        } finally {
+            clearSelectionStage();
         }
     }
     File obtain(Spec spec, Source source, AtomicBoolean pause, Progress progress) throws IOException {
@@ -185,7 +204,7 @@ final class TransferStore {
             try (Response response = source.open(offset, validator)) {
                 int status = response.status();
                 if (status == 401 || status == 403) {
-                    throw new Problem("Publisher access was denied. Review the license and enter a read token if required.");
+                    throw new Problem("Publisher access was denied. Use Download in browser with the account that has access to this model.");
                 }
                 if (status != 200 && status != 206 && status != 416) {
                     throw new Problem("The publisher did not return the model. Resume to retry.");
@@ -221,8 +240,11 @@ final class TransferStore {
                     throw new Problem("The server’s reported size disagrees with the catalog range.");
                 }
                 if (status == 200 && validator != null) saveTag(spec, validator);
-                try {
-                    copy(response, spec, offset, count, pause, progress);
+                try (InputStream in = response.body()) {
+                    if (!copyExact(in, part(spec), offset, count, pause, progress)) {
+                        discard(spec);
+                        throw new Problem("The server returned more bytes than the catalog permits.");
+                    }
                 } catch (IOException interrupted) {
                     if (validator == null) discard(spec);
                     throw interrupted;

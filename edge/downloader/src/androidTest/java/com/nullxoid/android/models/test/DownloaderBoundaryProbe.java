@@ -32,17 +32,25 @@ public final class DownloaderBoundaryProbe extends Instrumentation {
     private static final String MODELS = "com.nullxoid.android.models.testbuild";
     private static final String ALIAS = "nullxoid.test.model-boundary";
     private String nonce, modelId, meterPort;
+    private boolean browserUi;
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         nonce = args.getString("nonce");
         modelId = args.getString("model_id");
         meterPort = args.getString("meter_port");
+        browserUi = "browser-ui".equals(args.getString("scenario"));
         start();
     }
 
     @Override public void onStart() {
         Bundle result = new Bundle();
+        if (browserUi) {
+            String outcome = new BrowserDownloadCheck(this).run();
+            result.putString("browser_ui", outcome);
+            finish("PASS".equals(outcome) ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+            return;
+        }
         File synthetic = null;
         boolean passed = false;
         try {

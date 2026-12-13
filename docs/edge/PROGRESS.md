@@ -22,6 +22,10 @@ On December 13, 2026, the owner reported that creating, restoring, unlocking and
 
 The phone showed **Load on CPU** for Gemma 3 270M, confirming that Edge recognized an installed copy. The 1B downloader displayed **Publisher access was denied**. The owner reported signing in and accepting the terms in the browser. A successful 1B transfer back to Edge and an offline private reply on this phone still await confirmation.
 
+The owner subsequently confirmed that creating, editing and deleting journal entries work as intended. The phone showed the 270M model selected and replies displayed in private chat. Several different prompts produced the same unrelated reply, and one reply echoed role labels. Track reply quality separately from entry CRUD. Neither airplane-mode operation nor 1B model installation was confirmed in this report.
+
+The Models 0.3.1 update puts the signed-in browser and a Downloads file picker on the main screen. It verifies the chosen public model and returns it to Edge for independent verification. The optional resumable downloader and its repository-scoped read-token form are under **Advanced download options**. This update targets the Models package alone and works with the installed Edge 0.3.0 vault. [Phone instructions](MODELS.md)
+
 ## Current builds and evidence
 
 Install the M3 Edge APK for the vault, journal and private chat. M2 is available for reviewing the standalone vault milestone. Both Edge versions can coexist with the original prototype, and M3 updates an installed M2 vault in place. The optional Models APK has its own Android identity. Extract the individual APKs from the GitHub Actions artifacts below. All three APKs verified against the owner signing certificate.

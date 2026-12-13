@@ -52,6 +52,59 @@ public final class TransferStoreTest {
         assertFalse(store().completed(SPEC).exists());
     }
 
+    @Test public void browserFileReplacesResumableCopyOnlyAfterVerification() throws Exception {
+        interruptPrefix(7);
+        File stage = new File(tmp.getRoot(), "browser-selection.tmp");
+        Files.write(stage.toPath(), new byte[] {1, 2, 3});
+        store().importSelection(SPEC, new ByteArrayInputStream(DATA), new AtomicBoolean(), SILENT);
+        assertArrayEquals(DATA, Files.readAllBytes(store().completed(SPEC).toPath()));
+        assertEquals(0, store().partialBytes(SPEC));
+        assertFalse(stage.exists());
+        assertFalse(new File(tmp.getRoot(), SPEC.sha256 + ".etag").exists());
+    }
+
+    @Test public void rejectedBrowserFilesPreserveCacheAndResumablePrefix() throws Exception {
+        interruptPrefix(9);
+        Files.write(store().completed(SPEC).toPath(), DATA);
+        byte[] changed = DATA.clone();
+        changed[0] ^= 1;
+        for (byte[] invalid : Arrays.asList(changed, Arrays.copyOf(DATA, 8), Arrays.copyOf(DATA, DATA.length + 1))) {
+            assertThrows(TransferStore.Problem.class, () ->
+                    store().importSelection(SPEC, new ByteArrayInputStream(invalid), new AtomicBoolean(), SILENT));
+            assertArrayEquals(DATA, Files.readAllBytes(store().completed(SPEC).toPath()));
+            assertEquals(9, store().partialBytes(SPEC));
+            assertFalse(new File(tmp.getRoot(), "browser-selection.tmp").exists());
+        }
+    }
+
+    @Test public void interruptedBrowserReadAndInsufficientSpacePreserveResumableBytes() {
+        interruptPrefix(7);
+        AtomicBoolean stopped = new AtomicBoolean();
+        assertThrows(TransferStore.Paused.class, () -> store().importSelection(SPEC, new ByteArrayInputStream(DATA),
+                stopped, (n, verifying) -> { if (n > 0 && !verifying) stopped.set(true); }));
+        TransferStore tight = new TransferStore(tmp.getRoot(), ignored -> SPEC.bytes + TransferStore.FREE_RESERVE);
+        assertThrows(TransferStore.Problem.class, () ->
+                tight.importSelection(SPEC, new ByteArrayInputStream(DATA), new AtomicBoolean(), SILENT));
+        assertFalse(store().completed(SPEC).exists());
+        assertFalse(new File(tmp.getRoot(), "browser-selection.tmp").exists());
+        assertEquals(7, store().partialBytes(SPEC));
+    }
+
+    @Test public void browserImportHashesTheBytesInThePrivateStage() {
+        File stage = new File(tmp.getRoot(), "browser-selection.tmp");
+        byte[] altered = DATA.clone();
+        altered[0] ^= 1;
+        assertThrows(TransferStore.Problem.class, () -> store().importSelection(SPEC, new ByteArrayInputStream(DATA),
+                new AtomicBoolean(), (n, verifying) -> {
+                    if (verifying && n == 0) {
+                        try { Files.write(stage.toPath(), altered); }
+                        catch (IOException e) { throw new AssertionError(e); }
+                    }
+                }));
+        assertFalse(stage.exists());
+        assertFalse(store().completed(SPEC).exists());
+    }
+
     @Test public void fullResponseVerifiesBeforeInstallAndRechecksCachedBytes() throws Exception {
         assertArrayEquals(DATA, Files.readAllBytes(get((offset, etag) -> {
             assertEquals(0, offset); assertNull(etag); return full(DATA);
