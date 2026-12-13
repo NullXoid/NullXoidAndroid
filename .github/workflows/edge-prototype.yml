@@ -57,7 +57,7 @@ jobs:
       - name: Check import and inference lifecycle
         run: sh checks/run-host.sh
       - name: Build Edge and run archive tests
-        run: ./gradlew --no-daemon --console=plain testDebugUnitTest assembleDebug assembleRelease
+        run: bash checks/gradle-ci.sh testDebugUnitTest assembleDebug assembleRelease
       - name: Verify packaged permissions, entry points and native runtime
         run: |
           ./gradlew --console=plain -q dependencies --configuration releaseRuntimeClasspath > build/edge-dependencies.txt
@@ -131,7 +131,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Build separate x86_64 instrumentation packages
-        run: ./gradlew --no-daemon --console=plain -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
+        run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
       - name: Run synthetic recovery on a fresh Android emulator
         shell: bash
         run: |

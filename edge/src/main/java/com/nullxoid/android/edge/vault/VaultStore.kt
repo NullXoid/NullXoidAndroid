@@ -44,6 +44,27 @@ class VaultStore(val root: File) {
         return wrapper.readBytes()
     }
 
+    /** An interrupted directory sync can leave two recoverable generations. Keep both device keys. */
+    @Synchronized internal fun retainsWrapper(wrapped: ByteArray): Boolean {
+        if (!root.exists()) return false
+        val keys = DeviceKeyring()
+        val candidate = keys.alias(wrapped)
+        Files.newDirectoryStream(root.toPath()).use { paths ->
+            var examined = 0
+            for (path in paths) {
+                if (++examined > 256) return true
+                if (!GENERATION.matches(path.fileName.toString())) continue
+                val file = File(path.toFile(), WRAPPER)
+                if (!file.isFile || file.length() !in 1L..MAX_WRAPPER_BYTES) return true
+                val saved = file.readBytes()
+                try {
+                    if (keys.alias(saved) == candidate) return true
+                } finally { saved.fill(0) }
+            }
+        }
+        return false
+    }
+
     @Synchronized fun create(master: ByteArray, wrapped: ByteArray) {
         check(!exists()) { "A vault already exists" }
         val dir = newGeneration()

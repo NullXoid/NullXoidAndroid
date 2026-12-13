@@ -560,10 +560,9 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     }
 
     private fun retireIfUnused(wrapper: ByteArray) {
-        // When the active index itself cannot be read, keep the key for later recovery.
-        try {
-            if (!store.exists() || !wrapper.contentEquals(store.wrappedKey())) keys.retire(wrapper)
-        } catch (_: Exception) { }
+        // A failed directory fsync can retain an earlier complete generation alongside the active one.
+        // Keep the key when inspection is inconclusive or any recoverable generation references it.
+        try { if (!store.retainsWrapper(wrapper)) keys.retire(wrapper) } catch (_: Exception) { }
     }
 
     private fun temporaryArchive(): File {
