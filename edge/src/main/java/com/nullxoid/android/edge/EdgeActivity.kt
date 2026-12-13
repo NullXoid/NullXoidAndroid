@@ -83,7 +83,7 @@ private fun EdgeScreen(edge: EdgeApplication, closeStalledProcess: () -> Unit) {
                     Text("${model.filename} · ${model.bytes / 1_000_000} MB")
                     when {
                         models.copying == model.sha256 -> {
-                            Text("Importing · ${models.percent}%")
+                            Text(if (models.percent == 100) "Verifying the private copy…" else "Importing · ${models.percent}%")
                             OutlinedButton(onClick = edge::cancelImport) { Text("Cancel import") }
                         }
                         installed -> OutlinedButton(

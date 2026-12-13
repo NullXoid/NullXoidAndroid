@@ -42,6 +42,14 @@ public final class EdgeChecks {
             require(oversized.available() == 1000 - good.length - 1, "bounded provider read");
             reject(() -> store.install(model, stream(new byte[good.length]), () -> false, n -> {}));
             reject(() -> store.install(model, stream(good), () -> true, n -> {}));
+            // Change the test staging bytes after the stream was copied, before promotion.
+            reject(() -> store.install(model, stream(good), () -> false, n -> {
+                try (var parts = Files.newDirectoryStream(dir, "import-*.part")) {
+                    Files.write(parts.iterator().next(), new byte[good.length]);
+                } catch (IOException failure) {
+                    throw new AssertionError(failure);
+                }
+            }));
             require(!store.installed(model), "partial model activated");
 
             File installed = store.install(model, stream(good), () -> false, n -> {});
@@ -56,7 +64,7 @@ public final class EdgeChecks {
             Files.write(installed.toPath(), new byte[good.length]);
             reject(() -> store.verifyInstalled(model));
             System.out.println("PASS import: bound, truncation, digest, cancellation, provider loss, "
-                    + "atomic installation, orphan cleanup and pre-load verification");
+                    + "staged-byte verification, atomic installation, orphan cleanup and pre-load verification");
         } finally {
             try (var paths = Files.walk(dir)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);

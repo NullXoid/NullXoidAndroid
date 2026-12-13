@@ -1,9 +1,8 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id("com.android.application") version "8.13.2"
-    id("org.jetbrains.kotlin.android") version "2.2.21"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.2.21"
+    id("com.android.application") version "9.1.1"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.0"
 }
 
 android {
@@ -24,7 +23,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     // Share the nightly UI theme without linking its server, auth or application module.
-    sourceSets.named("main") { java.srcDir("../app/src/main/java/com/nullxoid/android/ui/theme") }
+    sourceSets.named("main") {
+        kotlin.directories += "src/main/java"
+        kotlin.directories += "../app/src/main/java/com/nullxoid/android/ui/theme"
+    }
 }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }

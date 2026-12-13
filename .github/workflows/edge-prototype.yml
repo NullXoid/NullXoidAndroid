@@ -40,7 +40,7 @@ jobs:
           mkdir -p build/verified
           cp build/outputs/apk/debug/*.apk build/verified/NullXoidEdge-prototype-debug.apk
           cd build/verified
-          sha256sum *.apk > SHA256SUMS
+          sha256sum *.apk | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: NullXoidEdge-prototype-debug

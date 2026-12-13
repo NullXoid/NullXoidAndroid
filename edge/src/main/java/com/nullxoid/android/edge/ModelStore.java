@@ -10,6 +10,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
@@ -80,9 +81,10 @@ public final class ModelStore {
         Path staged = Files.createTempFile(directory, "import-", ".part");
         try {
             try (FileOutputStream out = new FileOutputStream(staged.toFile())) {
-                verifyCopy(model, input, out, cancelled, progress);
+                copyExact(model, input, out, cancelled, progress);
                 out.getFD().sync();
             }
+            verifyFile(model, staged, cancelled);
             if (cancelled.getAsBoolean()) throw new InterruptedIOException();
             File target = file(model);
             if (target.exists()) {
@@ -98,19 +100,31 @@ public final class ModelStore {
     }
 
     public void verifyInstalled(Model model) throws IOException {
-        try (InputStream input = Files.newInputStream(file(model).toPath())) {
-            verifyCopy(model, input, null, () -> false, ignored -> {});
-        }
+        verifyFile(model, file(model).toPath(), () -> false);
     }
 
-    private static void verifyCopy(Model model, InputStream input, OutputStream out,
-                                   BooleanSupplier cancelled, LongConsumer progress) throws IOException {
+    private static void verifyFile(Model model, Path path, BooleanSupplier cancelled) throws IOException {
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException impossible) {
             throw new AssertionError(impossible);
         }
+        try (InputStream input = new DigestInputStream(Files.newInputStream(path), digest)) {
+            copyExact(model, input, null, cancelled, ignored -> {});
+        }
+        StringBuilder hex = new StringBuilder(64);
+        for (byte b : digest.digest()) {
+            hex.append(Character.forDigit((b & 255) >>> 4, 16));
+            hex.append(Character.forDigit(b & 15, 16));
+        }
+        if (!model.sha256.contentEquals(hex)) {
+            throw new InvalidImport("This file does not match the selected model’s SHA-256.");
+        }
+    }
+
+    private static void copyExact(Model model, InputStream input, OutputStream out,
+                                  BooleanSupplier cancelled, LongConsumer progress) throws IOException {
         byte[] buffer = new byte[64 * 1024];
         long copied = 0;
         while (true) {
@@ -121,19 +135,10 @@ public final class ModelStore {
             if (count == 0 || count > limit || copied + count > model.bytes) {
                 throw new InvalidImport("This file does not match the selected model’s size.");
             }
-            digest.update(buffer, 0, count);
             if (out != null) out.write(buffer, 0, count);
             copied += count;
             progress.accept(copied);
         }
         if (copied != model.bytes) throw new InvalidImport("This model file is incomplete.");
-        StringBuilder hex = new StringBuilder(64);
-        for (byte b : digest.digest()) {
-            hex.append(Character.forDigit((b & 255) >>> 4, 16));
-            hex.append(Character.forDigit(b & 15, 16));
-        }
-        if (!model.sha256.contentEquals(hex)) {
-            throw new InvalidImport("This file does not match the selected model’s SHA-256.");
-        }
     }
 }
