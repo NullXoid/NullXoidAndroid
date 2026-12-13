@@ -47,16 +47,37 @@ own_edge=false
 own_models=false
 own_tests=false
 own_model_tests=false
+initial_airplane=$(ad shell settings get global airplane_mode_on | tr -d '\r')
+case "$initial_airplane" in 0|1|null) ;; *) echo "Could not read the emulator's airplane mode." >&2; exit 2 ;; esac
+changed_airplane=false
 edge_job=
 probe_job=
+airplane_state() {
+  for _ in {1..25}; do
+    if [[ "$(ad shell settings get global airplane_mode_on | tr -d '\r')" == "$1" ]]; then return 0; fi
+    sleep .2
+  done
+  return 1
+}
 cleanup() {
+  local status=$?
   set +e
   for pid in "$edge_job" "$probe_job"; do if [[ -n "$pid" ]]; then kill "$pid" >/dev/null 2>&1; fi; done
+  if [[ "$changed_airplane" == true ]]; then
+    ad shell cmd connectivity airplane-mode disable >/dev/null
+    if [[ "$initial_airplane" == null ]]; then ad shell settings delete global airplane_mode_on >/dev/null; fi
+    if ! airplane_state "$initial_airplane"; then
+      echo "FAILED: could not restore the disposable emulator's initial airplane mode." >&2
+      status=1
+    fi
+  fi
   if [[ "$own_model_tests" == true ]]; then ad uninstall "$model_tests" >/dev/null 2>&1; fi
   if [[ "$own_tests" == true ]]; then ad uninstall "$tests" >/dev/null 2>&1; fi
   if [[ "$own_models" == true ]]; then ad uninstall "$models" >/dev/null 2>&1; fi
   if [[ "$own_edge" == true ]]; then ad uninstall "$edge" >/dev/null 2>&1; fi
   rm -rf "$scratch"
+  trap - EXIT
+  exit "$status"
 }
 trap cleanup EXIT
 check_registration() {
@@ -192,4 +213,13 @@ ad uninstall "$model_tests" >/dev/null
 own_model_tests=false
 ad uninstall "$models" >/dev/null
 own_models=false
+if [[ "$initial_airplane" != 1 ]]; then
+  changed_airplane=true
+  ad shell cmd connectivity airplane-mode enable >/dev/null
+fi
+if ! airplane_state 1; then
+  echo "FAILED: the disposable emulator did not enter airplane mode." >&2
+  exit 1
+fi
 run_case localModelVerificationAndVaultWithoutDownloader
+echo "PASS Android emulator: local vault startup and synthetic model install with airplane mode on and downloader removed"

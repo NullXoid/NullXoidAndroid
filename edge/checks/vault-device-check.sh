@@ -135,19 +135,23 @@ await_lock_state() {
   local state=$1 count=${2:-25} seen=
   for (( attempt=0; attempt<count; attempt++ )); do
     seen=$(lock_state) || return 1
-    # TrustManager reports the device lock; WindowPolicy reports keyguard visibility. OEMs
-    # differ in dump availability. A reported disagreement needs time for the UI transition.
-    if [[ "$seen" == "$state $state" || "$seen" == "$state ?" || "$seen" == "? $state" ]]; then return; fi
+    # The secure device can already be locked while its display is asleep and its keyguard
+    # window hidden. On wake, wait for the lock panel to disappear before addressing the app.
+    if [[ "$state" == 1 && "$seen" == "1 "* || "$seen" == "$state $state" ||
+          "$seen" == "$state ?" || "$seen" == "? $state" ]]; then return; fi
     sleep 0.5
   done
   if [[ "$count" -ge 20 ]]; then
-    echo "Keyguard transition failed (expected=$state; trust/window=${seen:-unavailable})." >&2
+    local power
+    power=$(ad shell dumpsys power | sed -nE 's/^[[:space:]]*mWakefulness=(Awake|Asleep|Dozing|Dreaming).*/\1/p' | head -1)
+    echo "Keyguard transition failed (expected=$state; trust/window=${seen:-unavailable}; power=${power:-unknown})." >&2
   fi
   return 1
 }
 keypad() {
   # Only hierarchy from the still-locked, checked AVD is sampled, before entering credentials.
   # Consume it locally to locate real SystemUI keys and never emit text or raw coordinates.
+  ad shell "cat /dev/null > $ui_path" || return 1
   timeout 12 adb -s "$serial" shell uiautomator dump "$ui_path" > "$scratch/uia-status" 2>&1 || return 1
   ad exec-out cat "$ui_path" > "$scratch/keyguard.xml" || return 1
   python3 - "$scratch/keyguard.xml" > "$scratch/keypad" <<'PY'
@@ -229,7 +233,7 @@ authenticate() {
     show_bouncer || return 1
     if keypad; then mode=touch; else mode=hardware; fi
     enter_pin "$mode" || return 1
-    await_lock_state 0 || return 1
+    await_lock_state 0 || { echo "Credential bouncer did not unlock (method=$mode)." >&2; return 1; }
   fi
   # Verify the actual synthetic credential with Android. The tests separately exercise the
   # auth-bound AndroidKeyStore AES key, including its refusal while the screen is locked.
