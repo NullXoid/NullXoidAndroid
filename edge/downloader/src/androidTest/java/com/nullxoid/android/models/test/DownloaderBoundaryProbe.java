@@ -1,4 +1,4 @@
-package com.nullxoid.android.edge;
+package com.nullxoid.android.models.test;
 
 import android.app.Activity;
 import android.app.Instrumentation;

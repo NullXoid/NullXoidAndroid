@@ -6,6 +6,7 @@ android {
 
     defaultConfig {
         applicationId = "com.nullxoid.android.models"
+        testInstrumentationRunner = "com.nullxoid.android.models.test.DownloaderBoundaryProbe"
         minSdk = 31
         targetSdk = 36
         versionCode = 4

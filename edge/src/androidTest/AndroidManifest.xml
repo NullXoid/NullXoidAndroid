@@ -1,5 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <instrumentation
-        android:name="com.nullxoid.android.edge.DownloaderBoundaryProbe"
-        android:targetPackage="com.nullxoid.android.models.testbuild" />
-</manifest>

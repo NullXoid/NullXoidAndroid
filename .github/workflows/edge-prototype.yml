@@ -131,8 +131,8 @@ jobs:
           path: verified/
           if-no-files-found: error
 
-  vault-device:
-    name: Synthetic Android recovery and app boundaries
+  device-build:
+    name: Build disposable Android test packages
     runs-on: ubuntu-latest
     timeout-minutes: 55
     defaults:
@@ -148,25 +148,81 @@ jobs:
           java-version: '17'
           cache: gradle
           cache-dependency-path: edge/**/*.gradle.kts
+      - name: Reuse disposable APKs for unchanged app and instrumentation sources
+        uses: actions/cache@v4
+        id: fixtures
+        with:
+          path: edge/build/emulator-apks/
+          key: edge-x86-tests-af6a056-v1-${{ hashFiles('edge/src/**', 'edge/shared/**', 'edge/downloader/src/**', 'edge/**/*.gradle.kts', 'edge/gradle/**', 'edge/gradle.properties', 'app/src/main/java/com/nullxoid/android/ui/theme/**') }}
       - name: Check out the signed-identity M2 source for an in-place data migration
+        if: steps.fixtures.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
           ref: af6a056f5db41796244de27093ca0148ec8d9646
           path: prior-vault
           persist-credentials: false
       - name: Build separate x86_64 instrumentation packages
-        run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug :assembleDebugAndroidTest
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug :assembleDebugAndroidTest :downloader:assembleDebugAndroidTest
       - name: Build M2 upgrade fixtures under the same disposable debug signer
+        if: steps.fixtures.outputs.cache-hit != 'true'
         working-directory: prior-vault/edge
         run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
-      - name: Verify recovery, upgrades and cross-app isolation on a fresh Android emulator
+      - name: Collect disposable apps and instrumentation
+        if: steps.fixtures.outputs.cache-hit != 'true'
         run: |
-          bash checks/on-disposable-avd.sh bash -euo pipefail -c '
-            status=0
-            echo "M2 recovery on a separate clean installation"
-            bash ../prior-vault/edge/checks/vault-device-check.sh ../prior-vault/edge/build/outputs/apk/debug/*.apk ../prior-vault/edge/build/outputs/apk/androidTest/debug/*.apk || status=1
-            echo "M3 install-in-place, recovery and model boundaries"
-            bash checks/vault-device-check.sh build/outputs/apk/debug/*.apk build/outputs/apk/androidTest/debug/*.apk ../prior-vault/edge/build/outputs/apk/debug/*.apk ../prior-vault/edge/build/outputs/apk/androidTest/debug/*.apk || status=1
-            bash checks/model-device-check.sh build/outputs/apk/debug/*.apk build/outputs/apk/androidTest/debug/*.apk downloader/build/outputs/apk/debug/*.apk || status=1
-            exit "$status"
-          '
+          mkdir -p build/emulator-apks
+          cp ../prior-vault/edge/build/outputs/apk/debug/*.apk build/emulator-apks/m2.apk
+          cp ../prior-vault/edge/build/outputs/apk/androidTest/debug/*.apk build/emulator-apks/m2-tests.apk
+          cp build/outputs/apk/debug/*.apk build/emulator-apks/m3.apk
+          cp build/outputs/apk/androidTest/debug/*.apk build/emulator-apks/m3-tests.apk
+          cp downloader/build/outputs/apk/debug/*.apk build/emulator-apks/models.apk
+          cp downloader/build/outputs/apk/androidTest/debug/*.apk build/emulator-apks/models-tests.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Disposable-Android-test-packages
+          path: edge/build/emulator-apks/
+          retention-days: 3
+          if-no-files-found: error
+
+  device-check:
+    name: Android / ${{ matrix.suite }}
+    needs: [device-build]
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [M2-recovery, M3-upgrade-and-recovery, model-boundaries]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: edge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Disposable-Android-test-packages
+          path: edge/build/emulator-apks/
+      - name: Exercise the selected checkpoint on a new Android installation
+        shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          packages=build/emulator-apks
+          case "$SUITE" in
+            M2-recovery)
+              EDGE_VAULT_STAGE=m2 bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m2.apk" "$packages/m2-tests.apk"
+              ;;
+            M3-upgrade-and-recovery)
+              bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/m2.apk" "$packages/m2-tests.apk"
+              ;;
+            model-boundaries)
+              bash checks/on-disposable-avd.sh bash checks/model-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/models.apk" "$packages/models-tests.apk"
+              ;;
+          esac

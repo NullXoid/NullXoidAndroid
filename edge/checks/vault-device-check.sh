@@ -9,6 +9,11 @@ if [[ $# != 2 && $# != 4 ]]; then
   echo "Usage: bash vault-device-check.sh <M3-debug.apk> <M3-androidTest.apk> [<M2-debug.apk> <M2-androidTest.apk>]" >&2
   exit 2
 fi
+stage=${EDGE_VAULT_STAGE:-m3}
+if [[ "$stage" != m2 && "$stage" != m3 || "$stage" == m2 && $# != 2 ]]; then
+  echo "Use EDGE_VAULT_STAGE=m2 with the two reference APKs, or m3 with the current APKs." >&2
+  exit 2
+fi
 for apk in "$@"; do [[ -f "$apk" ]] || { echo "Missing test APK" >&2; exit 2; }; done
 app_apk=$1
 test_apk=$2
@@ -33,8 +38,14 @@ check_ids() {
 check_ids "$1" "$2" || exit 2
 if [[ $# == 4 ]]; then check_ids "$3" "$4" || exit 2; fi
 cert_digest() {
-  "$signer" verify --print-certs "$1" |
-    awk -F ': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($2)}'
+  "$signer" verify --print-certs "$1" | python3 -c '
+import re, sys
+digests = {match.group(1).lower() for line in sys.stdin
+           if "source stamp" not in line.lower()
+           if (match := re.search(r"\bcertificate\s+SHA-?256\s+digest:\s*([0-9a-f]{64})\s*$", line, re.I))}
+if len(digests) != 1:
+    raise SystemExit(1)
+print(digests.pop())'
 }
 certificate=$(cert_digest "$1") || { echo "Could not verify Edge test APK." >&2; exit 2; }
 [[ "$certificate" =~ ^[0-9a-f]{64}$ ]] || { echo "Expected a single verified test signing certificate." >&2; exit 2; }
@@ -75,6 +86,7 @@ pin_set=false
 changed_lock_timeout=false
 own_app=false
 own_tests=false
+ui_path=
 cleanup() {
   set +e
   if [[ "$own_tests" == true ]]; then ad uninstall "$tests" >/dev/null 2>&1; fi
@@ -87,9 +99,12 @@ cleanup() {
       ad shell settings put secure lock_screen_lock_after_timeout "$prior_lock_timeout" >/dev/null 2>&1
     fi
   fi
+  if [[ -n "$ui_path" ]]; then ad shell rm -f "$ui_path" >/dev/null 2>&1; fi
   rm -rf "$scratch"
 }
 trap cleanup EXIT
+ui_path=$(ad shell 'umask 077; mktemp /data/local/tmp/edge-ci-keyguard.XXXXXX' | tr -d '\r')
+[[ "$ui_path" =~ ^/data/local/tmp/edge-ci-keyguard\.[[:alnum:]]{6}$ ]]
 
 # No credentials, canaries or fixture bytes are printed or passed to instrumentation arguments.
 # A cryptographically fresh synthetic PIN is scoped to this disposable AVD.
@@ -103,30 +118,124 @@ prior_lock_timeout=$(ad shell settings get secure lock_screen_lock_after_timeout
 ad shell settings put secure lock_screen_lock_after_timeout 0
 changed_lock_timeout=true
 
+lock_state() {
+  ad shell dumpsys trust > "$scratch/trust" || return 1
+  ad shell dumpsys window policy > "$scratch/window" || return 1
+  python3 - "$scratch" <<'PY'
+import pathlib, re, sys
+d = pathlib.Path(sys.argv[1])
+t = re.search(r"(?im)^.*\(current\).*?\bdeviceLocked=(0|1|true|false)\b", (d/"trust").read_text(errors="replace"))
+w = re.search(r"(?im)^\s*showing=(true|false)\b", (d/"window").read_text(errors="replace"))
+def bit(match):
+    return "?" if match is None else str(int(match.group(1).lower() in ("true", "1")))
+print(bit(t), bit(w))
+PY
+}
 await_lock_state() {
-  local state=$1
-  for _ in {1..30}; do
-    ad shell dumpsys trust > "$scratch/trust"
-    if grep -Eq "\(current\).*deviceLocked=$state(,|[[:space:]]|$)" "$scratch/trust"; then return; fi
+  local state=$1 count=${2:-25} seen=
+  for (( attempt=0; attempt<count; attempt++ )); do
+    seen=$(lock_state) || return 1
+    # TrustManager reports the device lock; WindowPolicy reports keyguard visibility. OEMs
+    # differ in dump availability. A reported disagreement needs time for the UI transition.
+    if [[ "$seen" == "$state $state" || "$seen" == "$state ?" || "$seen" == "? $state" ]]; then return; fi
     sleep 0.5
   done
-  echo "The disposable emulator did not reach expected keyguard state $state." >&2
+  if [[ "$count" -ge 20 ]]; then
+    echo "Keyguard transition failed (expected=$state; trust/window=${seen:-unavailable})." >&2
+  fi
   return 1
+}
+keypad() {
+  # Only hierarchy from the still-locked, checked AVD is sampled, before entering credentials.
+  # Consume it locally to locate real SystemUI keys and never emit text or raw coordinates.
+  timeout 12 adb -s "$serial" shell uiautomator dump "$ui_path" > "$scratch/uia-status" 2>&1 || return 1
+  ad exec-out cat "$ui_path" > "$scratch/keyguard.xml" || return 1
+  python3 - "$scratch/keyguard.xml" > "$scratch/keypad" <<'PY'
+from pathlib import Path
+import re, sys, xml.etree.ElementTree as ET
+try:
+    page = ET.fromstring(Path(sys.argv[1]).read_bytes())
+except (ET.ParseError, OSError):
+    raise SystemExit(1)
+keys = {}
+for node in page.iter("node"):
+    a = node.attrib
+    if a.get("package") not in ("com.android.systemui", "android", "com.android.settings"):
+        continue
+    view = a.get("resource-id", "").split("/")[-1].lower()
+    text = (a.get("text") or a.get("content-desc") or "").strip().lower()
+    key = re.fullmatch(r"(?:key|digit|num)_?([0-9])", view)
+    digit = key.group(1) if key else text if re.fullmatch(r"[0-9]", text) else None
+    if digit is None and (view in {"key_enter", "keyenter", "enter_key", "confirm_button"} or
+                          text in {"enter", "ok", "confirm", "submit"}):
+        digit = "enter"
+    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", a.get("bounds", ""))
+    if digit is not None and bounds:
+        x1, y1, x2, y2 = map(int, bounds.groups())
+        if x2 > x1 and y2 > y1:
+            keys.setdefault(digit, ((x1+x2)//2, (y1+y2)//2))
+if not all(str(i) in keys for i in range(10)): raise SystemExit(1)
+for key, (x,y) in keys.items(): print(key, x, y)
+PY
+}
+show_bouncer() {
+  local size width height
+  size=$(ad shell wm size | tr -d '\r' | awk '/(Physical|Override) size:/ {n=$NF} END {print n}')
+  [[ "$size" =~ ^([0-9]+)x([0-9]+)$ ]] || return 1
+  width=${BASH_REMATCH[1]}
+  height=${BASH_REMATCH[2]}
+  ad shell input swipe "$((width / 2))" "$((height * 85 / 100))" "$((width / 2))" "$((height / 5))" 350
+  sleep 0.5
+}
+enter_pin() {
+  local mode=$1 digit xy index
+  if [[ "$mode" == touch ]]; then
+    for ((index=0; index<${#pin}; index++)); do
+      digit=${pin:index:1}
+      xy=$(awk -v d="$digit" '$1==d {print $2, $3}' "$scratch/keypad")
+      [[ "$xy" =~ ^([0-9]+)[[:space:]]([0-9]+)$ ]] || return 1
+      ad shell input tap "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" || return 1
+    done
+    xy=$(awk '$1=="enter" {print $2, $3}' "$scratch/keypad")
+    if [[ "$xy" =~ ^([0-9]+)[[:space:]]([0-9]+)$ ]]; then
+      ad shell input tap "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    else
+      ad shell input keyevent KEYCODE_ENTER
+    fi
+  else
+    # The PIN widget handles hardware digit keys even on images that conceal accessibility nodes.
+    local events=()
+    for ((index=0; index<${#pin}; index++)); do events+=("KEYCODE_${pin:index:1}"); done
+    ad shell input keyevent "${events[@]}" KEYCODE_ENTER
+  fi
 }
 lock_device() {
   ad shell input keyevent KEYCODE_SLEEP
   await_lock_state 1
 }
 authenticate() {
-  lock_device
-  ad shell input keyevent KEYCODE_WAKEUP
-  sleep 1
-  ad shell wm dismiss-keyguard >/dev/null
-  ad shell input keyevent KEYCODE_MENU
-  sleep 1
-  ad shell input text "$pin"
-  ad shell input keyevent KEYCODE_ENTER
-  await_lock_state 0
+  lock_device || return 1
+  ad shell input keyevent KEYCODE_WAKEUP || return 1
+  sleep 0.5
+  ad shell wm dismiss-keyguard >/dev/null || return 1
+  local mode=touch
+  if ! keypad; then
+    show_bouncer || return 1
+    if ! keypad; then mode=hardware; fi
+  fi
+  enter_pin "$mode" || return 1
+  if ! await_lock_state 0 5; then
+    # Reach the credential bouncer from a collapsed shade or the full-screen clock.
+    show_bouncer || return 1
+    if keypad; then mode=touch; else mode=hardware; fi
+    enter_pin "$mode" || return 1
+    await_lock_state 0 || return 1
+  fi
+  # Verify the actual synthetic credential with Android. The tests separately exercise the
+  # auth-bound AndroidKeyStore AES key, including its refusal while the screen is locked.
+  ad shell locksettings verify --old "$pin" > "$scratch/verify" 2>&1 &&
+    grep -Fiq 'credential verified successfully' "$scratch/verify" ||
+    { echo "Android did not verify the synthetic credential (method=$mode)." >&2; return 1; }
 }
 install_pair() {
   ad install -t "${1:-$app_apk}" >/dev/null || return 1
@@ -192,7 +301,7 @@ echo "Emulator API $(prop ro.build.version.sdk), ABI $(prop ro.product.cpu.abi)"
 if [[ $# == 4 ]]; then
   if ! upgrade_check "$3" "$4"; then failures+=("M2-to-M3-in-place-update"); fi
   uninstall_pair
-else
+elif [[ "$stage" == m3 ]]; then
   echo "PENDING Android emulator: M2 to M3 APK update requires both reference APKs"
 fi
 install_pair
@@ -219,7 +328,7 @@ else
   echo "PENDING Android emulator: reopenRestoredAfterProcessDeath needs a successful restore"
 fi
 independent_check migrateRealV1AndRejectCorruptDatabase
-independent_check recoverV2ConversationsAndRejectRevokedWrites
+if [[ "$stage" == m3 ]]; then independent_check recoverV2ConversationsAndRejectRevokedWrites; fi
 printf '%s' "$pin" | ad shell -T "run-as $app sh -c 'umask 077; cat > files/ci-transfer/credential'"
 independent_check nativePromptAndScreenLock
 
