@@ -26,7 +26,7 @@ Install the M3 Edge APK for the vault, journal and private chat. M2 is available
 | `NullXoidModels.apk` · M3 companion downloader | 0.3.0 (4) | `33ecda49482d6dd7739895c038a1f59c42c40fa28f8d52ed239ae663cc62344c` | [Source](https://github.com/NullXoid/NullXoidAndroid/commit/5ebb11623e473f847c8df4e21d027b71d4230db2) · [Signed M3 APKs](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/artifacts/16687034970) |
 | `NullXoidEdge.apk` · M2 | 0.2.0 (3) | `afcd25161728e58995d7ee64c4462da469a75a7c09956867611c48c86d9bcc55` | [Source](https://github.com/NullXoid/NullXoidAndroid/commit/af6a056f5db41796244de27093ca0148ec8d9646) · [Signed M2 APK](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49138148019/artifacts/16686257859) |
 
-Fresh-install recovery on Android 15 restored a synthetic vault after removal of its original app and Keystore key. Wrong recovery codes and corrupted or interrupted imports preserved the existing vault. An in-place M2 to M3 upgrade retained the original data, device wrapper and UID. The separate downloader could neither open the vault's private file nor retrieve its key. The evidence report lists the exact checks and the physical-phone and publisher-account gates still open. [Verification](VERIFICATION.md)
+Fresh-install recovery on Android 15 restored a synthetic vault after removal of its original app and Keystore key. Wrong recovery codes and corrupted or interrupted imports preserved the existing vault. An in-place M2 to M3 upgrade retained the original data, device wrapper and UID. The separate downloader could neither open the vault's private file nor retrieve its key. On an Android-validated connection, Edge recorded zero bytes received and sent during two local-use samples lasting 13.270 and 11.443 seconds. The downloader control registered traffic in both directions. Both vault versions also passed a repeat check of the system PIN prompt, locking, private rendering and stale-work rejection after correcting the emulator input driver. All nine jobs passed in the final workflow. The evidence report lists the exact checks and the physical-phone and publisher-account gates still open. [Verification report](VERIFICATION.md) · [Final workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49143759384)
 
 ## Remaining roadmap
 
@@ -38,6 +38,8 @@ Fresh-install recovery on Android 15 restored a synthetic vault after removal of
 | M7 | Companion regression, real-device privacy and performance evidence, migrations and release-readiness review. |
 
 ## Historical M1 checkpoint
+
+The build commands and package identity in this section apply at the M1 commit. Use the [current build table](#current-builds-and-evidence) for the vault and downloader.
 
 The prototype imports a local Gemma bundle, verifies and installs it in app-private storage, and offers two built-in prompts for native CPU inference. Its screen has controls to stop, run a fresh turn, switch installed models and unload. Backgrounding clears the response and requests teardown. The only content a user can enter is a model selection. Journal entries and free-form chat belong to the vault milestone.
 
