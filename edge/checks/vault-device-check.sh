@@ -15,7 +15,7 @@ if [[ "$stage" != m2 && "$stage" != m3 || "$stage" == m2 && $# != 2 ]]; then
   exit 2
 fi
 suite=${EDGE_VAULT_TESTS:-full}
-if [[ "$suite" != full && "$suite" != recovery && "$suite" != ui || "$suite" == ui && $# != 2 ]]; then
+if [[ "$suite" != full && "$suite" != recovery && "$suite" != ui && "$suite" != upgrade || "$suite" == ui && $# != 2 ]]; then
   echo "Use EDGE_VAULT_TESTS=full, recovery, or ui. The UI suite takes one pair of test APKs." >&2
   exit 2
 fi
@@ -292,6 +292,8 @@ if not passed:
               *(f"{action} {page}" for action in ("destination", "screen choice") for page in ("Journal", "Discuss", "Search", "Settings")))
     for label in labels:
         if "Timed out waiting for " + label in output: print("UI stage:", label)
+    if "infinity maximum height constraints" in output or "infinity maximum width constraints" in output:
+        print("UI measurement: unbounded nested scroll")
     for frame in re.findall(r"\bat (com\.nullxoid\.[\w.$<>]+\([\w.-]+:\d+\))", output)[:10]:
         print(frame)
     raise SystemExit(1)
@@ -321,7 +323,7 @@ run_ui_check() {
 upgrade_check() {
   local old_app=$1 old_tests=$2 uid generation wrapper original
   install_pair "$old_app" "$old_tests" || return 1
-  echo "Preparing synthetic data on the M2 debug installation"
+  echo "Preparing synthetic data on the prior disposable installation"
   run_check prepareArchive || return 1
   uid=$(ad shell run-as "$app" id -u | tr -d '\r') || return 1
   generation=$(ad exec-out run-as "$app" cat no_backup/ci-vault/current) || return 1
@@ -335,13 +337,18 @@ upgrade_check() {
   ad install -r -t "$test_apk" >/dev/null || return 1
   [[ "$(ad shell run-as "$app" id -u | tr -d '\r')" == "$uid" ]] ||
     { echo "FAILED Android emulator: package UID changed at update"; return 1; }
-  run_check upgradeExistingV2WithoutRestore || return 1
+  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 3 ]]; then run_check upgradeExistingV3WithoutRestore || return 1
+  else run_check upgradeExistingV2WithoutRestore || return 1; fi
   [[ "$(ad shell run-as "$app" sha256sum "$wrapper" | awk '{print $1}')" == "$original" ]] ||
     { echo "FAILED Android emulator: update replaced the original wrapper"; return 1; }
-  echo "PASS Android emulator: M2 to M3 debug APK update retained UID, original wrapper and vault records"
+  echo "PASS Android emulator: same-signer in-place debug APK update retained UID, original wrapper and vault records"
 }
 
 echo "Emulator API $(prop ro.build.version.sdk), ABI $(prop ro.product.cpu.abi)"
+if [[ "$suite" == upgrade ]]; then
+  [[ $# == 4 ]] && upgrade_check "$3" "$4"
+  exit $?
+fi
 if [[ "$suite" == ui ]]; then
   install_pair
   python3 -c 'import secrets, sys; sys.stdout.buffer.write(secrets.token_bytes(32))' > "$scratch/secret"
@@ -381,6 +388,7 @@ fi
 independent_check migrateRealV1AndRejectCorruptDatabase
 if [[ "$stage" == m3 ]]; then
   independent_check recoverV2ConversationsAndRejectRevokedWrites
+  independent_check upgradePrototypeV3WithOriginalKey
   independent_check journalPermissionsCorrectionsAndMilestones
 fi
 if [[ "$suite" == full ]]; then run_ui_check; fi

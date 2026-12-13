@@ -11,6 +11,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 
 /** One engine per process. Only the serial worker opens, calls or closes native objects. */
 public final class InferenceSession {
@@ -25,7 +26,7 @@ public final class InferenceSession {
     public interface Backend { Engine open(File model) throws Exception; }
     public interface Engine {
         Turn newTurn() throws Exception;
-        default Turn newTurn(PrivatePrompt prompt, Consumer<String> status) throws Exception { return newTurn(); }
+        default Turn newTurn(PrivatePrompt prompt, Consumer<String> status, BooleanSupplier cancelled) throws Exception { return newTurn(); }
         void close() throws Exception;
     }
     public interface Turn {
@@ -261,7 +262,7 @@ public final class InferenceSession {
             PrivatePrompt request;
             synchronized (this) { request = context; }
             if (isGenerating(id)) turn = bounded(() -> request == null ? engine.newTurn()
-                : engine.newTurn(request, message -> notice(id, message)));
+                : engine.newTurn(request, message -> notice(id, message), () -> !isGenerating(id)));
             String prompt;
             synchronized (this) {
                 prompt = isGenerating(id) ? pendingPrompt : null;

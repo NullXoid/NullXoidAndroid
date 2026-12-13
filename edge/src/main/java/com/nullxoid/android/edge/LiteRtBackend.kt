@@ -4,6 +4,7 @@ import android.os.Debug
 import android.os.SystemClock
 import com.google.ai.edge.litertlm.*
 import java.io.File
+import java.util.function.BooleanSupplier
 import java.util.function.Consumer
 
 internal enum class ContextProfile(val title: String, val context: Int, val output: Int) {
@@ -22,14 +23,15 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
         val identity = ModelStore.CATALOG.single { store.file(it) == model }
         store.verifyInstalled(identity)
         val chosen = profile()
+        Engine.setNativeMinLogSeverity(LogSeverity.FATAL)
         ExperimentalFlags.enableBenchmark = true
         val native = Engine(EngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(),
             maxNumTokens = chosen.context, cacheDir = ":nocache"))
         native.initialize()
         return object : InferenceSession.Engine {
-            override fun newTurn(): InferenceSession.Turn = make(null, Consumer {})
-            override fun newTurn(prompt: PrivatePrompt, status: Consumer<String>) = make(prompt, status)
-            private fun make(request: PrivatePrompt?, status: Consumer<String>): InferenceSession.Turn {
+            override fun newTurn(): InferenceSession.Turn = make(null, Consumer {}, BooleanSupplier { false })
+            override fun newTurn(prompt: PrivatePrompt, status: Consumer<String>,cancelled:BooleanSupplier) = make(prompt,status,cancelled)
+            private fun make(request: PrivatePrompt?, status: Consumer<String>,cancelled:BooleanSupplier): InferenceSession.Turn {
                 val start = SystemClock.elapsedRealtime()
                 var inputCount = 0
                 var actual = chosen.context
@@ -45,6 +47,7 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
                     // Measure the complete, templated input with the artifact's own tokenizer.
                     // This transient session is closed before the generation session allocates its KV cache.
                     while (true) {
+                        if(cancelled.asBoolean) throw InferenceSession.ContextLimit("Turn stopped.")
                         try {
                             native.createConversation(config(messages() + Message.user(question), true)).use { probe ->
                                 inputCount = probe.getTokenCount()

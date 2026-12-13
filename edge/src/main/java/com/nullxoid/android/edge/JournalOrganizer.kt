@@ -53,7 +53,7 @@ internal class JournalOrganizer(private val vault: VaultController, private val 
     private var answer=""
     private fun live(n: Long) = n==generation && vault.unlocked.value && state.value.active
     fun cancel() {
-        generation++
+        synchronized(this) { generation++ }
         val busy=state.value.active
         work=emptyList(); groups.clear(); answer=""
         state.value=Organizing()
@@ -75,8 +75,8 @@ internal class JournalOrganizer(private val vault: VaultController, private val 
             val outline=Outline(OutlineSections.render(groups),progress.done,progress.total,false)
             val id=checkNotNull(progress.entry)
             val rev=sourceRevision
-            vault.withUnlockedStore({ db -> db.journalWrite {
-                check(live(n)); it.outline(id,rev,outline)
+            vault.withUnlockedStore({ db -> db.writeOutline(id,rev,outline) { commit ->
+                synchronized(this) { check(live(n)); commit() }
             } }) { ok ->
                 if(live(n)) {
                     cancel()

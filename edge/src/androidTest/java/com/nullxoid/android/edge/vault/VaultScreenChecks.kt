@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicReference
 /** Present on M3. The same instrumentation helper can run the original M2 app and its journal. */
 internal class ScreenChatProbe(val empty: () -> Boolean, val ready: () -> Boolean,
                                val draft: String, val saved: () -> Boolean, val seed:(VaultStore)->Unit,
-                               val refresh:()->Unit, val capture:(EdgeActivity,String)->Unit)
+                               val refresh:()->Unit, val verifyOrganization:()->Unit, val capture:(EdgeActivity,String)->Unit)
 
 /** Exercise the real activity lifecycle, controller and Android credential UI on an English test AVD. */
 internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String, chat: ScreenChatProbe? = null) {
@@ -93,6 +93,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             await("scroll fixtures saved") { seeded.get() == true }
             instrument.runOnMainSync { chat.refresh() }
             await("sample journal rendered") { rendered.visible("A bridge for the garden") }
+            chat.verifyOrganization()
             chat.capture(activity,"journal")
             await("open synthetic source") { rendered.click("A bridge for the garden") }
             await("open original words") { rendered.visible("Your words") }

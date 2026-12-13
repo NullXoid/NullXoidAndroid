@@ -113,6 +113,11 @@ class VaultStore(val root: File) {
         revision++
     }
 
+    @Synchronized internal fun writeOutline(id:String,version:Long,draft:Outline,commit:(()->Unit)->Unit) {
+        val db=database()
+        fencedChatWrite(db,commit) { JournalData(db).outline(id,version,draft) }
+    }
+
     @Synchronized fun saveEntry(id: String?, body: String) = writeEntry(id, body, null, false)
     @Synchronized fun commitEntry(id: String?, body: String, title: String? = null) = writeEntry(id, body, title, true)
 
@@ -657,8 +662,8 @@ class VaultStore(val root: File) {
             UNION ALL SELECT 1 WHERE (SELECT count(*) FROM chats WHERE selected=1) <> 1 AND EXISTS(SELECT 1 FROM chats)
             UNION ALL SELECT 1 FROM entries e LEFT JOIN journal j ON j.entry=e.id WHERE j.entry IS NULL
             UNION ALL SELECT 1 FROM journal WHERE typeof(title)<>'text' OR length(CAST(title AS BLOB))>512 OR typeof(created)<>'integer' OR typeof(revision)<>'integer'
-            UNION ALL SELECT 1 FROM stars WHERE length(CAST(title AS BLOB)) NOT BETWEEN 1 AND 512 OR length(CAST(description AS BLOB))>4096 OR length(CAST(id AS BLOB)) NOT BETWEEN 1 AND 256 OR typeof(day)<>'integer'
-            UNION ALL SELECT 1 FROM outlines o JOIN journal j ON j.entry=o.entry WHERE j.revision<>o.revision OR length(CAST(o.body AS BLOB))>$MAX_OUTLINE_BYTES OR o.covered NOT BETWEEN 0 AND o.total OR o.total NOT BETWEEN 1 AND 65536
+            UNION ALL SELECT 1 FROM stars WHERE typeof(id)<>'text' OR typeof(title)<>'text' OR typeof(description)<>'text' OR length(CAST(title AS BLOB)) NOT BETWEEN 1 AND 512 OR length(CAST(description AS BLOB))>4096 OR length(CAST(id AS BLOB)) NOT BETWEEN 1 AND 256 OR typeof(day)<>'integer'
+            UNION ALL SELECT 1 FROM outlines o JOIN journal j ON j.entry=o.entry WHERE j.revision<>o.revision OR typeof(o.body)<>'text' OR typeof(o.covered)<>'integer' OR typeof(o.total)<>'integer' OR length(CAST(o.body AS BLOB))>$MAX_OUTLINE_BYTES OR o.covered NOT BETWEEN 0 AND o.total OR o.total NOT BETWEEN 1 AND 65536
             UNION ALL SELECT 1 FROM sources s JOIN journal j ON j.entry=s.entry JOIN messages m ON m.sequence=s.message WHERE s.revision<>j.revision OR m.role<>'assistant'
             LIMIT 1
         """.trimIndent()

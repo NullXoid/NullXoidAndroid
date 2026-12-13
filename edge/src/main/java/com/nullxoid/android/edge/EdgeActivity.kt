@@ -31,11 +31,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.nullxoid.android.edge.vault.JournalEntries
 import com.nullxoid.android.edge.vault.VaultPanel
 import com.nullxoid.android.edge.vault.VaultPhase
 import com.nullxoid.android.edge.vault.rememberVaultDocuments
-import com.nullxoid.android.ui.theme.NullXoidTheme
 
 class EdgeActivity : ComponentActivity() {
     private val edge get() = application as EdgeApplication
@@ -130,7 +128,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     EdgeNavigation(pager,utility,::navigate,{ utility=null },vault.epoch,vault.phase==VaultPhase.OPEN,edge.vault::lock) { page ->
         if (page != EdgePage.SETTINGS) {
             if(!vault.allowsChat()) {
-                androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=12.dp)) {
+                Column(Modifier.fillMaxWidth().then(if(page==EdgePage.SEARCH) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(vertical=12.dp)) {
                     Text(page.title,style=MaterialTheme.typography.headlineLarge)
                     VaultPanel(activity,edge.vault,vault,documents,false,openVault) {}
                 }

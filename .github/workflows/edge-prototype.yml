@@ -153,7 +153,7 @@ jobs:
         id: fixtures
         with:
           path: edge/build/emulator-apks/
-          key: edge-x86-tests-af6a056-v1-${{ hashFiles('edge/src/**', 'edge/shared/**', 'edge/downloader/src/**', 'edge/**/*.gradle.kts', 'edge/gradle/**', 'edge/gradle.properties', 'app/src/main/java/com/nullxoid/android/ui/theme/**') }}
+          key: edge-x86-tests-af6a056-39f0782-v2-${{ hashFiles('edge/src/**', 'edge/shared/**', 'edge/downloader/src/**', 'edge/**/*.gradle.kts', 'edge/gradle/**', 'edge/gradle.properties', 'app/src/main/java/com/nullxoid/android/ui/theme/**') }}
       - name: Check out the signed-identity M2 source for an in-place data migration
         if: steps.fixtures.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
@@ -172,12 +172,25 @@ jobs:
           cp "$GITHUB_WORKSPACE/edge/$test_path" "$test_path"
           git diff --exit-code -- src/main build.gradle.kts
           bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
+      - name: Check out the owner's previous Edge navigation build
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: 39f0782f348f2baf5ea1f617c446a0de6bec23ae
+          path: prior-journal
+          persist-credentials: false
+      - name: Build the 0.3.1 update fixture under the same disposable signer
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        working-directory: prior-journal/edge
+        run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
       - name: Collect disposable apps and instrumentation
         if: steps.fixtures.outputs.cache-hit != 'true'
         run: |
           mkdir -p build/emulator-apks
           cp ../prior-vault/edge/build/outputs/apk/debug/*.apk build/emulator-apks/m2.apk
           cp ../prior-vault/edge/build/outputs/apk/androidTest/debug/*.apk build/emulator-apks/m2-tests.apk
+          cp ../prior-journal/edge/build/outputs/apk/debug/*.apk build/emulator-apks/prior-journal.apk
+          cp ../prior-journal/edge/build/outputs/apk/androidTest/debug/*.apk build/emulator-apks/prior-journal-tests.apk
           cp build/outputs/apk/debug/*.apk build/emulator-apks/m3.apk
           cp build/outputs/apk/androidTest/debug/*.apk build/emulator-apks/m3-tests.apk
           cp downloader/build/outputs/apk/debug/*.apk build/emulator-apks/models.apk
@@ -195,7 +208,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [M2-recovery, M2-interface, M3-upgrade-and-recovery, M3-interface, model-boundaries]
+        suite: [M2-recovery, M2-interface, M3-upgrade-and-recovery, M3-interface, M4-journal-update, model-boundaries]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     defaults:
@@ -231,6 +244,9 @@ jobs:
               ;;
             M3-upgrade-and-recovery)
               EDGE_VAULT_TESTS=recovery bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/m2.apk" "$packages/m2-tests.apk"
+              ;;
+            M4-journal-update)
+              EDGE_VAULT_TESTS=upgrade EDGE_VAULT_BASE_VERSION=3 bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/prior-journal.apk" "$packages/prior-journal-tests.apk"
               ;;
             model-boundaries)
               bash checks/on-disposable-avd.sh bash checks/model-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/models.apk" "$packages/models-tests.apk"
