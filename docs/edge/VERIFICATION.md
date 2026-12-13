@@ -1,0 +1,43 @@
+# Edge vault and model checkpoint evidence
+
+## Owner report
+
+On December 13, 2026 Xase reported installing and using the prototype on a physical phone, with everything working as intended and no bugs observed. This accepts M1 at the functional level. The owner supplied no individual timings, per-model results or exhaustive security tests. The test report did not identify the physical phone model, OS, RAM or power settings. The verified prototype commit is `6af3a92a9484a228758e3eca9a74d90bc1a41ff3`. Development continued from the newer branch head `51817f90df0354c3a065f65ebd7e09dcdc8e492e`.
+
+The signed vault checkpoint is [af6a056](https://github.com/NullXoid/NullXoidAndroid/commit/af6a056f5db41796244de27093ca0148ec8d9646). The signed vault-plus-downloader checkpoint is [5ebb116](https://github.com/NullXoid/NullXoidAndroid/commit/5ebb11623e473f847c8df4e21d027b71d4230db2). A separate check of the three downloaded APKs used the Android APK Signature Scheme verifier, confirmed v3 signatures against the owner certificate, and inspected the compiled application IDs, version codes and minimum Android API. The filenames, download links and individual file digests are in the [build table](PROGRESS.md#current-builds-and-evidence).
+
+## Automated checks
+
+All nine jobs passed in the feature-branch workflow, including five independent Android emulator jobs. The two vault-interface jobs target the original M2 app code and current M3 app code separately. [Workflow results](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112)
+
+| Gate | Evidence |
+| --- | --- |
+| BUILD-01 and PRIV-01 | Built and inspected ARM64 debug and non-debuggable distribution APKs. Edge requests device biometric access and its generated signature permission for non-exported receivers. Its launcher is its only exported component. Its manifest contains no INTERNET permission, and its packaged dependency checks exclude the listed server, telemetry and Play delivery families. The separate downloader requests INTERNET only. Its model provider is private and restricts temporary grants to its handoff path. [Packaged validation and JVM tests](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/job/151167692157) |
+| Model import and inference regressions | Host tests exercised bounded imports, independent digest verification, corrupt or partial sources, provider failure, orphan cleanup, cancellation, fresh turns, engine replacement, stale callbacks and process-stall quarantine. Deletion was rejected while the native model might remain mapped. The native lifecycle tests use a controllable backend. [Regression output](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/job/151167692157) |
+| Portable format and downloader | All 34 JVM tests passed across the 11 archive tests, three private-turn tests and 20 transfer or transport-policy tests. They cover wrong codes, damaged and truncated ciphertext, bounded/cancelled operations, stale private output, Range/ETag mismatches, interruption, space budgeting, credential forwarding and offer expiry. Both model revisions, sizes, filenames, SHA-256 digests and license fields matched the publisher. [Test totals and publisher checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/job/151167692157) |
+| Independent host recovery | A separate local check wrote an entry, binary attachment and index to a real SQLCipher 4.12.0 community database. The production Java archive code restored the same ciphertext and key into a different directory. Both records and SQLite integrity verified. A wrong secret and a damaged archive were rejected without changing the recovered database. Android uses SQLCipher 4.21.0. |
+| Android VAULT-02, vault migration and persistence | A disposable Android 15/API 35 x86_64 emulator generated synthetic content, exported it, lost the original Keystore wrapper key, and removed the original test installation. A clean installation restored the records and created a new local wrapper. They survived another process restart. Wrong codes, altered/truncated archives and interrupted commit preserved later edits in the existing vault. The v1 schema migrated and a corrupted original database was retained. [M2 storage and recovery assertions](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/job/151168555829) |
+| Android VAULT-01 and sampled PRIV-04 leakage checks | The guarded Keystore key refused use while Android was locked. The test sampled app-private filenames and bytes, including a live rollback journal, temporary export snapshot and restore staging. The final scan checked the synthetic canaries in retained system logs and the exported archive. All these checks passed. [M2 device results](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/job/151168555829) |
+| Android vault interface and screen lock | On M2 and M3 the app opened the native Android PIN prompt through its rendered setup control. A synthetic journal entry appeared after saving. Returning from Home showed a locked screen with the entry and draft hidden, and a protected operation that completed late was rejected. Unlock restored the entry and draft. Screen-off revoked private access. M3 also saved and recovered the encrypted chat draft. Both runs checked the production secure-window flag and sampled logcat for synthetic canaries. [M2 interface](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/job/151168555800) · [M3 interface](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/job/151168555807) |
+| Android UPDATE-01 and encrypted chat persistence | Two real debug APKs with a common disposable signer were installed using Android’s package manager. Updating the existing M2 app to M3 retained the UID, original device wrapper and records. The test removed the transfer archive before the upgrade. Separate checks migrated a v2 archive to v3, exercised selected conversations and drafts, and rejected stale or duplicate chat writes. The distribution APKs use the separately verified owner certificate. [M3 upgrade and recovery assertions](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/job/151168555788) |
+| Android PRIV-03, model handoff and offline PRIV-02 checks | The actual downloader UID could neither read the Edge private fixture nor retrieve its Android Keystore key. Forged, ungranted, writable and replayed handoffs were rejected. One valid provider descriptor opened exactly once. Edge read the entire 304,005,120-byte synthetic file and rejected its wrong digest without installing it. With the downloader removed and airplane mode enabled, Edge started its vault and independently installed a matching synthetic model fixture. [Two-package and offline results](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/job/151168555798) |
+
+The emulator apps use disposable `.testbuild` identities. Installation, synthetic credentials, protected fixtures and temporary backups stay inside the tests. The owner prototype, its imported weights and the owner-signed data app were never targeted.
+
+## Pending physical and external evidence
+
+The new vault and downloader have not been measured on the owner's physical phone in this development run. New real-weight JNI generation through a lock or a model switch, SoC/RAM performance, first-token latency, throughput, thermal response, memory pressure, physical biometric changes, packet-level capture, recent-app thumbnail sampling and manufacturer backup/device-transfer behavior have separate pending gates. The published Gemma weights require licensed Hub access. Both exact artifact endpoints returned HTTP 401 without credentials. The new downloader's real, authenticated publisher transfer remains pending. Its protocol, full-length rejection and resumable byte transport have separate automated coverage.
+
+## Reproduce
+
+From the repository root, use JDK 17 and the Android SDK.
+
+```sh
+cd edge
+sh checks/run-host.sh
+python3 checks/generate-model-catalog.py --check
+python3 checks/verify-publisher-catalog.py
+./gradlew testDebugUnitTest assembleDebug assembleRelease
+```
+
+The feature-branch workflow runs the packaged manifest checks, signs vetted distribution APKs in a job that never checks out project code, and builds isolated x86_64 test APKs. The Android jobs provision disposable emulators, exercise the shipping storage code with synthetic data, and retain only APKs and test summaries. [Workflow](../../.github/workflows/edge-prototype.yml) · [Installation and signer](SIGNING.md) · [Backup and restore](VAULT.md)

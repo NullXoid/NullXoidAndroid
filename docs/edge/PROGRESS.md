@@ -16,6 +16,18 @@ The owner's phone report above covers the prototype. The M2 test suite uses synt
 
 Edge 0.3.0 (4) adds private chat, an optional model downloader and installed-model deletion. `com.nullxoid.android.models` is a separate owner-signed APK. Manual import and the original native samples remain available. Chat history and drafts use schema v3 inside SQLCipher and are included in portable backups. The publisher check matched both immutable model revisions, filenames, sizes, digests and license fields. [Model and chat instructions](MODELS.md)
 
+## Current builds and evidence
+
+Install the M3 Edge APK for the vault, journal and private chat. M2 is available for reviewing the standalone vault milestone. Both Edge versions can coexist with the original prototype, and M3 updates an installed M2 vault in place. The optional Models APK has its own Android identity. Extract the individual APKs from the GitHub Actions artifacts below. All three APKs verified against the owner signing certificate.
+
+| APK in the artifact | Version | SHA-256 | Source and download |
+| --- | --- | --- | --- |
+| `NullXoidEdge.apk` · M3 | 0.3.0 (4) | `0b8802ef950cc9d1acfc28bf48f23483baeab159c6a21b0e5fd60345df891ffe` | [Source](https://github.com/NullXoid/NullXoidAndroid/commit/5ebb11623e473f847c8df4e21d027b71d4230db2) · [Signed M3 APKs](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/artifacts/16687034970) |
+| `NullXoidModels.apk` · M3 companion downloader | 0.3.0 (4) | `33ecda49482d6dd7739895c038a1f59c42c40fa28f8d52ed239ae663cc62344c` | [Source](https://github.com/NullXoid/NullXoidAndroid/commit/5ebb11623e473f847c8df4e21d027b71d4230db2) · [Signed M3 APKs](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112/artifacts/16687034970) |
+| `NullXoidEdge.apk` · M2 | 0.2.0 (3) | `afcd25161728e58995d7ee64c4462da469a75a7c09956867611c48c86d9bcc55` | [Source](https://github.com/NullXoid/NullXoidAndroid/commit/af6a056f5db41796244de27093ca0148ec8d9646) · [Signed M2 APK](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49138148019/artifacts/16686257859) |
+
+Fresh-install recovery on Android 15 restored a synthetic vault after removal of its original app and Keystore key. Wrong recovery codes and corrupted or interrupted imports preserved the existing vault. An in-place M2 to M3 upgrade retained the original data, device wrapper and UID. The separate downloader could neither open the vault's private file nor retrieve its key. The evidence report lists the exact checks and the physical-phone and publisher-account gates still open. [Verification](VERIFICATION.md)
+
 ## Remaining roadmap
 
 | Milestone | Deliverable |
@@ -29,7 +41,7 @@ Edge 0.3.0 (4) adds private chat, an optional model downloader and installed-mod
 
 The prototype imports a local Gemma bundle, verifies and installs it in app-private storage, and offers two built-in prompts for native CPU inference. Its screen has controls to stop, run a fresh turn, switch installed models and unload. Backgrounding clears the response and requests teardown. The only content a user can enter is a model selection. Journal entries and free-form chat belong to the vault milestone.
 
-## Source and build
+### M1 source and build
 
 The base is the 0.1.92 Home/Ask nightly, commit `08cdbe67dd68f74c2b0d4ae7a70d574880b046c9`. The later May 12 Companion APK identifies Forgejo source `11805d7011c6`, which the connected GitHub repository could not resolve. Work took place in a new checkout of the nightly. Integration with the later Companion source and its regression suite is pending. [Nightly source](https://github.com/NullXoid/NullXoidAndroid/pull/1) · [May 12 release notes](https://github.com/NullXoid/NullXoidAndroid/releases/tag/nightly-debug)
 
@@ -49,7 +61,7 @@ On Windows, open `edge` in Android Studio or use `.\gradlew.bat assembleDebug` i
 
 The verified build is commit `6af3a92a9484a228758e3eca9a74d90bc1a41ff3`. The artifact ZIP contains `NullXoidEdge-prototype-debug.apk` and `SHA256SUMS`. The APK SHA-256 is `e6906cb226b118cb474ef77054e2ae8156eb875321b254835666f712cb07c622`. Android's `apksigner` verified the debug APK's v2 signature. [Download the debug artifact](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49056698287/artifacts/16651483263) · [Build and verification log](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49056698287)
 
-## Trying a model
+### Trying a model in the prototype
 
 1. Obtain one of the exact files below through the publisher's model page, following its access and Gemma license terms. The app ships without weights or model-host credentials. Save the file somewhere the Android document picker can read.
 2. Open NullXoid Edge, tap **Import model file** on the matching row, and select it. The picker only needs a temporary read grant. Allow at least the listed byte count plus 64 MiB of free app storage in addition to the source file.
@@ -63,7 +75,7 @@ The verified build is commit `6af3a92a9484a228758e3eca9a74d90bc1a41ff3`. The art
 
 The publisher lists the filenames and gated access. Public artifact metadata reports the size, revision and digest used by these prototype pins. On import, Edge bounds the provider stream, checks the privately staged bytes, and atomically moves the verified file within the same directory. It rechecks the private file before each load. Candidate status applies to both models until measured on hardware. [270M registry metadata](https://flutteredge.ai/docs/registry) · [270M pointer size and digest](https://huggingface.co/Illusionist5302/gemma-270/blame/main/gemma3-270m-it-q8.litertlm) · [1B artifact metadata](https://huggingface.co/prathameshchougale/saley-gemma-3-1b-it-litertlm/blob/main/README.md)
 
-## Runtime and privacy decisions
+### M1 runtime and privacy decisions
 
 LiteRT-LM is pinned to `0.20.1`. The compiled Android artifact contains Kotlin 2.4 metadata. Edge uses Kotlin/Compose compiler 2.4.0, AGP 9.1.1 and checksum-pinned Gradle 9.3.1 in its own build. Inference runs directly through the Kotlin API with a 512-token context cap, a 128-token output cap and the runtime's `:nocache` setting. [Pinned engine](https://github.com/google-ai-edge/LiteRT-LM/blob/v0.20.1/kotlin/java/com/google/ai/edge/litertlm/Engine.kt) · [Configuration](https://github.com/google-ai-edge/LiteRT-LM/blob/v0.20.1/kotlin/java/com/google/ai/edge/litertlm/Config.kt)
 
@@ -73,7 +85,7 @@ Inspecting an intermediate APK identified four unnecessary background permission
 
 The source requests secure windows, disables automatic backup, and excludes cloud and device-transfer data. Model files live in the app's no-backup directory. The prototype stores no application transcript. It has no journal, vault key, recovery archive, downloader package or external calendar integration. Manufacturer backup behavior, network traffic, native logs and caches require device testing before making broader privacy claims.
 
-## Acceptance evidence
+### M1 acceptance evidence
 
 | Gate | Status at this prototype |
 | --- | --- |
@@ -86,7 +98,7 @@ The source requests secure windows, disables automatic backup, and excludes clou
 | VAULT-01 / VAULT-02 / DATA-01 / DATA-02 | Encrypted user data, lock/key changes and fresh-install recovery are future milestones. |
 | MODEL-01 / MODEL-05 / VOICE-01 / PLAN-01–03 / REG-01 / UPDATE-01 | Downloader, model quality, voice, planning, authoritative Companion regression and signed updates remain pending. |
 
-### Unmeasured M1 device checks
+#### Unmeasured M1 device checks
 
 The original automated build ran without a physical phone or model weights. The later owner acceptance is recorded above. Model suitability, throughput, thermal behavior and detailed on-device failure handling have no individual measured result from that report.
 
