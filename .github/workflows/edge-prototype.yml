@@ -167,7 +167,11 @@ jobs:
       - name: Build M2 upgrade fixtures under the same disposable debug signer
         if: steps.fixtures.outputs.cache-hit != 'true'
         working-directory: prior-vault/edge
-        run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
+        run: |
+          test_path=src/androidTest/java/com/nullxoid/android/edge/vault/VaultScreenChecks.kt
+          cp "$GITHUB_WORKSPACE/edge/$test_path" "$test_path"
+          git diff --exit-code -- src/main build.gradle.kts
+          bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
       - name: Collect disposable apps and instrumentation
         if: steps.fixtures.outputs.cache-hit != 'true'
         run: |
@@ -191,7 +195,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [M2-recovery, M3-upgrade-and-recovery, model-boundaries]
+        suite: [M2-recovery, M2-interface, M3-upgrade-and-recovery, M3-interface, model-boundaries]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     defaults:
@@ -217,10 +221,16 @@ jobs:
           packages=build/emulator-apks
           case "$SUITE" in
             M2-recovery)
-              EDGE_VAULT_STAGE=m2 bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m2.apk" "$packages/m2-tests.apk"
+              EDGE_VAULT_STAGE=m2 EDGE_VAULT_TESTS=recovery bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m2.apk" "$packages/m2-tests.apk"
+              ;;
+            M2-interface)
+              EDGE_VAULT_STAGE=m2 EDGE_VAULT_TESTS=ui bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m2.apk" "$packages/m2-tests.apk"
+              ;;
+            M3-interface)
+              EDGE_VAULT_TESTS=ui bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk"
               ;;
             M3-upgrade-and-recovery)
-              bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/m2.apk" "$packages/m2-tests.apk"
+              EDGE_VAULT_TESTS=recovery bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/m2.apk" "$packages/m2-tests.apk"
               ;;
             model-boundaries)
               bash checks/on-disposable-avd.sh bash checks/model-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/models.apk" "$packages/models-tests.apk"

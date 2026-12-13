@@ -14,6 +14,11 @@ if [[ "$stage" != m2 && "$stage" != m3 || "$stage" == m2 && $# != 2 ]]; then
   echo "Use EDGE_VAULT_STAGE=m2 with the two reference APKs, or m3 with the current APKs." >&2
   exit 2
 fi
+suite=${EDGE_VAULT_TESTS:-full}
+if [[ "$suite" != full && "$suite" != recovery && "$suite" != ui || "$suite" == ui && $# != 2 ]]; then
+  echo "Use EDGE_VAULT_TESTS=full, recovery, or ui. The UI suite takes one pair of test APKs." >&2
+  exit 2
+fi
 for apk in "$@"; do [[ -f "$apk" ]] || { echo "Missing test APK" >&2; exit 2; }; done
 app_apk=$1
 test_apk=$2
@@ -267,6 +272,16 @@ passed = sys.argv[3] == "0" and re.search(r"(?m)^OK \(1 test\)\s*$", output)
 if not passed:
     print("FAILED", sys.argv[2], "instrumentation exit", sys.argv[3])
     print("Exception classes:", sorted(set(re.findall(r"\b[\w.$]+(?:Exception|Error)\b", output)))[:12])
+    for state in sorted(set(re.findall(r"EDGE_UI_STATE phase=(?:NEW|HIDDEN|OPEN|LOCKED|CHECKING) roots=\d{1,3} setup=(?:true|false) unlock=(?:true|false)", output))):
+        print(state)
+    labels = ("Set up vault", "Unlock vault", "new vault screen", "native system credential prompt",
+              "visible unlocked vault", "encrypted recovery acknowledgement", "protected chat loaded",
+              "encrypted entry in the visible journal", "the saved entry rendered in the activity",
+              "encrypted chat draft saved", "real Activity.onStop", "rejection of the late protected completion",
+              "locked screen on return", "rendered lock screen with private text removed",
+              "protected chat draft restored", "screen-off lock and redacted view")
+    for label in labels:
+        if "Timed out waiting for " + label in output: print("UI stage:", label)
     for frame in re.findall(r"\bat (com\.nullxoid\.[\w.$<>]+\([\w.-]+:\d+\))", output)[:10]:
         print(frame)
     raise SystemExit(1)
@@ -277,6 +292,10 @@ PY
 failures=()
 independent_check() {
   if ! run_check "$@"; then failures+=("$1"); fi
+}
+run_ui_check() {
+  printf '%s' "$pin" | ad shell -T "run-as $app sh -c 'umask 077; cat > files/ci-transfer/credential'"
+  independent_check nativePromptAndScreenLock
 }
 upgrade_check() {
   local old_app=$1 old_tests=$2 uid generation wrapper original
@@ -302,6 +321,13 @@ upgrade_check() {
 }
 
 echo "Emulator API $(prop ro.build.version.sdk), ABI $(prop ro.product.cpu.abi)"
+if [[ "$suite" == ui ]]; then
+  install_pair
+  python3 -c 'import secrets, sys; sys.stdout.buffer.write(secrets.token_bytes(32))' > "$scratch/secret"
+  ad shell run-as "$app" mkdir -p files/ci-transfer
+  ad shell -T "run-as $app sh -c 'umask 077; cat > files/ci-transfer/secret'" < "$scratch/secret"
+  run_ui_check
+else
 if [[ $# == 4 ]]; then
   if ! upgrade_check "$3" "$4"; then failures+=("M2-to-M3-in-place-update"); fi
   uninstall_pair
@@ -333,8 +359,8 @@ else
 fi
 independent_check migrateRealV1AndRejectCorruptDatabase
 if [[ "$stage" == m3 ]]; then independent_check recoverV2ConversationsAndRejectRevokedWrites; fi
-printf '%s' "$pin" | ad shell -T "run-as $app sh -c 'umask 077; cat > files/ci-transfer/credential'"
-independent_check nativePromptAndScreenLock
+if [[ "$suite" == full ]]; then run_ui_check; fi
+fi
 
 # The canaries are unique to this synthetic run. Check device log buffers locally and discard
 # them with the private scratch directory. The archive is tested again independently of the app.
@@ -352,7 +378,8 @@ labels = ("before-edit", "edited", "deleted", "draft", "filename", "attachment",
 patterns = [f"edge-fixture-{label}-{token}".encode(encoding) for label in labels
             for encoding in ("utf-8", "utf-16le", "utf-16be")]
 patterns.extend((secret, b64encode(secret)))
-for name in ("logcat", "backup"):
+names = ("logcat", "backup") if (root / "backup").is_file() else ("logcat",)
+for name in names:
     tail = b""
     with (root / name).open("rb") as source:
         while block := source.read(65536):
@@ -360,7 +387,7 @@ for name in ("logcat", "backup"):
             if any(needle in block for needle in patterns):
                 raise SystemExit(f"FAILED: synthetic canary in {name}")
             tail = block[-(max(map(len, patterns)) - 1):]
-print("PASS Android emulator: no fixture canaries in sampled app-private files, log buffers or exported archive")
+print("PASS Android emulator: synthetic canaries absent from " + ", ".join(names))
 PY
 if (( ${#failures[@]} )); then
   printf 'FAILED independent Android check: %s\n' "${failures[@]}"

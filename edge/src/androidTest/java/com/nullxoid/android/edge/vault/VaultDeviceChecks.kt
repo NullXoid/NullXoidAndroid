@@ -6,6 +6,7 @@ import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.nullxoid.android.edge.EdgeApplication
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -477,7 +478,14 @@ class VaultDeviceChecks {
         val credential = File(transfer, "credential")
         try {
             val content = Content(secret)
-            verifyPromptAndLock(context, credential, content.entry, content.draft, content.later)
+            val chat = (context.applicationContext as EdgeApplication).chat
+            val probe = ScreenChatProbe(
+                empty = { chat.state.value.let { it.page == null && it.draft.isEmpty() && it.stream.isEmpty() } },
+                ready = { chat.state.value.let { it.page != null && it.draftSaved } },
+                edit = { chat.edit(content.later) },
+                saved = { chat.state.value.let { it.draftSaved && it.draft == content.later } }
+            )
+            verifyPromptAndLock(context, credential, content.entry, content.draft, probe)
             scanPrivateFiles(content)
         } finally {
             secret.fill(0)
