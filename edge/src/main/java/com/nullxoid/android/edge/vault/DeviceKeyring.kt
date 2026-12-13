@@ -17,6 +17,12 @@ class DeviceKeyring {
 
     fun wrapNew(master: ByteArray): ByteArray {
         require(master.size == 32)
+        val pending = prepareWrap()
+        try { return pending.seal(master) } catch (e: Exception) { pending.discard(); throw e }
+    }
+
+    /** Starts the Keystore operation while the fresh device authentication token is valid. */
+    internal fun prepareWrap(): PendingWrap {
         val id = UUID.randomUUID()
         val name = PREFIX + id
         val spec = KeyGenParameterSpec.Builder(
@@ -42,10 +48,20 @@ class DeviceKeyring {
             cipher.init(Cipher.ENCRYPT_MODE, key)
             check(cipher.iv.size == IV)
             cipher.updateAAD(header)
-            return header + cipher.iv + cipher.doFinal(master)
+            return PendingWrap(header, cipher) { store.deleteEntry(name) }
         } catch (e: Exception) {
             store.deleteEntry(name)
             throw e
+        }
+    }
+
+    internal class PendingWrap(private val header: ByteArray, private val cipher: Cipher, val discard: () -> Unit) {
+        private var used = false
+        fun seal(master: ByteArray): ByteArray {
+            check(!used)
+            require(master.size == 32)
+            used = true
+            return header + cipher.iv + cipher.doFinal(master)
         }
     }
 

@@ -143,7 +143,7 @@ install_pair
 run_check prepareArchive
 independent_check deviceLockBlocksWrappingKey locked
 ad shell am force-stop "$app"
-run_check reopenAndLoseDeviceWrapper
+independent_check reopenAndLoseDeviceWrapper
 ad exec-out run-as "$app" cat files/ci-transfer/backup > "$scratch/backup"
 ad exec-out run-as "$app" cat files/ci-transfer/secret > "$scratch/secret"
 [[ -s "$scratch/backup" && "$(wc -c < "$scratch/secret")" -eq 32 ]]
@@ -158,9 +158,13 @@ ad shell run-as "$app" mkdir -p files/ci-transfer
 for field in backup secret; do
   ad shell -T "run-as $app sh -c 'umask 077; cat > files/ci-transfer/$field'" < "$scratch/$field"
 done
-run_check recoverAfterFreshInstall
-ad shell am force-stop "$app"
-independent_check reopenRestoredAfterProcessDeath
+if run_check recoverAfterFreshInstall; then
+  ad shell am force-stop "$app"
+  independent_check reopenRestoredAfterProcessDeath
+else
+  failures+=("recoverAfterFreshInstall")
+  echo "PENDING Android emulator: reopenRestoredAfterProcessDeath needs a successful restore"
+fi
 independent_check migrateRealV1AndRejectCorruptDatabase
 printf '%s' "$pin" | ad shell -T "run-as $app sh -c 'umask 077; cat > files/ci-transfer/credential'"
 independent_check nativePromptAndScreenLock
@@ -169,15 +173,18 @@ independent_check nativePromptAndScreenLock
 # them with the private scratch directory. The archive is tested again independently of the app.
 ad logcat -b all -d > "$scratch/logcat"
 python3 - "$scratch" <<'PY'
+from base64 import b64encode
 from hashlib import sha256
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-token = sha256((root / "secret").read_bytes()).hexdigest()
+secret = (root / "secret").read_bytes()
+token = sha256(secret).hexdigest()
 labels = ("before-edit", "edited", "deleted", "draft", "filename", "attachment", "thread",
           "message", "after-restore", "migration")
 patterns = [f"edge-fixture-{label}-{token}".encode(encoding) for label in labels
             for encoding in ("utf-8", "utf-16le", "utf-16be")]
+patterns.extend((secret, b64encode(secret)))
 for name in ("logcat", "backup"):
     tail = b""
     with (root / name).open("rb") as source:

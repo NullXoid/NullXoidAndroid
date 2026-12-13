@@ -50,6 +50,7 @@ internal data class VaultView(
     val step: BackupStep = BackupStep.NONE,
     val revealedKey: String = "",
     val provider: String = "",
+    val needsRecoveryChoice: Boolean = false,
     val message: String = "",
     val timeout: Int = 60,
 ) {
@@ -64,7 +65,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     private val store = VaultStore(File(app.noBackupFilesDir, "vault"))
     private val transfers = File(app.noBackupFilesDir, "vault-transfers")
     private val keys = DeviceKeyring()
-    private val keyguard = app.getSystemService(KeyguardManager::class.java)
+    private val keyguard = checkNotNull(app.getSystemService(KeyguardManager::class.java))
     private val prefs = app.getSharedPreferences("vault-policy", 0)
     private var timeout = prefs.getInt("lock-seconds", 60).takeIf { it in listOf(0, 60, 300) } ?: 60
     private val states = MutableStateFlow(VaultView(timeout = timeout))
@@ -216,7 +217,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
             BiometricManager.Authenticators.DEVICE_CREDENTIAL
         if (!keyguard.isDeviceSecure ||
-            app.getSystemService(BiometricManager::class.java).canAuthenticate(authenticators) !=
+            app.getSystemService(BiometricManager::class.java)?.canAuthenticate(authenticators) !=
             BiometricManager.BIOMETRIC_SUCCESS) {
             discard()
             message("Enable a secure screen lock on this phone, then try again.")
@@ -296,14 +297,16 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         if (!live(ticket)) return
         val entries = store.entries()
         val draft = NoteDraft.decode(store.readDraft(), entries)
-        val recoveryStep = if (step == BackupStep.NONE && !store.recoveryAcknowledged())
+        val needsChoice = !store.recoveryAcknowledged()
+        val recoveryStep = if (step == BackupStep.NONE && needsChoice)
             BackupStep.FIRST_BACKUP else step
         main.post {
             if (live(ticket)) {
                 existing = true
                 authorized = true
                 isOpen.value = true
-                states.value = emptyView(VaultPhase.OPEN).copy(entries = entries, draft = draft, step = recoveryStep, message = notice)
+                states.value = emptyView(VaultPhase.OPEN).copy(entries = entries, draft = draft, step = recoveryStep,
+                    needsRecoveryChoice = needsChoice, message = notice)
                 interacted()
                 consumeSelection()
             }
@@ -389,6 +392,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     internal fun preparePicker(kind: VaultPicker): Boolean {
         if (states.value.busy || picking != null || kind == VaultPicker.EXPORT && !isOpen.value) return false
         forgetBackup()
+        selection = null
         picking = kind
         return true
     }
@@ -411,11 +415,13 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     private fun consumeSelection() {
         val (kind, uri) = selection ?: return
         if (states.value.phase in listOf(VaultPhase.HIDDEN, VaultPhase.CHECKING)) return
-        selection = null
         if (kind == VaultPicker.EXPORT && !isOpen.value) {
-            message("Unlock the vault and choose the export destination again.")
+            // An immediate-background policy locks while DocumentsUI is on top. Keep only the
+            // owner-selected output URI so a fresh unlock can complete the export.
+            message("Unlock the vault to continue this backup.")
             return
         }
+        selection = null
         target = uri
         if (kind == VaultPicker.IMPORT) {
             states.value = states.value.copy(step = BackupStep.RESTORE_KEY, provider = uri.authority.orEmpty(), message = "")
@@ -441,7 +447,8 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
 
     internal fun dismissBackup() {
         forgetBackup()
-        states.value = states.value.copy(step = BackupStep.NONE, revealedKey = "", provider = "", message = "")
+        val next = if (isOpen.value && states.value.needsRecoveryChoice) BackupStep.FIRST_BACKUP else BackupStep.NONE
+        states.value = states.value.copy(step = next, revealedKey = "", provider = "", message = "")
     }
 
     internal fun export(typed: String) {
@@ -472,8 +479,16 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
                         db.execute {
                             if (live(ticket)) {
                                 // Export already succeeded even if the user's local acknowledgement cannot be saved.
-                                runCatching { store.acknowledgeRecovery() }
-                                completeTransfer(ticket, job, "Encrypted backup saved.")
+                                val acknowledged = runCatching { store.acknowledgeRecovery() }.isSuccess
+                                main.post {
+                                    if (transfer === job && live(ticket)) {
+                                        transfer = null
+                                        val choice = states.value.needsRecoveryChoice && !acknowledged
+                                        states.value = states.value.copy(busy = false, needsRecoveryChoice = choice,
+                                            step = if (choice) BackupStep.FIRST_BACKUP else BackupStep.NONE,
+                                            message = "Encrypted backup saved.")
+                                    }
+                                }
                             }
                         }
                     } catch (_: Exception) {
@@ -493,8 +508,9 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         val secret = try { VaultArchive.parseSecret(typed) } catch (_: Exception) {
             message("Enter the recovery key supplied when this backup was created."); return
         }
-        dismissBackup()
-        // The picker result contains no grant to use the phone's vault key.
+        // Close any prior session before the credential prompt covers the activity. A cancelled
+        // import leaves that vault available for a normal unlock, including under immediate lock.
+        lock()
         authenticate(activity, "Authorize vault recovery", { secret.fill(0) }) {
             restoreFromProvider(uri, secret)
         }
@@ -511,13 +527,16 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         // a stalled document provider cannot hold a queued privacy lock or database close hostage.
         db.execute { files.execute {
             var freshWrapper: ByteArray? = null
+            var pending: DeviceKeyring.PendingWrap? = null
             val oldWrapper = try { if (store.exists()) store.wrappedKey() else null } catch (_: Exception) { null }
             try {
                 check(live(ticket))
+                val wrapping = keys.prepareWrap()
+                pending = wrapping
                 job.read(app, uri, { live(ticket) }) { source ->
                     store.restore(source, secret, { newKey ->
                         check(live(ticket))
-                        keys.wrapNew(newKey).also { freshWrapper = it }
+                        wrapping.seal(newKey).also { freshWrapper = it }
                     }, { promote ->
                         synchronized(gate) {
                             check(live(ticket))
@@ -529,14 +548,11 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
                 runCatching { if (live(ticket)) store.acknowledgeRecovery() }
                 presentOpen(ticket, notice = "Backup restored. This phone now protects the vault.")
             } catch (_: Exception) {
-                freshWrapper?.let { retireIfUnused(it) }
-                if (live(ticket) && authorized) {
-                    try { presentOpen(ticket, notice = "Restore failed. The existing vault was kept.") }
-                    catch (_: Exception) { main.post { if (live(ticket)) { lock(); message("Restore failed. Unlock the existing vault or retry recovery.") } } }
-                } else {
-                    failure(ticket, "Restore failed. Check the recovery key and backup file.")
-                }
+                failure(ticket, if (existing) "Restore failed. The existing vault was kept. Check the recovery key and backup file."
+                    else "Restore failed. Check the recovery key and backup file.")
             } finally {
+                if (freshWrapper == null) runCatching { pending?.discard?.invoke() }
+                else freshWrapper?.let(::retireIfUnused)
                 secret.fill(0)
                 main.post { if (transfer === job) transfer = null }
             }

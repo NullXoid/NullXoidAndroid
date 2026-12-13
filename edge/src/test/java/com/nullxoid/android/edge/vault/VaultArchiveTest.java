@@ -182,7 +182,8 @@ public class VaultArchiveTest {
         byte[] future = current.clone();
         ByteBuffer.wrap(future).putInt(99);
         reject(frame(header.build(), future), secret);
-        reject(frame(new JWEHeader.Builder(header.build()).customParam("future", true).build(), current), secret);
+        reject(frame(new JWEHeader.Builder(JWEAlgorithm.DIR, EncryptionMethod.A256GCM)
+                .type(new JOSEObjectType("nullxoid-vault-backup-v1")).customParam("future", true).build(), current), secret);
         reject(frame(header.compressionAlgorithm(CompressionAlgorithm.DEF).build(), current), secret);
     }
 

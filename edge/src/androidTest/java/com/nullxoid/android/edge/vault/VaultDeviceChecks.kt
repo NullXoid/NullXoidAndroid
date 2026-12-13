@@ -11,6 +11,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FilterInputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.file.Files
@@ -18,6 +20,7 @@ import java.nio.file.LinkOption
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Base64
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 
@@ -80,6 +83,7 @@ class VaultDeviceChecks {
         // Keep the random attachment ID inside the encrypted backup too.
         store.saveEntry(null, "attachment-reference=$attachment")
         store.appendMessage(content.conversation, "user", content.message)
+        store.acknowledgeRecovery()
     }
 
     private fun checkRecords(store: VaultStore, content: Content, expectLater: Boolean = false) {
@@ -92,6 +96,7 @@ class VaultDeviceChecks {
             .body.removePrefix("attachment-reference=")
         check(store.attachment(ref).contentEquals(content.attachment))
         check(store.messages(content.conversation) == listOf(content.message))
+        check(store.recoveryAcknowledged())
     }
 
     @Test fun prepareArchive() {
@@ -102,6 +107,7 @@ class VaultDeviceChecks {
         val secret = VaultArchive.newSecret()
         try {
             val content = Content(secret)
+            val keyPatterns = listOf(master, secret, VaultArchive.formatSecret(secret).toByteArray())
             val wrapper = ring.wrapNew(master)
             val appKeys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             val key = appKeys.getKey(ring.alias(wrapper), null) as SecretKey
@@ -119,7 +125,7 @@ class VaultDeviceChecks {
                 fun observeSnapshot() {
                     if (observed) return
                     check(root.listFiles().orEmpty().any { it.name.startsWith("snapshot-") && it.length() > 0 })
-                    scanPrivateFiles(content)
+                    scanPrivateFiles(content, keyPatterns)
                     observed = true
                 }
                 store.backup(object : OutputStream() {
@@ -132,7 +138,14 @@ class VaultDeviceChecks {
                 check(observed)
             }
             check(archive.length() > 0)
-            scanPrivateFiles(content)
+            scanPrivateFiles(content, keyPatterns)
+            rejected("broken destination accepted") {
+                store.backup(object : OutputStream() {
+                    override fun write(value: Int) { throw IOException("Test provider closed") }
+                }, secret)
+            }
+            check(root.listFiles().orEmpty().none { it.name.startsWith("snapshot-") })
+            checkRecords(store, content)
             store.close()
             rejected("access after store close") { store.entries() }
             rejected("draft after store close") { store.readDraft() }
@@ -196,7 +209,7 @@ class VaultDeviceChecks {
                     check(!store.exists() && root.listFiles().orEmpty().any {
                         it.isDirectory && File(it, "vault.db").length() > 0
                     })
-                    scanPrivateFiles(content)
+                    scanPrivateFiles(content, listOf(master))
                     ring.wrapNew(master)
                 })
             }
@@ -236,6 +249,28 @@ class VaultDeviceChecks {
             }
             check(store.wrappedKey().contentEquals(goodWrapper))
             check(root.list()!!.toSet() == liveFiles)
+            checkRecords(store, content, expectLater = true)
+            var lockedDuringRead = false
+            archive.inputStream().use { source ->
+                val interrupted = object : FilterInputStream(source) {
+                    private fun lockWhileReading() {
+                        if (!lockedDuringRead) {
+                            lockedDuringRead = true
+                            store.close()
+                        }
+                    }
+                    override fun read(): Int = super.read().also { lockWhileReading() }
+                    override fun read(bytes: ByteArray, offset: Int, count: Int): Int =
+                        super.read(bytes, offset, count).also { lockWhileReading() }
+                }
+                rejected("lock during streamed import replaced the vault") {
+                    store.restore(interrupted, secret, ring::wrapNew)
+                }
+            }
+            check(lockedDuringRead && store.wrappedKey().contentEquals(goodWrapper))
+            check(root.list()!!.toSet() == liveFiles)
+            rejected("interrupted import left the vault open") { store.entries() }
+            open(store, ring)
             checkRecords(store, content, expectLater = true)
             scanPrivateFiles(content)
         } finally {
@@ -336,12 +371,14 @@ class VaultDeviceChecks {
     }
 
     /** Scan actual sampled file bytes, including files spanning two read buffers. */
-    private fun scanPrivateFiles(content: Content) {
+    private fun scanPrivateFiles(content: Content, privateKeys: List<ByteArray> = emptyList()) {
         val markers = content.markers()
         val needles = markers.flatMap { marker ->
             listOf(Charsets.UTF_8, Charsets.UTF_16LE, Charsets.UTF_16BE).map {
                 marker.toByteArray(it).toString(Charsets.ISO_8859_1)
             }
+        } + privateKeys.flatMap { value ->
+            listOf(value, Base64.getEncoder().encode(value)).map { it.toString(Charsets.ISO_8859_1) }
         }
         val overlap = needles.maxOf { it.length } - 1
         val buffer = ByteArray(65536)

@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.app.UiAutomation
 import android.content.Context
 import android.content.Intent
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
@@ -36,7 +37,12 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         check((activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0)
         await("new vault screen") { controller.state.value.phase == VaultPhase.NEW }
         fun unlock(create: Boolean) {
-            instrument.runOnMainSync { controller.unlock(activity, create) }
+            val caption = if (create) "Set up vault" else "Unlock vault"
+            await(caption) {
+                val root = ui.rootInActiveWindow ?: return@await false
+                root.packageName?.toString() == context.packageName &&
+                    root.findAccessibilityNodeInfosByText(caption).any(::click)
+            }
             submitDevicePin(ui, pin)
             await("visible unlocked vault") { controller.unlocked.value && controller.state.value.phase == VaultPhase.OPEN }
         }
@@ -51,6 +57,9 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             controller.commitEntry()
         }
         await("encrypted entry in the visible journal") { controller.state.value.entries.any { it.body == entry } }
+        await("the saved entry rendered in the activity") {
+            ui.rootInActiveWindow?.let { it.packageName?.toString() == context.packageName && containsPrivateText(it, entry, draft) } == true
+        }
         instrument.runOnMainSync {
             controller.draft(null, draft)
             controller.withUnlockedStore({
@@ -70,9 +79,17 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         check(result.get() == false && hidden())
 
         // Bring the existing task back from the launcher. No test call synthesizes foreground/lock.
-        context.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        val component = context.packageName + "/" + EdgeActivity::class.java.name
+        ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("am start -W --activity-single-top -n $component"))
+            .use { it.readBytes() }
         await("locked screen on return") { controller.state.value.phase == VaultPhase.LOCKED }
         check(hidden())
+        await("rendered lock screen with private text removed") {
+            val root = ui.rootInActiveWindow ?: return@await false
+            root.packageName?.toString() == context.packageName &&
+                root.findAccessibilityNodeInfosByText("Unlock vault").isNotEmpty() &&
+                !containsPrivateText(root, entry, draft)
+        }
         unlock(create = false)
         check(controller.state.value.entries.any { it.body == entry } && controller.state.value.draft.body == draft)
 
@@ -108,6 +125,20 @@ private fun key(ui: UiAutomation, code: Int) {
 
 private val credentialPackages = setOf("android", "com.android.systemui", "com.android.settings")
 
+private fun click(node: AccessibilityNodeInfo): Boolean {
+    var button: AccessibilityNodeInfo? = node
+    while (button != null && !button.isClickable) button = button.parent
+    return button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+}
+
+private fun containsPrivateText(node: AccessibilityNodeInfo, entry: String, draft: String): Boolean {
+    val text = node.text?.toString().orEmpty()
+    if (text.contains(entry) || text.contains(draft)) return true
+    return (0 until node.childCount).any {
+        node.getChild(it)?.let { child -> containsPrivateText(child, entry, draft) } == true
+    }
+}
+
 private fun submitDevicePin(ui: UiAutomation, pin: ByteArray) {
     // Inject digits only into a system-owned credential view. Never read passwords from nodes.
     await("native system credential prompt") {
@@ -127,9 +158,7 @@ private fun submitDevicePin(ui: UiAutomation, pin: ByteArray) {
                 label.contains("enter", true) && label.contains("PIN", true)) pinView = true
             if (label.equals("Use PIN", true) || label.equals("Use screen lock", true) ||
                 label.equals("Use device credential", true)) {
-                var button: AccessibilityNodeInfo? = node
-                while (button != null && !button.isClickable) button = button.parent
-                if (button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return@await false
+                if (click(node)) return@await false
             }
             for (index in 0 until node.childCount) node.getChild(index)?.let(nodes::addLast)
         }
