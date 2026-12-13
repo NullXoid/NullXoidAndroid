@@ -42,7 +42,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Present on M3. The same instrumentation helper can run the original M2 app and its journal. */
 internal class ScreenChatProbe(val empty: () -> Boolean, val ready: () -> Boolean,
-                               val draft: String, val saved: () -> Boolean)
+                               val draft: String, val saved: () -> Boolean, val seed:(VaultStore)->Unit,
+                               val refresh:()->Unit, val capture:(EdgeActivity,String)->Unit)
 
 /** Exercise the real activity lifecycle, controller and Android credential UI on an English test AVD. */
 internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String, chat: ScreenChatProbe? = null) {
@@ -86,10 +87,21 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             val seeded = AtomicReference<Boolean?>()
             instrument.runOnMainSync {
                 controller.withUnlockedStore({ db ->
-                    repeat(12) { db.commitEntry(null, "Synthetic scrolling fixture $it") }
+                    chat.seed(db)
                 }, seeded::set)
             }
             await("scroll fixtures saved") { seeded.get() == true }
+            instrument.runOnMainSync { chat.refresh() }
+            await("sample journal rendered") { rendered.visible("A bridge for the garden") }
+            chat.capture(activity,"journal")
+            await("open synthetic source") { rendered.click("A bridge for the garden") }
+            await("open original words") { rendered.visible("Your words") }
+            chat.capture(activity,"editor")
+            await("back to journal") { rendered.click("Journal home") }
+            rendered.choose("Discuss")
+            await("sample chat rendered") { rendered.visible("Which material") }
+            chat.capture(activity,"discuss")
+            rendered.choose("Journal")
         }
         instrument.runOnMainSync {
             controller.setTimeout(0)
@@ -99,25 +111,26 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         await("encrypted entry in the visible journal") { controller.state.value.entries.any { it.body == entry } }
         await("the saved entry rendered in the activity") { rendered.visible(entry) }
         if (chat != null) {
-            val noteBounds = requireNotNull(rendered.pane("Notes"))
+            val noteBounds = requireNotNull(rendered.pane("Journal"))
             await("scrollable notes") { rendered.verticalRange().second > 0f }
             swipe(ui, noteBounds, .95f, .80f, .95f, .32f)
-            await("vertical note scroll") { rendered.verticalRange().first > 0f && rendered.pane("Notes") != null }
-            rendered.choose("Chat")
+            await("vertical note scroll") { rendered.verticalRange().first > 0f && rendered.pane("Journal") != null }
+            rendered.choose("Discuss")
             await("protected chat loaded", chat.ready)
-            await("editable chat field") { rendered.typeInto("Message (up to 280 UTF-8 bytes)", chat.draft) }
+            await("editable chat field") { rendered.typeInto("Message", chat.draft) }
             await("encrypted chat draft saved", chat.saved)
             rendered.openChooser()
             check(rendered.excludes(entry, chat.draft))
-            rendered.pick("Notes")
-            await("notes scroll position on return") { rendered.verticalRange().first > 0f }
+            rendered.pick("Journal")
+            await("return to journal list") { rendered.visible("Journal") }
             repeat(3) {
                 if (rendered.verticalRange().first > 0f) swipe(ui, noteBounds, .95f, .23f, .95f, .86f)
             }
-            await("journal draft editor") { rendered.typeInto("New journal entry", draft) }
-            rendered.choose("Chat")
+            await("new entry action") { rendered.click("New entry") }
+            await("journal draft editor") { rendered.typeInto("Your words", draft) }
+            rendered.choose("Discuss")
             await("chat draft retained on return") { rendered.fieldShows(chat.draft) }
-            rendered.choose("Notes")
+            rendered.choose("Journal")
             await("note draft retained on return") { rendered.fieldShows(draft) }
         }
         instrument.runOnMainSync {
@@ -148,12 +161,12 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         unlock(create = false)
         check(controller.state.value.entries.any { it.body == entry } && controller.state.value.draft.body == draft)
         if (chat != null) {
-            rendered.choose("Chat")
+            rendered.choose("Discuss")
             await("protected chat draft restored") { chat.saved() && rendered.fieldShows(chat.draft) }
             rendered.openChooser()
             await("lock from screen picker") { rendered.click("Lock vault") }
             await("locked chat and dismissed picker") {
-                controller.state.value.phase == VaultPhase.LOCKED && rendered.pane("Chat") != null &&
+                controller.state.value.phase == VaultPhase.LOCKED && rendered.pane("Journal") != null &&
                     rendered.lockPanel(entry, draft) && rendered.excludes(chat.draft)
             }
             unlock(create = false)
@@ -267,21 +280,21 @@ private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
         await("destination $page") { rendered.pane(page) != null }
         return requireNotNull(rendered.pane(page))
     }
-    swipe(ui, bounds("Notes"), .78f, .72f, .22f, .72f)
-    swipe(ui, bounds("Chat"), .22f, .72f, .78f, .72f)
-    swipe(ui, bounds("Notes"), .76f, .80f, .76f, .38f)
-    check(rendered.pane("Notes") != null && rendered.pane("Choose a screen") == null)
-    swipe(ui, bounds("Notes"), .76f, .80f, .76f, .38f, hold = true)
+    swipe(ui, bounds("Journal"), .78f, .72f, .22f, .72f)
+    swipe(ui, bounds("Discuss"), .22f, .72f, .78f, .72f)
+    swipe(ui, bounds("Journal"), .76f, .80f, .76f, .38f)
+    check(rendered.pane("Journal") != null && rendered.pane("Choose a screen") == null)
+    swipe(ui, bounds("Journal"), .76f, .80f, .76f, .38f, hold = true)
     await("held upward swipe opened picker") { rendered.pane("Choose a screen") != null }
-    check(listOf("Notes", "Chat", "Models", "Vault").all(rendered::visible))
-    rendered.pick("Models")
-    await("model import control") { rendered.visible("Import model file") }
+    check(listOf("Journal", "Discuss", "Settings", "Search").all(rendered::visible))
+    rendered.pick("Settings")
+    await("vault restore control") { rendered.visible("Restore encrypted backup") }
     rendered.openChooser()
     key(ui, KeyEvent.KEYCODE_BACK)
-    bounds("Models")
-    rendered.choose("Vault")
-    await("vault restore control") { rendered.visible("Restore encrypted backup") }
-    rendered.choose("Notes")
+    bounds("Settings")
+    rendered.choose("Search")
+    await("private search locked") { rendered.visible("Unlock vault") }
+    rendered.choose("Journal")
 }
 
 private fun swipe(ui: UiAutomation, bounds: Rect, x1: Float, y1: Float, x2: Float, y2: Float, hold: Boolean = false) {

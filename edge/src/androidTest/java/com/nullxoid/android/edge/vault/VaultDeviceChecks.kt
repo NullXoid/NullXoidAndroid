@@ -485,7 +485,32 @@ class VaultDeviceChecks {
                 empty = { chat.state.value.let { it.page == null && it.draft.isEmpty() && it.stream.isEmpty() } },
                 ready = { chat.state.value.let { it.page != null && it.draftSaved } },
                 draft = content.later,
-                saved = { chat.state.value.let { it.draftSaved && it.draft == content.later } }
+                saved = { chat.state.value.let { it.draftSaved && it.draft == content.later } },
+                seed = { db ->
+                    repeat(12) { db.commitEntry(null,"Observations from walk "+it) }
+                    db.commitEntry(null,"Maybe I should take a shorter route next time. I want to leave more room for sketching.","Along the river")
+                    val id=db.commitEntry(null,"I finished the little footbridge today. The cedar boards stayed dry after the rain. Maybe I should add a handrail next spring.","A bridge for the garden")
+                    val conversation=db.chatPage()
+                    db.journalWrite { it.star(id,"Finished the garden bridge",System.currentTimeMillis(),"An afternoon in the garden"); it.grant(conversation.id,id) }
+                    db.appendMessage(conversation.id,"user","Which material did I use for the bridge?")
+                    val refs=db.readJournal { it.recall(conversation.id,"material cedar bridge") }
+                    db.saveChatAnswer(conversation.id,"Your entry mentions **cedar boards**. The handrail was still an idea.",refs){it()}
+                },
+                refresh = { (context.applicationContext as EdgeApplication).vault.refreshJournal("") },
+                capture = { activity,name ->
+                    check(context.packageName.endsWith(".testbuild") && name in setOf("journal","editor","discuss"))
+                    val bitmap=java.util.concurrent.atomic.AtomicReference<android.graphics.Bitmap>()
+                    androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                        val view=activity.window.decorView
+                        val picture=android.graphics.Bitmap.createBitmap(view.width,view.height,android.graphics.Bitmap.Config.ARGB_8888)
+                        view.draw(android.graphics.Canvas(picture))
+                        bitmap.set(picture)
+                    }
+                    val image=bitmap.get()
+                    try { File(context.filesDir,"screens").mkdirs()
+                        File(context.filesDir,"screens/"+name+".png").outputStream().use { check(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)) }
+                    } finally { image.recycle() }
+                }
             )
             verifyPromptAndLock(context, credential, content.entry, content.draft, probe)
             scanPrivateFiles(content)

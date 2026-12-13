@@ -69,7 +69,7 @@ private class PrivateEdit(context: Context, secret: Boolean, maxUtf8Bytes: Int?)
 }
 
 @Composable
-internal fun PrivateField(label: String, value: String, secret: Boolean, enabled: Boolean, maxUtf8Bytes: Int? = null, changed: (String) -> Unit) {
+internal fun PrivateField(label: String, value: String, secret: Boolean, enabled: Boolean, maxUtf8Bytes: Int? = null, minLines: Int = 3, changed: (String) -> Unit) {
     val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
     Column {
@@ -80,6 +80,10 @@ internal fun PrivateField(label: String, value: String, secret: Boolean, enabled
             onReset = null,
             onRelease = { input -> input.edited = {}; input.show("") },
             update = { input ->
+                if (!secret) {
+                    input.minLines=minLines
+                    input.maxLines=maxOf(minLines, if (minLines==1) 3 else 12)
+                }
                 input.setTextColor(foreground)
                 input.setHintTextColor(muted)
                 input.hint = label

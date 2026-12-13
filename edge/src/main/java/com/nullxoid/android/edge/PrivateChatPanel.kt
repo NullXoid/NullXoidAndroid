@@ -1,73 +1,128 @@
 package com.nullxoid.android.edge
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.nullxoid.android.edge.vault.PrivateField
-import com.nullxoid.android.edge.vault.VaultController
-import com.nullxoid.android.edge.vault.VaultStore
+import com.nullxoid.android.edge.vault.*
+
+/** Text styling only. Generated links, HTML, images and code have no execution or network handlers. */
+internal fun journalMarkdown(markdown: String) = buildAnnotatedString {
+    val spans=Regex("""(\*\*[^*\n]+\*\*|__[^_\n]+__|\x60[^\x60\n]+\x60|\*[^*\n]+\*)""")
+    var code=false
+    for((i,raw) in markdown.lines().withIndex()) {
+        val line=raw.trimStart()
+        if(line.startsWith("```")) { code=!code; continue }
+        if(length>0 && i>0) append("\n")
+        if(code) { withStyle(SpanStyle(fontFamily=FontFamily.Monospace)){append(raw)}; continue }
+        val heading=Regex("^#{1,6}\\s+").find(line)
+        val clean=(if(heading!=null) line.substring(heading.range.last+1) else line)
+            .replace(Regex("^[-*] "), "• ").replace(Regex("""!?\[([^\]]*)\]\([^)]*\)"""),"$1")
+        withStyle(SpanStyle(fontWeight=if(heading!=null) FontWeight.SemiBold else FontWeight.Normal)) {
+            var last=0
+            for(hit in spans.findAll(clean)) {
+                append(clean.substring(last,hit.range.first))
+                val t=hit.value
+                val bold=t.startsWith("**") || t.startsWith("__")
+                val width=if(bold)2 else 1
+                val style=when { bold->SpanStyle(fontWeight=FontWeight.Bold); t.startsWith("`")->SpanStyle(fontFamily=FontFamily.Monospace)
+                    else->SpanStyle(fontStyle=FontStyle.Italic) }
+                withStyle(style){append(t.substring(width,t.length-width))}
+                last=hit.range.last+1
+            }
+            append(clean.substring(last))
+        }
+    }
+}
 
 @Composable
-internal fun PrivateChatPanel(chat: PrivateChat, vault: VaultController, model: InferenceSession.Phase) {
-    val open by vault.unlocked.collectAsState()
+internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:InferenceSession.Phase,
+    source:(String)->Unit,settings:()->Unit) {
     val protection by vault.state.collectAsState()
-    if (!open || !protection.allowsChat()) return
     val s by chat.state.collectAsState()
-    val needsLoad = s.page == null && s.phase == ChatPhase.IDLE && s.notice.isEmpty()
-    LaunchedEffect(open, chat, needsLoad) { if (needsLoad) chat.show() }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        val page = s.page
-        if (page == null) {
-            if (s.notice.isNotEmpty()) {
-                Text(s.notice)
-                OutlinedButton(onClick = chat::show) { Text("Retry opening chat") }
+    val page=s.page
+    LaunchedEffect(chat,protection.epoch,s.page==null,s.phase) {
+        if(protection.allowsChat() && s.page==null && s.phase==ChatPhase.IDLE && s.notice.isEmpty()) chat.show()
+    }
+    if(!protection.allowsChat()) return
+    if(page==null) {
+        Text(s.notice.ifBlank { "Opening conversation…" })
+        if(s.notice.isNotBlank()) TextButton(onClick=chat::show) { Text("Retry") }
+        return
+    }
+    var choose by remember { mutableStateOf(false) }
+    val idle=s.phase==ChatPhase.IDLE
+    val controls=idle && s.draftSaved
+    val list=rememberLazyListState()
+    var follow by remember(page.id,page.page) { mutableStateOf(true) }
+    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
+        if(scrolling) follow=!list.canScrollForward
+    } }
+    LaunchedEffect(page.id,page.page,page.messages.size,s.stream) {
+        if(follow && page.page==0) list.scrollToItem(page.messages.size.coerceAtLeast(0))
+    }
+    Column(Modifier.fillMaxSize().padding(vertical=4.dp)) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            Text("Discuss",Modifier.weight(1f),style=MaterialTheme.typography.headlineMedium)
+            TextButton(enabled=controls,onClick={choose=true}) {Text("Chat ${page.number} ▾")}
+        }
+        if(choose) AlertDialog(onDismissRequest={choose=false},title={Text("Conversations")},text={
+            Column {
+                page.previous?.let { TextButton(onClick={choose=false;chat.select(it)}) {Text("Previous chat")} }
+                page.next?.let { TextButton(onClick={choose=false;chat.select(it)}) {Text("Next chat")} }
+                TextButton(onClick={choose=false;chat.newChat()}) {Text("New conversation")}
+            }},confirmButton={TextButton(onClick={choose=false}){Text("Close")}})
+        if(page.scope!=null) Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("Using this entry only.",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
+            TextButton(enabled=controls,onClick={chat.useEntry(null)}) {Text("End sharing")}
+        } else Text("Only entries allowed for future recall are searchable.",style=MaterialTheme.typography.labelMedium)
+        LazyColumn(state=list,modifier=Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            item {
+                if((page.page+1)*VaultStore.CHAT_PAGE_SIZE<page.total) TextButton(enabled=controls,onClick={chat.page(page.page+1)}) {Text("Earlier messages")}
             }
-            return@Column
-        }
-        val idle = s.phase == ChatPhase.IDLE
-        val navigate = idle && s.draftSaved
-        Text("Chat ${page.number}", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            page.previous?.let { prev -> OutlinedButton(onClick = { chat.select(prev) }, enabled = navigate) { Text("Previous chat") } }
-            page.next?.let { next -> OutlinedButton(onClick = { chat.select(next) }, enabled = navigate) { Text("Next chat") } }
-        }
-        OutlinedButton(onClick = chat::newChat, enabled = navigate) { Text("New chat") }
-        for (msg in page.messages) {
-            Text(if (msg.role == "user") "You" else "Edge", style = MaterialTheme.typography.labelMedium)
-            Text(msg.body)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if ((page.page + 1) * VaultStore.CHAT_PAGE_SIZE < page.total) {
-                OutlinedButton(onClick = { chat.page(page.page + 1) }, enabled = navigate) { Text("Earlier messages") }
+            for(msg in page.messages) item {
+                val mine=msg.role=="user"
+                Column(Modifier.fillMaxWidth(),horizontalAlignment=if(mine) Alignment.End else Alignment.Start) {
+                    Text(if(mine)"You" else "NullXoid",style=MaterialTheme.typography.labelLarge)
+                    Surface(shape=MaterialTheme.shapes.medium,color=if(mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
+                        if(mine) Text(msg.body,Modifier.padding(12.dp)) else Text(journalMarkdown(msg.body),Modifier.padding(8.dp))
+                    }
+                    for(id in msg.sources) protection.entries.find { it.id==id }?.let { e ->
+                        TextButton(onClick={source(id)}) {Text("Journal source · "+e.title.ifBlank { e.body.take(40) })}
+                    }
+                    if(!mine) TextButton(enabled=!protection.busy,onClick={
+                        vault.withUnlockedStore({it.saveEntry(null,msg.body)}) {ok -> if(ok) vault.refreshJournal("✓ Saved locally") }
+                    }) {Text("Save to journal")}
+                }
             }
-            if (page.page > 0) {
-                OutlinedButton(onClick = { chat.page(page.page - 1) }, enabled = navigate) { Text("Later messages") }
+            item {
+                if(s.stream.isNotEmpty()) {Text("NullXoid",style=MaterialTheme.typography.labelLarge);Text(journalMarkdown(s.stream))}
+                if(page.page>0) TextButton(enabled=controls,onClick={chat.page(page.page-1)}) {Text("Later messages")}
             }
         }
-        if (s.stream.isNotEmpty()) { Text("Edge", style = MaterialTheme.typography.labelMedium); Text(s.stream) }
-        val full = page.total > VaultStore.CHAT_MAX_MESSAGES - 2
-        PrivateField("Message (up to 280 UTF-8 bytes)", s.draft, false, idle && !full,
-            maxUtf8Bytes = VaultStore.CHAT_INPUT_BYTES, changed = chat::edit)
-        if (s.notice.isNotEmpty()) Text(s.notice)
-        if (!s.draftSaved && idle && s.notice.isNotEmpty()) {
-            OutlinedButton(onClick = chat::saveLatest) { Text("Retry saving draft") }
+        HorizontalDivider()
+        if(s.notice.isNotBlank()) Text(s.notice,style=MaterialTheme.typography.labelMedium)
+        if(protection.message=="✓ Saved locally") Text(protection.message,style=MaterialTheme.typography.labelMedium)
+        val full=page.total>VaultStore.CHAT_MAX_MESSAGES-2
+        PrivateField("Message",s.draft,false,idle && !full,VaultStore.CHAT_INPUT_BYTES,1,chat::edit)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+            if(model!=InferenceSession.Phase.READY && idle) TextButton(onClick=settings) {Text("Load a model")}
+            else Text(if(full)"Conversation full" else if(idle)"Ready · local CPU" else "Working locally",style=MaterialTheme.typography.labelMedium)
+            if(s.phase in listOf(ChatPhase.SENDING,ChatPhase.GENERATING,ChatPhase.SAVING)) Button(onClick=chat::cancelTurn){Text("Stop")}
+            else Button(onClick=chat::send,enabled=controls && !full && s.draft.isNotBlank() && model==InferenceSession.Phase.READY){Text("Send")}
         }
-        if (full) Text("This chat is full. Start a new chat to continue.")
-        else if (idle && model != InferenceSession.Phase.READY) Text("Open Models and load a model to send a message.")
-        if (s.phase in listOf(ChatPhase.SENDING, ChatPhase.GENERATING, ChatPhase.SAVING)) {
-            Button(onClick = chat::cancelTurn) { Text("Stop reply") }
-        } else {
-            Button(onClick = chat::send, enabled = navigate && !full && s.draft.isNotBlank() &&
-                model == InferenceSession.Phase.READY) { Text("Send privately") }
-        }
+        if(!s.draftSaved && idle && s.notice.isNotBlank()) TextButton(onClick=chat::saveLatest){Text("Retry saving draft")}
     }
 }

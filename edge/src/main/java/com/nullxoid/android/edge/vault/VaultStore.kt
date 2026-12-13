@@ -124,8 +124,8 @@ class VaultStore(val root: File) {
         tx(db) {
             if (id == null) {
                 check(number(db, "SELECT count(*) FROM entries") < MAX_ENTRIES)
-                db.execSQL("INSERT INTO entries VALUES(?,?,?)",arrayOf(record,body,now))
-                db.execSQL("INSERT INTO journal VALUES(?,?,?,1,0)",arrayOf(record,title.orEmpty(),now))
+                db.execSQL("INSERT INTO entries VALUES(?,?,?)",arrayOf<Any>(record,body,now))
+                db.execSQL("INSERT INTO journal VALUES(?,?,?,1,0)",arrayOf<Any>(record,title.orEmpty(),now))
             } else {
                 JournalData(db).invalidate(id)
                 db.compileStatement("UPDATE entries SET body=?,modified=? WHERE id=?").use {
@@ -318,7 +318,7 @@ class VaultStore(val root: File) {
                 check(seq != -1L)
                 val journal = JournalData(db)
                 journal.requireSources(id,refs)
-                for (p in refs) db.execSQL("INSERT INTO sources VALUES(?,?,?)",arrayOf(seq,p.id,p.revision))
+                for (p in refs) db.execSQL("INSERT INTO sources VALUES(?,?,?)",arrayOf<Any>(seq,p.id,p.revision))
             }
         }
     }

@@ -287,7 +287,7 @@ if not passed:
               "vault restore control", "scroll fixtures saved", "scrollable notes", "vertical note scroll",
               "notes scroll position on return", "editable chat field", "journal draft editor", "chat draft retained on return",
               "note draft retained on return", "lock from screen picker", "locked chat and dismissed picker",
-              *(f"{action} {page}" for action in ("destination", "screen choice") for page in ("Notes", "Chat", "Models", "Vault")))
+              *(f"{action} {page}" for action in ("destination", "screen choice") for page in ("Journal", "Discuss", "Search", "Settings")))
     for label in labels:
         if "Timed out waiting for " + label in output: print("UI stage:", label)
     for frame in re.findall(r"\bat (com\.nullxoid\.[\w.$<>]+\([\w.-]+:\d+\))", output)[:10]:
@@ -297,7 +297,7 @@ PY
   then return 1; fi
   echo "PASS Android emulator: $name"
   if [[ "$name" == nativePromptAndScreenLock && "$stage" == m3 ]]; then
-    echo "PASS Android emulator: swipes between Notes and Chat, hold and swipe up, independent vertical note scroll, all four screen choices, Back, editor drafts and lock redaction"
+    echo "PASS Android emulator: Journal and Discuss swipes, screen picker, Search and Settings navigation, editor drafts and lock redaction"
   fi
 }
 failures=()
@@ -307,6 +307,14 @@ independent_check() {
 run_ui_check() {
   printf '%s' "$pin" | ad shell -T "run-as $app sh -c 'umask 077; cat > files/ci-transfer/credential'"
   independent_check nativePromptAndScreenLock
+  if [[ "$stage" == m3 ]]; then
+    mkdir -p build/journal-screens
+    for screen in journal editor discuss; do
+      if ad shell run-as "$app" test -s "files/screens/$screen.png"; then
+        ad exec-out run-as "$app" cat "files/screens/$screen.png" > "build/journal-screens/$screen.png"
+      fi
+    done
+  fi
 }
 upgrade_check() {
   local old_app=$1 old_tests=$2 uid generation wrapper original

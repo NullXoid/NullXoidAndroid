@@ -26,85 +26,62 @@ import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 
 internal enum class EdgePage(val title: String, val detail: String) {
-    NOTES("Notes", "Journal entries and drafts"),
-    CHAT("Chat", "Private conversations"),
-    MODELS("Models", "Installed models and local inference"),
-    VAULT("Vault", "Encrypted backups and auto-lock")
+    JOURNAL("Journal", "Your writing and milestones"),
+    DISCUSS("Discuss", "Conversations with NullXoid"),
+    SEARCH("Search", "Find an entry or milestone"),
+    SETTINGS("Settings", "Models, appearance and vault security")
 }
 
 @Composable
-internal fun EdgeNavigation(
-    pager: PagerState,
-    privacyEpoch: Long,
-    canLock: Boolean,
-    lock: () -> Unit,
-    pageContent: @Composable (EdgePage) -> Unit,
-) {
-    val pages = EdgePage.entries
+internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgePage) -> Unit, back: () -> Unit,
+    privacyEpoch: Long, canLock: Boolean, lock: () -> Unit, pageContent: @Composable (EdgePage) -> Unit) {
     var choosing by remember(privacyEpoch) { mutableStateOf(false) }
-    val scroll = remember(privacyEpoch) { pages.map { ScrollState(0) } }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    fun leaveEditor() {
-        focus.clearFocus(force = true)
-        keyboard?.hide()
-    }
-    fun openChooser() {
-        leaveEditor()
-        choosing = true
-    }
-    BackHandler(enabled = choosing) { choosing = false }
-    LaunchedEffect(pager, focus, keyboard) {
-        snapshotFlow { pager.currentPage }.drop(1).collect { leaveEditor() }
-    }
-
+    fun openChooser() { focus.clearFocus(force=true); keyboard?.hide(); choosing=true }
+    BackHandler(enabled=choosing || page!=null) { if(choosing) choosing=false else back() }
+    LaunchedEffect(pager, page) { snapshotFlow { pager.currentPage }.drop(1).collect { focus.clearFocus(force=true); keyboard?.hide() } }
     Scaffold { insets ->
         Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()
-            .then(if (choosing) Modifier else Modifier.holdAndSwipeUp { openChooser() })) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("NullXoid Edge", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                if (canLock) TextButton(onClick = lock) { Text("Lock vault") }
-                TextButton(onClick = { if (choosing) choosing = false else openChooser() }) {
-                    Text(if (choosing) "Close" else "Screens")
-                }
+            .then(if(choosing) Modifier else Modifier.holdAndSwipeUp { openChooser() })) {
+            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                TextButton(onClick={ if(page!=null) back() else openChooser() }, modifier=Modifier.weight(1f)) {
+                    Text(if(page!=null) "Back" else "NullXoid", maxLines=1) }
+                if(canLock) TextButton(onClick=lock) { Text("Lock vault") }
+                TextButton(onClick={ navigate(EdgePage.SEARCH); choosing=false }) { Text("Search") }
+                TextButton(onClick={ if(choosing) choosing=false else openChooser() }) { Text(if(choosing) "Close" else "Screens") }
             }
             HorizontalDivider()
-            if (choosing) {
-                ScreenChooser(pages[pager.currentPage]) { page ->
-                    pager.requestScrollToPage(page.ordinal)
-                    choosing = false
-                }
-            } else {
-                HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { pages[it].name },
-                    verticalAlignment = Alignment.Top) { index ->
-                    val page = pages[index]
-                    Column(Modifier.fillMaxSize().semantics { paneTitle = page.title }
-                        .verticalScroll(scroll[index]).padding(horizontal = 20.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(page.title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
-                        pageContent(page)
+            if(choosing) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).semantics { paneTitle="Choose a screen" }
+                    .padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text("Choose a screen",style=MaterialTheme.typography.headlineLarge)
+                    for(dest in EdgePage.entries) TextButton(onClick={ navigate(dest); choosing=false },modifier=Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(vertical=6.dp)) {
+                            Text(dest.title,style=MaterialTheme.typography.titleLarge)
+                            Text(dest.detail,style=MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScreenChooser(current: EdgePage, select: (EdgePage) -> Unit) {
-    Column(Modifier.fillMaxSize().semantics { paneTitle = "Choose a screen" }.verticalScroll(rememberScrollState())
-        .padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Choose a screen", modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-        Text("Swipe sideways to change screens. Hold an empty area, then swipe up to open this list.",
-            style = MaterialTheme.typography.bodyMedium)
-        for (page in EdgePage.entries) {
-            val active = page == current
-            OutlinedCard(onClick = { select(page) }, modifier = Modifier.fillMaxWidth().semantics { selected = active },
-                colors = CardDefaults.outlinedCardColors(containerColor = if (active) MaterialTheme.colorScheme.secondaryContainer
-                    else MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text(page.title, style = MaterialTheme.typography.titleMedium)
-                    Text(page.detail, style = MaterialTheme.typography.bodyMedium)
+            } else if (page!=null) {
+                Column(Modifier.fillMaxSize().semantics { paneTitle=page.title }.verticalScroll(rememberScrollState())
+                    .padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    Text(page.title,Modifier.semantics { heading() }, style=MaterialTheme.typography.headlineLarge)
+                    pageContent(page)
+                }
+            } else {
+                HorizontalPager(state=pager,modifier=Modifier.weight(1f),verticalAlignment=Alignment.Top) { index ->
+                    val dest=EdgePage.entries[index]
+                    Column(Modifier.fillMaxSize().semantics { paneTitle=dest.title }.padding(horizontal=16.dp)) { pageContent(dest) }
+                }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                    for(dest in listOf(EdgePage.JOURNAL,EdgePage.DISCUSS,EdgePage.SETTINGS)) {
+                        val active=dest.ordinal==pager.currentPage
+                        TextButton(onClick={ navigate(dest) },modifier=Modifier.weight(1f).semantics { selected=active }) {
+                            Text(dest.title,color=if(active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }

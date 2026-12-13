@@ -7,6 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +21,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,7 +44,8 @@ class EdgeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
-            NullXoidTheme {
+            val protection by edge.vault.state.collectAsState()
+            JournalTheme(protection.preferences) {
                 EdgeScreen(this, edge) {
                     finishAndRemoveTask()
                     // User-selected recovery after an unacknowledged native operation.
@@ -101,26 +107,54 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     }
 
     val vault by edge.vault.state.collectAsState()
-    val pager = rememberPagerState { EdgePage.entries.size }
-    val openVault = { pager.requestScrollToPage(EdgePage.VAULT.ordinal) }
-    // Activity-result handlers stay registered when a page scrolls out of composition.
+    val pager = rememberPagerState { 2 }
+    var utility by remember(vault.epoch) { mutableStateOf<EdgePage?>(null) }
+    var editor by remember(vault.epoch) { mutableStateOf(false) }
+    fun navigate(dest: EdgePage) {
+        if(dest==EdgePage.JOURNAL || dest==EdgePage.DISCUSS) { utility=null; pager.requestScrollToPage(dest.ordinal) }
+        else utility=dest
+    }
+    LaunchedEffect(vault.epoch,vault.phase) { if(vault.phase==VaultPhase.LOCKED || vault.phase==VaultPhase.NEW) {
+        editor=false
+        if(utility==null) pager.requestScrollToPage(0)
+    } }
+    val openVault = { navigate(EdgePage.SETTINGS) }
     val documents = rememberVaultDocuments(edge.vault, openVault)
-    EdgeNavigation(pager, vault.epoch, vault.phase == VaultPhase.OPEN, edge.vault::lock) { page ->
-        if (page != EdgePage.MODELS) {
-            VaultPanel(activity, edge.vault, vault, documents, page == EdgePage.VAULT, openVault) {
-                when (page) {
-                    EdgePage.NOTES -> JournalEntries(edge.vault, vault)
-                    EdgePage.CHAT -> PrivateChatPanel(edge.chat, edge.vault, state.phase)
-                    else -> Unit
+    var sourceRequest by remember(vault.epoch) { mutableStateOf<com.nullxoid.android.edge.vault.VaultEntry?>(null) }
+    fun editEntry(entry: com.nullxoid.android.edge.vault.VaultEntry?) {
+        if(vault.dirty && entry?.id!=vault.draft.id) { sourceRequest=entry; navigate(EdgePage.JOURNAL); editor=false; return }
+        edge.vault.draft(entry?.id,entry?.body.orEmpty(),entry?.title.orEmpty())
+        editor=true; navigate(EdgePage.JOURNAL)
+    }
+    EdgeNavigation(pager,utility,::navigate,{ utility=null },vault.epoch,vault.phase==VaultPhase.OPEN,edge.vault::lock) { page ->
+        if (page != EdgePage.SETTINGS) {
+            if(!vault.allowsChat()) {
+                androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=12.dp)) {
+                    Text(page.title,style=MaterialTheme.typography.headlineLarge)
+                    VaultPanel(activity,edge.vault,vault,documents,false,openVault) {}
                 }
+            } else when(page) {
+                EdgePage.JOURNAL -> JournalPage(edge,vault,editor,{ editor=it },::editEntry,
+                    { id -> edge.chat.useEntry(id); navigate(EdgePage.DISCUSS) },
+                    sourceRequest?.let { "A draft is open. Save it before opening another entry." }.orEmpty())
+                EdgePage.DISCUSS -> PrivateChatPanel(edge.chat,edge.vault,state.phase,
+                    { id -> vault.entries.find { it.id==id }?.let(::editEntry) },openVault)
+                EdgePage.SEARCH -> SearchEntries(vault,::editEntry)
+                else -> Unit
             }
             return@EdgeNavigation
         }
+        Text("Vault and recovery",style=MaterialTheme.typography.titleLarge)
+        VaultPanel(activity,edge.vault,vault,documents,true,openVault) {}
+        if(vault.allowsChat()) JournalSettings(edge,vault)
+        HorizontalDivider()
+        Text("Models",style=MaterialTheme.typography.titleLarge)
         for (model in ModelStore.CATALOG) {
             val installed = model.sha256 in models.installed
             val selected = edge.store.file(model) == state.selected
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(model.title, style = MaterialTheme.typography.titleMedium)
+                Text(if (model==ModelStore.CATALOG[0]) "Experimental · topic changes can be unreliable" else "Experimental · candidate for everyday use")
                 Text("${model.filename} · ${model.bytes / 1_000_000} MB")
                 when {
                     models.copying == model.sha256 -> {

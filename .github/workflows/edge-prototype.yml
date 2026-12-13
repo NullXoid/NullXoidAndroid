@@ -236,3 +236,11 @@ jobs:
               bash checks/on-disposable-avd.sh bash checks/model-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/models.apk" "$packages/models-tests.apk"
               ;;
           esac
+      - name: Collect synthetic Journal Edition screens
+        if: always() && matrix.suite == 'M3-interface'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Journal-synthetic-screens
+          path: edge/build/journal-screens/*.png
+          if-no-files-found: warn
+          retention-days: 14

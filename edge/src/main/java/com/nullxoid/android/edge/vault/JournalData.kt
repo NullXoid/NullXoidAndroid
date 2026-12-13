@@ -87,6 +87,12 @@ internal class JournalData(private val db: SQLiteDatabase) {
     }
 
     fun grant(chat: String, entry: String?) {
+        val old=scope(chat)
+        if (old!=null && old!=entry) {
+            db.execSQL("""DELETE FROM messages WHERE conversation_id=? AND role='assistant' AND sequence>=
+                (SELECT min(s.message) FROM sources s JOIN messages m ON m.sequence=s.message WHERE s.entry=? AND m.conversation_id=?)""",
+                arrayOf(chat,old,chat))
+        }
         if (entry == null) db.delete("grants","chat=?",arrayOf(chat))
         else db.execSQL("INSERT OR REPLACE INTO grants(chat,entry) VALUES(?,?)",arrayOf(chat,entry))
     }
@@ -94,27 +100,27 @@ internal class JournalData(private val db: SQLiteDatabase) {
     fun policy(entry: String, allow: Boolean) {
         invalidate(entry)
         db.delete("grants","entry=?",arrayOf(entry))
-        db.execSQL("UPDATE journal SET recall=? WHERE entry=?",arrayOf(if (allow) 1 else 0,entry))
+        db.execSQL("UPDATE journal SET recall=? WHERE entry=?",arrayOf<Any>(if (allow) 1 else 0,entry))
     }
 
     fun outline(entry: String, revision: Long, value: Outline?) {
         db.rawQuery("SELECT revision FROM journal WHERE entry=?",arrayOf(entry)).use { check(it.moveToFirst() && it.getLong(0)==revision) }
         if (value == null) { db.delete("outlines","entry=?",arrayOf(entry)); return }
         require(value.text.toByteArray().size <= VaultStore.MAX_OUTLINE_BYTES && value.covered in 0..value.total && value.total > 0)
-        db.execSQL("INSERT OR REPLACE INTO outlines VALUES(?,?,?,?,?,?)",arrayOf(entry,revision,value.text,value.covered,value.total,if(value.accepted)1 else 0))
+        db.execSQL("INSERT OR REPLACE INTO outlines VALUES(?,?,?,?,?,?)",arrayOf<Any>(entry,revision,value.text,value.covered,value.total,if(value.accepted)1 else 0))
     }
 
     fun star(entry: String, title: String, day: Long, description: String) {
         require(title.isNotBlank() && title.toByteArray().size <= 512 && description.toByteArray().size <= 4096)
         db.execSQL("""INSERT INTO stars VALUES(?,?,?,?,?) ON CONFLICT(entry) DO UPDATE SET
-            title=excluded.title,day=excluded.day,description=excluded.description""", arrayOf(UUID.randomUUID().toString(),entry,title,day,description))
+            title=excluded.title,day=excluded.day,description=excluded.description""", arrayOf<Any>(UUID.randomUUID().toString(),entry,title,day,description))
     }
     fun removeStar(entry: String) { db.delete("stars","entry=?",arrayOf(entry)) }
 
     fun preferences(): JournalPrefs = db.rawQuery("SELECT theme,celebration,motion FROM journal_preferences WHERE slot=1",
         emptyArray<String>()).use { if(it.moveToFirst()) JournalPrefs(it.getString(0),it.getString(1),it.getInt(2)==1) else JournalPrefs() }
     fun preferences(p: JournalPrefs) { db.execSQL("INSERT OR REPLACE INTO journal_preferences VALUES(1,?,?,?)",
-        arrayOf(p.theme,p.celebration,if(p.motion)1 else 0)) }
+        arrayOf<Any>(p.theme,p.celebration,if(p.motion)1 else 0)) }
 
     companion object {
         private val word = Regex("[\\p{L}\\p{N}]+")
