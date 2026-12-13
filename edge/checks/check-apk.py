@@ -20,8 +20,6 @@ def main():
     if root.get("package") != app_id:
         raise ValueError("Unexpected package ID")
     permissions = {node.get(attr + "name") for node in root if node.tag.startswith("uses-permission")}
-    if permissions - {app_id + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}:
-        raise ValueError(f"Unexpected permission: {permissions}")
     app = root.find("application")
     if app is None or any(app.get(attr + key) != "false" for key in ("allowBackup", "usesCleartextTraffic")):
         raise ValueError("Expected backup and cleartext restrictions")
@@ -29,6 +27,10 @@ def main():
         (component.tag, component.get(attr + "name"))
         for component in app if component.get(attr + "exported") == "true"
     }
+    print(f"{args.apk.name} permissions: {sorted(permissions)}", flush=True)
+    print(f"{args.apk.name} exported components: {sorted(exported)}", flush=True)
+    if permissions - {app_id + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}:
+        raise ValueError(f"Unexpected permission: {permissions}")
     if exported != {("activity", "com.nullxoid.android.edge.EdgeActivity")}:
         raise ValueError(f"Unexpected exported components: {exported}")
     with ZipFile(args.apk) as apk:

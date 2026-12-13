@@ -33,6 +33,7 @@ jobs:
       - name: Verify packaged permissions, entry points and native runtime
         run: |
           ./gradlew --console=plain -q dependencies --configuration releaseRuntimeClasspath > build/edge-dependencies.txt
+          cat build/edge-dependencies.txt
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           for apk in build/outputs/apk/{debug,release}/*.apk; do
             python3 checks/check-apk.py "$analyzer" build/edge-dependencies.txt "$apk"
