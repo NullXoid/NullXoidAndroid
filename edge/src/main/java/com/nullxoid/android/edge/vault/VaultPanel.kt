@@ -17,7 +17,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,9 +30,10 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+internal class VaultDocuments(val export: () -> Unit, val restore: () -> Unit)
+
 @Composable
-fun VaultPanel(activity: ComponentActivity, controller: VaultController) {
-    val view by controller.state.collectAsState()
+internal fun rememberVaultDocuments(controller: VaultController, openVault: () -> Unit): VaultDocuments {
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
         controller.picked(VaultPicker.EXPORT, it)
     }
@@ -42,6 +42,7 @@ fun VaultPanel(activity: ComponentActivity, controller: VaultController) {
     }
     val exportFile = {
         if (controller.preparePicker(VaultPicker.EXPORT)) {
+            openVault()
             val date = LocalDateTime.now().format(DateTimeFormatter.ofPattern("uuuuMMdd-HHmmss"))
             try { export.launch("NullXoid-vault-$date.nxvault") }
             catch (_: android.content.ActivityNotFoundException) { controller.pickerUnavailable(VaultPicker.EXPORT) }
@@ -49,15 +50,26 @@ fun VaultPanel(activity: ComponentActivity, controller: VaultController) {
     }
     val importFile = {
         if (controller.preparePicker(VaultPicker.IMPORT)) {
+            openVault()
             try { importLauncher.launch(arrayOf("*/*")) }
             catch (_: android.content.ActivityNotFoundException) { controller.pickerUnavailable(VaultPicker.IMPORT) }
         }
     }
+    return VaultDocuments(exportFile, importFile)
+}
+
+@Composable
+internal fun VaultPanel(
+    activity: ComponentActivity,
+    controller: VaultController,
+    view: VaultView,
+    documents: VaultDocuments,
+    vaultScreen: Boolean,
+    openVault: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Private vault", style = MaterialTheme.typography.headlineSmall)
-        if (view.phase == VaultPhase.OPEN) {
-            OutlinedButton(onClick = controller::lock) { Text("Lock vault") }
-        } else if (view.busy) {
+        if (view.phase != VaultPhase.OPEN && view.busy) {
             TextButton(onClick = controller::lock) { Text("Cancel") }
         }
         if (view.busy || view.phase == VaultPhase.CHECKING) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -65,8 +77,16 @@ fun VaultPanel(activity: ComponentActivity, controller: VaultController) {
         key(view.epoch, view.phase, view.step) {
             when {
                 view.phase == VaultPhase.HIDDEN || view.phase == VaultPhase.CHECKING -> Unit
-                view.step != BackupStep.NONE -> RecoveryView(activity, controller, view, exportFile)
-                view.phase == VaultPhase.OPEN -> EntryView(controller, view, exportFile, importFile)
+                view.step != BackupStep.NONE -> {
+                    if (vaultScreen || view.step == BackupStep.FIRST_BACKUP) {
+                        RecoveryView(activity, controller, view, documents.export)
+                    } else {
+                        Button(onClick = openVault) { Text("Continue recovery in Vault") }
+                    }
+                }
+                view.phase == VaultPhase.OPEN -> {
+                    if (vaultScreen) VaultOptions(controller, view, documents) else content()
+                }
                 else -> {
                     val create = view.phase == VaultPhase.NEW
                     Text(if (create) "Protect entries with this phone’s screen lock. An encrypted backup and its recovery key let you move them to another phone."
@@ -74,7 +94,7 @@ fun VaultPanel(activity: ComponentActivity, controller: VaultController) {
                     Button(enabled = !view.busy, onClick = { controller.unlock(activity, create) }) {
                         Text(if (create) "Set up vault" else "Unlock vault")
                     }
-                    OutlinedButton(enabled = !view.busy, onClick = importFile) { Text("Restore encrypted backup") }
+                    OutlinedButton(enabled = !view.busy, onClick = documents.restore) { Text("Restore encrypted backup") }
                 }
             }
         }
@@ -125,11 +145,10 @@ private fun RecoveryView(activity: ComponentActivity, controller: VaultControlle
 }
 
 @Composable
-private fun EntryView(controller: VaultController, view: VaultView, exportFile: () -> Unit, importFile: () -> Unit) {
+internal fun JournalEntries(controller: VaultController, view: VaultView) {
     var pending by remember { mutableStateOf<NoteDraft?>(null) }
     var delete by remember { mutableStateOf(false) }
     var shown by remember { mutableIntStateOf(12) }
-    var menu by remember { mutableStateOf(false) }
     val select: (NoteDraft) -> Unit = { next ->
         if (view.dirty && view.draft != next) pending = next else controller.draft(next.id, next.body)
     }
@@ -154,16 +173,6 @@ private fun EntryView(controller: VaultController, view: VaultView, exportFile: 
         }
         if (shown < view.entries.size) TextButton(onClick = { shown += 12 }) { Text("Show more entries") }
     }
-    OutlinedButton(enabled = !view.busy, onClick = exportFile) { Text("Create encrypted backup") }
-    OutlinedButton(enabled = !view.busy, onClick = importFile) { Text("Restore encrypted backup") }
-    Column {
-        TextButton(enabled = !view.busy, onClick = { menu = true }) { Text("Auto-lock · ${timeoutName(view.timeout)}") }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            for (seconds in listOf(0, 60, 300)) {
-                DropdownMenuItem(text = { Text(timeoutName(seconds)) }, onClick = { menu = false; controller.setTimeout(seconds) })
-            }
-        }
-    }
     pending?.let { next ->
         Confirm("Discard unsaved edits?", "Your saved entries will stay in the vault.", "Discard edits",
             onCancel = { pending = null }) {
@@ -175,6 +184,21 @@ private fun EntryView(controller: VaultController, view: VaultView, exportFile: 
         onCancel = { delete = false }) {
         delete = false
         view.draft.id?.let(controller::deleteEntry)
+    }
+}
+
+@Composable
+private fun VaultOptions(controller: VaultController, view: VaultView, documents: VaultDocuments) {
+    var menu by remember { mutableStateOf(false) }
+    OutlinedButton(enabled = !view.busy, onClick = documents.export) { Text("Create encrypted backup") }
+    OutlinedButton(enabled = !view.busy, onClick = documents.restore) { Text("Restore encrypted backup") }
+    Column {
+        TextButton(enabled = !view.busy, onClick = { menu = true }) { Text("Auto-lock · ${timeoutName(view.timeout)}") }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            for (seconds in listOf(0, 60, 300)) {
+                DropdownMenuItem(text = { Text(timeoutName(seconds)) }, onClick = { menu = false; controller.setTimeout(seconds) })
+            }
+        }
     }
 }
 

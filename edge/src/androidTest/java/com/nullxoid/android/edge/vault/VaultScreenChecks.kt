@@ -13,13 +13,16 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.TextView
+import android.widget.EditText
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -39,7 +42,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Present on M3. The same instrumentation helper can run the original M2 app and its journal. */
 internal class ScreenChatProbe(val empty: () -> Boolean, val ready: () -> Boolean,
-                               val edit: () -> Unit, val saved: () -> Boolean)
+                               val draft: String, val saved: () -> Boolean)
 
 /** Exercise the real activity lifecycle, controller and Android credential UI on an English test AVD. */
 internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String, chat: ScreenChatProbe? = null) {
@@ -66,6 +69,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
     try {
         check((activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0)
         await("new vault screen") { controller.state.value.phase == VaultPhase.NEW }
+        if (chat != null) checkNavigation(ui, rendered)
         fun unlock(create: Boolean) {
             val caption = if (create) "Set up vault" else "Unlock vault"
             await(caption) { rendered.click(caption) }
@@ -78,7 +82,15 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         await("encrypted recovery acknowledgement") {
             controller.state.value.step == BackupStep.NONE && !controller.state.value.busy
         }
-        if (chat != null) await("protected chat loaded", chat.ready)
+        if (chat != null) {
+            val seeded = AtomicReference<Boolean?>()
+            instrument.runOnMainSync {
+                controller.withUnlockedStore({ db ->
+                    repeat(12) { db.commitEntry(null, "Synthetic scrolling fixture $it") }
+                }, seeded::set)
+            }
+            await("scroll fixtures saved") { seeded.get() == true }
+        }
         instrument.runOnMainSync {
             controller.setTimeout(0)
             controller.draft(null, entry)
@@ -87,11 +99,29 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         await("encrypted entry in the visible journal") { controller.state.value.entries.any { it.body == entry } }
         await("the saved entry rendered in the activity") { rendered.visible(entry) }
         if (chat != null) {
-            instrument.runOnMainSync { chat.edit() }
+            val noteBounds = requireNotNull(rendered.pane("Notes"))
+            await("scrollable notes") { rendered.verticalRange().second > 0f }
+            swipe(ui, noteBounds, .95f, .80f, .95f, .32f)
+            await("vertical note scroll") { rendered.verticalRange().first > 0f && rendered.pane("Notes") != null }
+            rendered.choose("Chat")
+            await("protected chat loaded", chat.ready)
+            await("editable chat field") { rendered.typeInto("Message (up to 280 UTF-8 bytes)", chat.draft) }
             await("encrypted chat draft saved", chat.saved)
+            rendered.openChooser()
+            check(rendered.excludes(entry, chat.draft))
+            rendered.pick("Notes")
+            await("notes scroll position on return") { rendered.verticalRange().first > 0f }
+            repeat(3) {
+                if (rendered.verticalRange().first > 0f) swipe(ui, noteBounds, .95f, .23f, .95f, .86f)
+            }
+            await("journal draft editor") { rendered.typeInto("New journal entry", draft) }
+            rendered.choose("Chat")
+            await("chat draft retained on return") { rendered.fieldShows(chat.draft) }
+            rendered.choose("Notes")
+            await("note draft retained on return") { rendered.fieldShows(draft) }
         }
         instrument.runOnMainSync {
-            controller.draft(null, draft)
+            if (chat == null) controller.draft(null, draft)
             controller.withUnlockedStore({
                 entered.countDown()
                 check(finishWork.await(30, TimeUnit.SECONDS))
@@ -117,7 +147,17 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         await("rendered lock screen with private text removed") { rendered.lockPanel(entry, draft) }
         unlock(create = false)
         check(controller.state.value.entries.any { it.body == entry } && controller.state.value.draft.body == draft)
-        if (chat != null) await("protected chat draft restored", chat.saved)
+        if (chat != null) {
+            rendered.choose("Chat")
+            await("protected chat draft restored") { chat.saved() && rendered.fieldShows(chat.draft) }
+            rendered.openChooser()
+            await("lock from screen picker") { rendered.click("Lock vault") }
+            await("locked chat and dismissed picker") {
+                controller.state.value.phase == VaultPhase.LOCKED && rendered.pane("Chat") != null &&
+                    rendered.lockPanel(entry, draft) && rendered.excludes(chat.draft)
+            }
+            unlock(create = false)
+        }
 
         // Android delivers ACTION_SCREEN_OFF to the production receiver. The UI must drop its
         // private view even with the normal 60s timeout restored.
@@ -171,6 +211,44 @@ private class RenderedVault(private val instrument: Instrumentation) {
     fun visible(text: String): Boolean = inspect { _, nodes ->
         nodes.any { shown(it) && texts(it).any { s -> s.text.contains(text) } }
     }
+    fun pane(title: String): Rect? = inspect { views, nodes ->
+        val root = views.firstOrNull() ?: return@inspect null
+        val bounds = nodes.firstOrNull { node ->
+            node.config.getOrNull(SemanticsProperties.PaneTitle) == title &&
+                node.boundsInWindow.width > root.width * .98f
+        }?.boundsInWindow ?: return@inspect null
+        val screen = IntArray(2).also(root::getLocationOnScreen)
+        val window = IntArray(2).also(root::getLocationInWindow)
+        Rect(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt())
+            .apply { offset(screen[0] - window[0], screen[1] - window[1]) }
+    }
+    fun openChooser() {
+        await("screen picker button") { click("Screens") }
+        await("screen picker") { pane("Choose a screen") != null }
+    }
+    fun pick(page: String) {
+        await("screen choice $page") { click(page) }
+        await("destination $page") { pane(page) != null }
+    }
+    fun choose(page: String) { openChooser(); pick(page) }
+    fun typeInto(label: String, value: String): Boolean = inspect { views, _ ->
+        val field = views.filterIsInstance<EditText>().firstOrNull { it.isShown && it.hint == label } ?: return@inspect false
+        field.requestFocus()
+        field.setText(value)
+        field.text.toString() == value
+    }
+    fun fieldShows(text: String): Boolean = inspect { views, _ ->
+        views.filterIsInstance<EditText>().any { it.isShown && it.text.toString() == text }
+    }
+    fun verticalRange(): Pair<Float, Float> = inspect { _, nodes ->
+        val range = nodes.filter(::shown).mapNotNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) }
+            .maxByOrNull { it.maxValue() }
+        if (range == null) 0f to 0f else range.value() to range.maxValue()
+    }
+    fun excludes(vararg values: String): Boolean = inspect { views, nodes ->
+        values.all { secret -> nodes.none { texts(it).any { s -> s.text.contains(secret) } } &&
+            views.filterIsInstance<TextView>().none { it.text.contains(secret) } }
+    }
     fun lockPanel(entry: String, draft: String): Boolean = inspect { views, nodes ->
         nodes.any { shown(it) && texts(it).any { s -> s.text == "Unlock vault" } } &&
             nodes.none { texts(it).any { s -> s.text.contains(entry) || s.text.contains(draft) } } &&
@@ -182,6 +260,46 @@ private class RenderedVault(private val instrument: Instrumentation) {
         val unlock = nodes.any { texts(it).any { s -> s.text == "Unlock vault" } }
         "EDGE_UI_STATE phase=$phase roots=$count setup=$setup unlock=$unlock"
     }
+}
+
+private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
+    fun bounds(page: String): Rect {
+        await("destination $page") { rendered.pane(page) != null }
+        return requireNotNull(rendered.pane(page))
+    }
+    swipe(ui, bounds("Notes"), .78f, .72f, .22f, .72f)
+    swipe(ui, bounds("Chat"), .22f, .72f, .78f, .72f)
+    swipe(ui, bounds("Notes"), .76f, .80f, .76f, .38f)
+    check(rendered.pane("Notes") != null && rendered.pane("Choose a screen") == null)
+    swipe(ui, bounds("Notes"), .76f, .80f, .76f, .38f, hold = true)
+    await("held upward swipe opened picker") { rendered.pane("Choose a screen") != null }
+    check(listOf("Notes", "Chat", "Models", "Vault").all(rendered::visible))
+    rendered.pick("Models")
+    await("model import control") { rendered.visible("Import model file") }
+    rendered.openChooser()
+    key(ui, KeyEvent.KEYCODE_BACK)
+    bounds("Models")
+    rendered.choose("Vault")
+    await("vault restore control") { rendered.visible("Restore encrypted backup") }
+    rendered.choose("Notes")
+}
+
+private fun swipe(ui: UiAutomation, bounds: Rect, x1: Float, y1: Float, x2: Float, y2: Float, hold: Boolean = false) {
+    val down = SystemClock.uptimeMillis()
+    fun send(action: Int, t: Float) {
+        val x = bounds.left + bounds.width() * (x1 + (x2 - x1) * t)
+        val y = bounds.top + bounds.height() * (y1 + (y2 - y1) * t)
+        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        try { check(ui.injectInputEvent(event, true)) } finally { event.recycle() }
+    }
+    send(MotionEvent.ACTION_DOWN, 0f)
+    if (hold) SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong() + 150)
+    for (step in 1..12) {
+        SystemClock.sleep(16)
+        send(MotionEvent.ACTION_MOVE, step / 12f)
+    }
+    send(MotionEvent.ACTION_UP, 1f)
 }
 
 private fun await(description: String, ready: () -> Boolean) {

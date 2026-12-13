@@ -1,6 +1,6 @@
 # Vault setup and recovery
 
-Install the owner-signed Edge APK using [the installation instructions](SIGNING.md). Set a secure screen-lock PIN, pattern or password on Android. The app also accepts a strong biometric when the device supports it. Open **NullXoid Edge Vault**, tap **Set up vault** and complete the Android authentication prompt. Create a test entry. Save it, lock the vault, unlock and reopen it. The editor stores its draft inside the vault between edits.
+Install the owner-signed Edge APK using [the installation instructions](SIGNING.md). Set a secure screen-lock PIN, pattern or password on Android. The app also accepts a strong biometric when the device supports it. Open **NullXoid Edge Vault**, tap **Set up vault** and complete the Android authentication prompt. Create a test entry. Save it, lock the vault, unlock and reopen it. The editor stores its draft inside the vault between edits. In Edge 0.3.1, **Notes** holds the editor. Swipe left for **Chat** or tap **Screens → Vault** for backup, restore and the auto-lock timeout. **Lock vault** is in the header on every unlocked screen.
 
 ## Back up
 

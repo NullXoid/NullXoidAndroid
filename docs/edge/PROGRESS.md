@@ -26,6 +26,10 @@ The owner subsequently confirmed that creating, editing and deleting journal ent
 
 The Models 0.3.1 update puts the signed-in browser and a Downloads file picker on the main screen. It verifies the chosen public model and returns it to Edge for independent verification. The optional resumable downloader and its repository-scoped read-token form are under **Advanced download options**. This update targets the Models package alone and works with the installed Edge 0.3.0 vault. [Phone instructions](MODELS.md)
 
+### Edge screen navigation
+
+Edge 0.3.1 opens on Notes on a fresh launch. Swipe left to Chat, then Models and Vault. Swipe right to go back one screen. Each screen scrolls independently. Hold an empty area and swipe up, or tap **Screens**, to open the named screen picker. Android Back and **Close** dismiss it. The picker uses static labels. Journal and chat drafts stay with their encrypted controllers. The owner requested this change after testing the single scrolling page. Physical-phone feedback on the new gestures is pending.
+
 ## Current builds and evidence
 
 Install the M3 Edge APK for the vault, journal and private chat. M2 is available for reviewing the standalone vault milestone. Both Edge versions can coexist with the original prototype, and M3 updates an installed M2 vault in place. The optional Models APK has its own Android identity. Extract the individual APKs from the GitHub Actions artifacts below. All listed APKs verified against the owner signing certificate. If Edge 0.3.0 and Models 0.3.0 are already installed, select only the Models 0.3.1 APK and choose **Update** in Android.

@@ -282,7 +282,12 @@ if not passed:
               "encrypted entry in the visible journal", "the saved entry rendered in the activity",
               "encrypted chat draft saved", "real Activity.onStop", "rejection of the late protected completion",
               "locked screen on return", "rendered lock screen with private text removed",
-              "protected chat draft restored", "screen-off lock and redacted view")
+              "protected chat draft restored", "screen-off lock and redacted view",
+              "screen picker button", "screen picker", "held upward swipe opened picker", "model import control",
+              "vault restore control", "scroll fixtures saved", "scrollable notes", "vertical note scroll",
+              "notes scroll position on return", "editable chat field", "journal draft editor", "chat draft retained on return",
+              "note draft retained on return", "lock from screen picker", "locked chat and dismissed picker",
+              *(f"{action} {page}" for action in ("destination", "screen choice") for page in ("Notes", "Chat", "Models", "Vault")))
     for label in labels:
         if "Timed out waiting for " + label in output: print("UI stage:", label)
     for frame in re.findall(r"\bat (com\.nullxoid\.[\w.$<>]+\([\w.-]+:\d+\))", output)[:10]:
@@ -291,6 +296,9 @@ if not passed:
 PY
   then return 1; fi
   echo "PASS Android emulator: $name"
+  if [[ "$name" == nativePromptAndScreenLock && "$stage" == m3 ]]; then
+    echo "PASS Android emulator: swipes between Notes and Chat, hold and swipe up, independent vertical note scroll, all four screen choices, Back, editor drafts and lock redaction"
+  fi
 }
 failures=()
 independent_check() {

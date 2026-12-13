@@ -10,17 +10,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -30,7 +26,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.nullxoid.android.edge.vault.JournalEntries
 import com.nullxoid.android.edge.vault.VaultPanel
+import com.nullxoid.android.edge.vault.VaultPhase
+import com.nullxoid.android.edge.vault.rememberVaultDocuments
 import com.nullxoid.android.ui.theme.NullXoidTheme
 
 class EdgeActivity : ComponentActivity() {
@@ -101,84 +100,94 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         )
     }
 
-    Scaffold { insets ->
-        Column(
-            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("NullXoid Edge", style = MaterialTheme.typography.headlineLarge)
-            VaultPanel(activity, edge.vault)
-            PrivateChatPanel(edge.chat, edge.vault, state.phase)
-            HorizontalDivider()
-            Text("Models", style = MaterialTheme.typography.titleLarge)
-            for (model in ModelStore.CATALOG) {
-                val installed = model.sha256 in models.installed
-                val selected = edge.store.file(model) == state.selected
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(model.title, style = MaterialTheme.typography.titleMedium)
-                    Text("${model.filename} · ${model.bytes / 1_000_000} MB")
-                    when {
-                        models.copying == model.sha256 -> {
-                            Text(if (models.percent == 100) "Verifying the private copy…" else "Importing · ${models.percent}%")
-                            OutlinedButton(onClick = edge::cancelImport) { Text("Cancel import") }
-                        }
-                        installed -> {
-                            OutlinedButton(
-                                enabled = !stalled && models.deleting == null && !selected,
-                                onClick = { edge.selectModel(model) },
-                            ) { Text(if (selected) "Selected" else "Load on CPU") }
-                            OutlinedButton(
-                                enabled = canManage && ModelStore.canDelete(state),
-                                onClick = { removing = model.sha256 },
-                            ) { Text("Delete model") }
-                        }
-                        else -> {
-                            OutlinedButton(enabled = canManage, onClick = {
-                                edge.downloadModel(model) { downloader.launch(it) }
-                            }) { Text("Download with NullXoid Models") }
-                            OutlinedButton(enabled = canManage, onClick = {
-                                picking = model.sha256
-                                picker.launch(arrayOf("*/*"))
-                            }) { Text("Import model file") }
-                        }
+    val vault by edge.vault.state.collectAsState()
+    val pager = rememberPagerState { EdgePage.entries.size }
+    val openVault = { pager.requestScrollToPage(EdgePage.VAULT.ordinal) }
+    // Activity-result handlers stay registered when a page scrolls out of composition.
+    val documents = rememberVaultDocuments(edge.vault, openVault)
+    EdgeNavigation(pager, vault.epoch, vault.phase == VaultPhase.OPEN, edge.vault::lock) { page ->
+        if (page != EdgePage.MODELS) {
+            VaultPanel(activity, edge.vault, vault, documents, page == EdgePage.VAULT, openVault) {
+                when (page) {
+                    EdgePage.NOTES -> JournalEntries(edge.vault, vault)
+                    EdgePage.CHAT -> PrivateChatPanel(edge.chat, edge.vault, state.phase)
+                    else -> Unit
+                }
+            }
+            return@EdgeNavigation
+        }
+        for (model in ModelStore.CATALOG) {
+            val installed = model.sha256 in models.installed
+            val selected = edge.store.file(model) == state.selected
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(model.title, style = MaterialTheme.typography.titleMedium)
+                Text("${model.filename} · ${model.bytes / 1_000_000} MB")
+                when {
+                    models.copying == model.sha256 -> {
+                        Text(if (models.percent == 100) "Verifying the private copy…" else "Importing · ${models.percent}%")
+                        OutlinedButton(onClick = edge::cancelImport) { Text("Cancel import") }
+                    }
+                    installed -> {
+                        OutlinedButton(
+                            enabled = !stalled && models.deleting == null && !selected,
+                            onClick = { edge.selectModel(model) },
+                        ) { Text(if (selected) "Selected" else "Load on CPU") }
+                        OutlinedButton(
+                            enabled = canManage && ModelStore.canDelete(state),
+                            onClick = { removing = model.sha256 },
+                        ) { Text("Delete model") }
+                    }
+                    else -> {
+                        OutlinedButton(enabled = canManage, onClick = {
+                            edge.downloadModel(model) { downloader.launch(it) }
+                        }) { Text("Download with NullXoid Models") }
+                        OutlinedButton(enabled = canManage, onClick = {
+                            picking = model.sha256
+                            picker.launch(arrayOf("*/*"))
+                        }) { Text("Import model file") }
                     }
                 }
             }
-            if (models.message.isNotEmpty()) Text(models.message)
-            HorizontalDivider()
-            Text("Local inference", style = MaterialTheme.typography.titleLarge)
-            val status = when (state.phase) {
-                InferenceSession.Phase.EMPTY -> "Choose and load a model to run a sample."
-                InferenceSession.Phase.LOADING -> "Verifying and loading the model…"
-                InferenceSession.Phase.READY -> "Ready on CPU"
-                InferenceSession.Phase.GENERATING -> "Generating…"
-                InferenceSession.Phase.STOPPING -> "Waiting for generation to stop…"
-                InferenceSession.Phase.UNLOADING -> "Unloading…"
-                InferenceSession.Phase.FAILED, InferenceSession.Phase.STALLED -> state.error
-            }
-            Text(status)
-            if (stalled) {
-                Button(onClick = closeStalledProcess) { Text("Close prototype") }
-            } else {
-                for (sample in InferenceSession.Sample.values()) {
-                    OutlinedButton(
-                        onClick = { edge.session.run(sample) },
-                        enabled = state.phase == InferenceSession.Phase.READY,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(sample.prompt) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(
-                        onClick = edge.session::stop,
-                        enabled = state.phase == InferenceSession.Phase.GENERATING,
-                    ) { Text("Stop") }
-                    OutlinedButton(
-                        onClick = { edge.selectModel(null) },
-                        enabled = state.selected != null,
-                    ) { Text("Unload") }
-                }
-            }
-            if (state.text.isNotEmpty()) Text(state.text, style = MaterialTheme.typography.bodyLarge)
+        }
+        if (models.message.isNotEmpty()) Text(models.message)
+        HorizontalDivider()
+        LocalInference(edge, state, closeStalledProcess)
+    }
+}
+
+@Composable
+private fun LocalInference(edge: EdgeApplication, state: InferenceSession.View, closeStalledProcess: () -> Unit) {
+    Text("Local inference", style = MaterialTheme.typography.titleLarge)
+    val status = when (state.phase) {
+        InferenceSession.Phase.EMPTY -> "Choose and load a model to run a sample."
+        InferenceSession.Phase.LOADING -> "Verifying and loading the model…"
+        InferenceSession.Phase.READY -> "Ready on CPU"
+        InferenceSession.Phase.GENERATING -> "Generating…"
+        InferenceSession.Phase.STOPPING -> "Waiting for generation to stop…"
+        InferenceSession.Phase.UNLOADING -> "Unloading…"
+        InferenceSession.Phase.FAILED, InferenceSession.Phase.STALLED -> state.error
+    }
+    Text(status)
+    if (state.phase == InferenceSession.Phase.STALLED) {
+        Button(onClick = closeStalledProcess) { Text("Close prototype") }
+    } else {
+        for (sample in InferenceSession.Sample.values()) {
+            OutlinedButton(
+                onClick = { edge.session.run(sample) },
+                enabled = state.phase == InferenceSession.Phase.READY,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(sample.prompt) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(
+                onClick = edge.session::stop,
+                enabled = state.phase == InferenceSession.Phase.GENERATING,
+            ) { Text("Stop") }
+            OutlinedButton(
+                onClick = { edge.selectModel(null) },
+                enabled = state.selected != null,
+            ) { Text("Unload") }
         }
     }
+    if (state.text.isNotEmpty()) Text(state.text, style = MaterialTheme.typography.bodyLarge)
 }

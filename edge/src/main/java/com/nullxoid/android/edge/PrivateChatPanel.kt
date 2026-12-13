@@ -25,7 +25,6 @@ internal fun PrivateChatPanel(chat: PrivateChat, vault: VaultController, model: 
     val needsLoad = s.page == null && s.phase == ChatPhase.IDLE && s.notice.isEmpty()
     LaunchedEffect(open, chat, needsLoad) { if (needsLoad) chat.show() }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Private chat", style = MaterialTheme.typography.titleLarge)
         val page = s.page
         if (page == null) {
             if (s.notice.isNotEmpty()) {
@@ -63,7 +62,7 @@ internal fun PrivateChatPanel(chat: PrivateChat, vault: VaultController, model: 
             OutlinedButton(onClick = chat::saveLatest) { Text("Retry saving draft") }
         }
         if (full) Text("This chat is full. Start a new chat to continue.")
-        else if (idle && model != InferenceSession.Phase.READY) Text("Load an installed model to send.")
+        else if (idle && model != InferenceSession.Phase.READY) Text("Open Models and load a model to send a message.")
         if (s.phase in listOf(ChatPhase.SENDING, ChatPhase.GENERATING, ChatPhase.SAVING)) {
             Button(onClick = chat::cancelTurn) { Text("Stop reply") }
         } else {

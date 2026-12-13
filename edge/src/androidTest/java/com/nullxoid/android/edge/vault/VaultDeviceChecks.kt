@@ -482,7 +482,7 @@ class VaultDeviceChecks {
             val probe = ScreenChatProbe(
                 empty = { chat.state.value.let { it.page == null && it.draft.isEmpty() && it.stream.isEmpty() } },
                 ready = { chat.state.value.let { it.page != null && it.draftSaved } },
-                edit = { chat.edit(content.later) },
+                draft = content.later,
                 saved = { chat.state.value.let { it.draftSaved && it.draft == content.later } }
             )
             verifyPromptAndLock(context, credential, content.entry, content.draft, probe)
