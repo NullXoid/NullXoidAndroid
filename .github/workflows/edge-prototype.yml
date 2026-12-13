@@ -133,17 +133,4 @@ jobs:
       - name: Build separate x86_64 instrumentation packages
         run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
       - name: Run synthetic recovery on a fresh Android emulator
-        shell: bash
-        run: |
-          set -euo pipefail
-          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          sudo chmod a+rw /dev/kvm
-          image='system-images;android-35;google_apis;x86_64'
-          sdkmanager "$image" 'emulator' > "$RUNNER_TEMP/edge-sdk.log" 2>&1
-          printf 'no\n' | avdmanager create avd --name edge_synthetic --package "$image" --device pixel_5 --force
-          emulator -avd edge_synthetic -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/edge-emu.log" 2>&1 &
-          export ANDROID_SERIAL=emulator-5554
-          trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || true' EXIT
-          timeout 300 adb wait-for-device
-          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == "1" ]]; do sleep 3; done'
-          bash checks/vault-device-check.sh build/outputs/apk/debug/*.apk build/outputs/apk/androidTest/debug/*.apk
+        run: bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh build/outputs/apk/debug/*.apk build/outputs/apk/androidTest/debug/*.apk

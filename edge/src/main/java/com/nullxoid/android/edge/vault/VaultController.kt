@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONException
 import org.json.JSONObject
 
 internal enum class VaultPhase { HIDDEN, CHECKING, NEW, LOCKED, OPEN }
@@ -31,11 +32,18 @@ internal data class NoteDraft(val id: String? = null, val body: String = "") {
     companion object {
         fun decode(encoded: String, entries: List<VaultEntry>): NoteDraft {
             if (encoded.isEmpty()) return NoteDraft()
-            val json = JSONObject(encoded)
-            require(json.getInt("v") == 1)
-            val id = if (json.isNull("id")) null else json.getString("id")
-            return if (id == null || entries.any { it.id == id }) NoteDraft(id, json.getString("body"))
-            else NoteDraft()
+            // A protected draft written by a client without editor metadata is still an editable note.
+            val json = try { JSONObject(encoded) } catch (_: JSONException) { null }
+            val envelope = json?.takeIf { it.optInt("v") == 1 && it.has("id") && it.opt("body") is String }
+            val body = envelope?.getString("body") ?: encoded
+            require(fitsNote(body)) { "Unsupported draft size" }
+            val id = envelope?.optString("id")?.takeIf { candidate -> entries.any { it.id == candidate } }
+            return NoteDraft(id, body)
+        }
+        fun fitsNote(text: String): Boolean {
+            if (text.length > VaultStore.MAX_ENTRY_BYTES) return false
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            return try { bytes.size <= VaultStore.MAX_ENTRY_BYTES } finally { bytes.fill(0) }
         }
     }
 }
@@ -172,7 +180,9 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         if (remaining > 0) main.postDelayed(timer, remaining) else lock()
     }
 
-    fun lock() {
+    fun lock() = lockWithNotice("")
+
+    private fun lockWithNotice(notice: String) {
         synchronized(gate) { epoch++; authorized = false }
         store.cancelPendingIO()
         main.removeCallbacks(timer)
@@ -188,7 +198,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         forgetBackup()
         selection = null
         db.execute { store.close() }
-        if (visible) discover()
+        if (visible) discover(notice)
     }
 
     private fun emptyView(phase: VaultPhase) =
@@ -197,7 +207,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     private fun live(ticket: Long): Boolean =
         ticket == epoch && visible && keyguard.isDeviceSecure && !keyguard.isDeviceLocked
 
-    private fun discover() {
+    private fun discover(notice: String = "") {
         val ticket = epoch
         db.execute {
             // A malformed vault should offer recovery rather than a second setup.
@@ -205,7 +215,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
             main.post {
                 if (ticket == epoch && visible && !authorized && auth == null) {
                     existing = found
-                    states.value = emptyView(if (found) VaultPhase.LOCKED else VaultPhase.NEW)
+                    states.value = emptyView(if (found) VaultPhase.LOCKED else VaultPhase.NEW).copy(message = notice)
                     consumeSelection()
                 }
             }
@@ -318,7 +328,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
             if (!live(ticket) || !authorized) return@execute
             try { presentOpen(ticket) }
             catch (_: Exception) {
-                main.post { if (live(ticket)) { lock(); message("The vault could not be read.") } }
+                main.post { if (live(ticket)) lockWithNotice("The vault could not be read.") }
             }
         }
     }
@@ -332,7 +342,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     }
 
     internal fun draft(id: String?, text: String) {
-        if (!isOpen.value || states.value.busy || text.length > MAX_NOTE_CHARS) return
+        if (!isOpen.value || states.value.busy || !NoteDraft.fitsNote(text)) return
         interacted()
         val value = NoteDraft(id, text)
         states.value = states.value.copy(draft = value, message = "")
@@ -375,7 +385,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
 
     /** Caller supplies a short DB operation. A lock invalidates unscheduled work and the result. */
     internal fun withUnlockedStore(operation: (VaultStore) -> Unit, done: (Boolean) -> Unit) {
-        if (!isOpen.value || states.value.busy) { done(false); return }
+        if (!isOpen.value) { done(false); return }
         val ticket = epoch
         db.execute {
             val success = try {
@@ -528,6 +538,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         db.execute { files.execute {
             var freshWrapper: ByteArray? = null
             var pending: DeviceKeyring.PendingWrap? = null
+            var published = false
             val oldWrapper = try { if (store.exists()) store.wrappedKey() else null } catch (_: Exception) { null }
             try {
                 check(live(ticket))
@@ -541,6 +552,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
                         synchronized(gate) {
                             check(live(ticket))
                             promote()
+                            published = true
                         }
                     })
                 }
@@ -548,8 +560,17 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
                 runCatching { if (live(ticket)) store.acknowledgeRecovery() }
                 presentOpen(ticket, notice = "Backup restored. This phone now protects the vault.")
             } catch (_: Exception) {
-                failure(ticket, if (existing) "Restore failed. The existing vault was kept. Check the recovery key and backup file."
-                    else "Restore failed. Check the recovery key and backup file.")
+                if (published) {
+                    main.post {
+                        if (live(ticket)) {
+                            existing = true
+                            lockWithNotice("The backup was restored, but this vault could not be read. Unlock it or recover another backup.")
+                        }
+                    }
+                } else {
+                    failure(ticket, if (existing) "Restore failed. The existing vault was kept. Check the recovery key and backup file."
+                        else "Restore failed. Check the recovery key and backup file.")
+                }
             } finally {
                 if (freshWrapper == null) runCatching { pending?.discard?.invoke() }
                 else freshWrapper?.let(::retireIfUnused)
@@ -580,5 +601,5 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         job.cancel()
     }
 
-    companion object { const val MAX_NOTE_CHARS = 16_384 }
+    companion object { const val MAX_NOTE_CHARS = VaultStore.MAX_ENTRY_BYTES }
 }

@@ -57,6 +57,8 @@ fun VaultPanel(activity: ComponentActivity, controller: VaultController) {
         Text("Private vault", style = MaterialTheme.typography.headlineSmall)
         if (view.phase == VaultPhase.OPEN) {
             OutlinedButton(onClick = controller::lock) { Text("Lock vault") }
+        } else if (view.busy) {
+            TextButton(onClick = controller::lock) { Text("Cancel") }
         }
         if (view.busy || view.phase == VaultPhase.CHECKING) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (view.message.isNotEmpty()) Text(view.message, style = MaterialTheme.typography.bodyMedium)
@@ -132,7 +134,7 @@ private fun EntryView(controller: VaultController, view: VaultView, exportFile: 
         if (view.dirty && view.draft != next) pending = next else controller.draft(next.id, next.body)
     }
     PrivateField(if (view.draft.id == null) "New journal entry" else "Edit journal entry", view.draft.body,
-        secret = false, enabled = !view.busy) { controller.draft(view.draft.id, it) }
+        secret = false, enabled = !view.busy, maxUtf8Bytes = VaultStore.MAX_ENTRY_BYTES) { controller.draft(view.draft.id, it) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(enabled = !view.busy && view.draft.body.isNotBlank(), onClick = controller::commitEntry) { Text("Save entry") }
         if (view.draft.id != null || view.draft.body.isNotEmpty()) {

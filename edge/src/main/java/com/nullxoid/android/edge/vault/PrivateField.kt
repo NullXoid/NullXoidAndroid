@@ -19,7 +19,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 
 /** Retains normal accessible editing while excluding text from Android saved state and autofill. */
-private class PrivateEdit(context: Context, secret: Boolean) : EditText(context) {
+private class PrivateEdit(context: Context, secret: Boolean, maxUtf8Bytes: Int?) : EditText(context) {
     var edited: (String) -> Unit = {}
     private var replacing = false
 
@@ -38,7 +38,17 @@ private class PrivateEdit(context: Context, secret: Boolean) : EditText(context)
             maxLines = 8
             gravity = Gravity.START or Gravity.TOP
         }
-        filters = arrayOf(InputFilter.LengthFilter(if (secret) 128 else VaultController.MAX_NOTE_CHARS))
+        val limit = InputFilter.LengthFilter(if (secret) 128 else VaultController.MAX_NOTE_CHARS)
+        filters = if (maxUtf8Bytes == null) arrayOf(limit) else arrayOf(limit, InputFilter { source, start, end, old, from, to ->
+            val candidate = buildString {
+                append(old, 0, from)
+                append(source, start, end)
+                append(old, to, old.length)
+            }.toByteArray(Charsets.UTF_8)
+            try {
+                if (candidate.size <= maxUtf8Bytes) null else old.subSequence(from, to)
+            } finally { candidate.fill(0) }
+        })
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
@@ -59,14 +69,14 @@ private class PrivateEdit(context: Context, secret: Boolean) : EditText(context)
 }
 
 @Composable
-internal fun PrivateField(label: String, value: String, secret: Boolean, enabled: Boolean, changed: (String) -> Unit) {
+internal fun PrivateField(label: String, value: String, secret: Boolean, enabled: Boolean, maxUtf8Bytes: Int? = null, changed: (String) -> Unit) {
     val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
     Column {
         Text(label, style = MaterialTheme.typography.labelLarge)
         AndroidView(
             modifier = Modifier.fillMaxWidth(),
-            factory = { PrivateEdit(it, secret) },
+            factory = { PrivateEdit(it, secret, maxUtf8Bytes) },
             onReset = null,
             onRelease = { input -> input.edited = {}; input.show("") },
             update = { input ->
