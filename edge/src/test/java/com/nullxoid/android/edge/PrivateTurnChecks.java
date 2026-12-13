@@ -1,0 +1,129 @@
+package com.nullxoid.android.edge;
+
+import java.io.File;
+import java.util.List;
+import java.util.ArrayList;
+import java.util.ArrayDeque;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+
+/** Uses a controlled serial worker and native callbacks. Also runnable without an Android SDK. */
+final class PrivateTurnChecks {
+    private static void check(boolean condition, String description) {
+        if (!condition) throw new AssertionError(description);
+    }
+
+    static void promptBudget() {
+        PrivatePrompt single = PrivatePrompt.build(List.of("user"), List.of("test"), 1);
+        check(single.text.equals("test") && !single.omittedHistory, "single prompt");
+        String newest = "日".repeat(90);
+        PrivatePrompt p = PrivatePrompt.build(List.of("user", "assistant", "user"),
+                List.of("unused older history", "🔒".repeat(200) + " final", newest), 10);
+        check(PrivatePrompt.bytes(p.text) <= 320 && p.text.contains(newest), "current message or budget");
+        check(p.text.contains("final") && p.omittedHistory && !p.text.contains("unused older"), "bounded history");
+        PrivatePrompt shortChat = PrivatePrompt.build(List.of("user", "assistant", "user"),
+                List.of("question", "reply", "follow-up"), 3);
+        check(shortChat.text.contains("reply") && !shortChat.omittedHistory, "prior answer");
+        boolean refused = false;
+        try { PrivatePrompt.build(List.of("user"), List.of("日".repeat(94)), 1); }
+        catch (IllegalArgumentException expected) { refused = true; }
+        check(refused, "oversize UTF-8 input");
+    }
+
+    static final class Sink implements InferenceSession.PrivateOutput {
+        final List<String> privateUpdates = new ArrayList<>();
+        final List<Boolean> completions = new ArrayList<>();
+        public void changed(String response) { privateUpdates.add(response); }
+        public void finished(boolean completed) { completions.add(completed); }
+    }
+
+    private static final class Native implements InferenceSession.Engine, InferenceSession.Turn {
+        InferenceSession.Output output;
+        final List<String> prompts = new ArrayList<>();
+        int cancels;
+        public InferenceSession.Turn newTurn() { return this; }
+        public void start(String prompt, InferenceSession.Output output) {
+            prompts.add(prompt);
+            this.output = output;
+        }
+        public void close() {}
+        public void cancel() { cancels++; }
+    }
+
+    private static final class Runtime implements AutoCloseable {
+        final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor();
+        final ArrayDeque<Runnable> queue = new ArrayDeque<>();
+        final Native nativeApi = new Native();
+        final List<String> publicUpdates = new ArrayList<>();
+        final InferenceSession session = new InferenceSession(f -> nativeApi, queue::addLast, clock, 5000,
+                v -> publicUpdates.add(v.text));
+        Runtime() { session.select(new File("synthetic")); drain(); }
+        void drain() { while (!queue.isEmpty()) queue.removeFirst().run(); }
+        public void close() { clock.shutdownNow(); }
+    }
+
+    static void isolationAndCompletion() {
+        try (Runtime r = new Runtime()) {
+            Sink sink = new Sink();
+            check(!r.session.runPrivate("日".repeat(110), sink), "native boundary accepted oversize prompt");
+            check(r.session.runPrivate("test question", sink), "private start");
+            r.drain();
+            InferenceSession.Output old = r.nativeApi.output;
+            old.text("synthetic reply");
+            old.text("!");
+            check(r.session.view().text.isEmpty(), "private text escaped to View");
+            old.ended(false);
+            r.drain();
+            check(sink.privateUpdates.equals(List.of("synthetic reply", "synthetic reply!")), "stream");
+            check(sink.completions.equals(List.of(true)), "completed private answer");
+            check(r.publicUpdates.stream().allMatch(String::isEmpty), "private text escaped to observer");
+            r.session.run(InferenceSession.Sample.DAYS);
+            r.drain();
+            old.text("late former private response");
+            old.ended(true);
+            r.nativeApi.output.text("public");
+            r.drain();
+            check(r.session.view().text.equals("public"), "separate sample state");
+            check(r.nativeApi.prompts.get(1).equals(InferenceSession.Sample.DAYS.prompt), "sample dispatch");
+        }
+    }
+
+    static void stopSwitchAndFailure() {
+        try (Runtime r = new Runtime()) {
+            Sink queued = new Sink();
+            r.session.runPrivate("pending private input", queued);
+            r.session.stopPrivate();
+            r.drain();
+            check(r.nativeApi.prompts.isEmpty() && queued.completions.equals(List.of(false)),
+                    "revoked prompt reached new native conversation");
+            Sink a = new Sink();
+            r.session.runPrivate("current", a);
+            r.drain();
+            InferenceSession.Output old = r.nativeApi.output;
+            old.text("accepted");
+            r.session.select(new File("second-synthetic"));
+            old.text("late on switch");
+            r.drain();
+            check(r.nativeApi.cancels == 1, "switch missing native cancellation");
+            old.ended(false);
+            r.drain();
+            check(a.privateUpdates.equals(List.of("accepted")) && a.completions.equals(List.of(false)), "stale native update");
+            Sink b = new Sink();
+            r.session.runPrivate("other chat", b);
+            r.drain();
+            old.text("late on new chat");
+            r.nativeApi.output.text("incomplete");
+            r.nativeApi.output.ended(true);
+            r.drain();
+            check(b.privateUpdates.equals(List.of("incomplete")) && b.completions.equals(List.of(false)), "failed turn saved");
+            check(r.publicUpdates.stream().allMatch(String::isEmpty), "private text in public state");
+        }
+    }
+
+    public static void main(String[] args) {
+        promptBudget();
+        isolationAndCompletion();
+        stopSwitchAndFailure();
+        System.out.println("PASS private chat: UTF-8 prompt budget, history, private streaming, completion, cancellation, switch, late callbacks and sample isolation");
+    }
+}

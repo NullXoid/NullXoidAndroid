@@ -83,10 +83,15 @@ class VaultDeviceChecks {
         // Keep the random attachment ID inside the encrypted backup too.
         store.saveEntry(null, "attachment-reference=$attachment")
         store.appendMessage(content.conversation, "user", content.message)
+        val chat = store.chatPage()
+        store.chatDraft(chat.id, content.message) { it() }
+        store.sendChatDraft(chat.id, content.message) { it() }
+        store.saveChatAnswer(chat.id, content.entry) { it() }
+        store.chatDraft(chat.id, content.draft) { it() }
         store.acknowledgeRecovery()
     }
 
-    private fun checkRecords(store: VaultStore, content: Content, expectLater: Boolean = false) {
+    private fun checkV2Records(store: VaultStore, content: Content, expectLater: Boolean = false) {
         val entries = store.entries()
         check(entries.count { it.body == content.entry } == 1)
         check(entries.none { it.body == content.initial || it.body == content.deleted })
@@ -97,6 +102,55 @@ class VaultDeviceChecks {
         check(store.attachment(ref).contentEquals(content.attachment))
         check(store.messages(content.conversation) == listOf(content.message))
         check(store.recoveryAcknowledged())
+    }
+
+    private fun checkRecords(store: VaultStore, content: Content, expectLater: Boolean = false) {
+        checkV2Records(store, content, expectLater)
+        val chat = store.chatPage()
+        check(chat.draft == content.draft && chat.messages ==
+            listOf(VaultMessage("user", content.message), VaultMessage("assistant", content.entry)))
+    }
+
+    /** Only runs immediately after the runner replaces the still-installed real M2 APK with M3. */
+    @Test fun upgradeExistingV2WithoutRestore() {
+        val store = VaultStore(root)
+        check(store.exists() && !archive.exists())
+        val secret = secretFile.readBytes() // derive expected canaries from the original M2 fixture
+        val ring = DeviceKeyring()
+        val wrapped = store.wrappedKey()
+        val originalAlias = ring.alias(wrapped)
+        val keystore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        check(keystore.containsAlias(originalAlias))
+        val master = ring.unwrap(wrapped)
+        try {
+            val dir = File(root, File(root, "current").readText().trim())
+            val database = File(dir, "vault.db")
+            fun schemaVersion(): Int {
+                val key = master.clone()
+                return try {
+                    val flags = SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+                    SQLiteDatabase.openDatabase(database.path, key, null, flags, null, null).use { it.version }
+                } finally { key.fill(0) }
+            }
+            check(schemaVersion() == 2) { "Existing M2 database required" }
+            rejected("upgraded process opened without authenticating") { store.entries() }
+            store.open(master)
+            val content = Content(secret)
+            checkV2Records(store, content)
+            val migrated = store.chatPage()
+            check(migrated.id == content.conversation && migrated.draft.isEmpty() &&
+                migrated.messages == listOf(VaultMessage("user", content.message)))
+            store.close()
+            check(schemaVersion() == 3 && store.wrappedKey().contentEquals(wrapped))
+            check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
+            open(store, ring)
+            checkV2Records(store, content)
+            scanPrivateFiles(content, listOf(master))
+        } finally {
+            store.close()
+            master.fill(0)
+            secret.fill(0)
+        }
     }
 
     @Test fun prepareArchive() {
@@ -313,7 +367,7 @@ class VaultDeviceChecks {
             SQLiteDatabase.openDatabase(database.path, master, null, flags, null, null).use { legacy ->
                 // Deliberately materialize the real v1 table layout in this isolated fixture.
                 legacy.execSQL("DROP INDEX entries_modified")
-                for (name in listOf("drafts", "attachments", "messages", "settings")) {
+                for (name in listOf("drafts", "attachments", "messages", "settings", "chats")) {
                     legacy.execSQL("DROP TABLE $name")
                 }
                 legacy.execSQL("PRAGMA user_version=1")
@@ -357,12 +411,73 @@ class VaultDeviceChecks {
         }
     }
 
+    @Test fun recoverV2ConversationsAndRejectRevokedWrites() {
+        val secret = secretFile.readBytes()
+        val master = randomKey()
+        val content = Content(secret)
+        val legacyRoot = File(context.noBackupFilesDir, "ci-v2")
+        val store = VaultStore(legacyRoot)
+        val target = VaultStore(File(context.noBackupFilesDir, "ci-v2-restored"))
+        try {
+            val ring = DeviceKeyring()
+            store.create(master, ring.wrapNew(master))
+            store.appendMessage(content.conversation, "user", content.message)
+            store.appendMessage(content.message, "user", content.initial)
+            store.saveDraft(content.draft)
+            store.close()
+            val dir = File(legacyRoot, File(legacyRoot, "current").readText().trim())
+            val database = File(dir, "vault.db")
+            val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+            SQLiteDatabase.openDatabase(database.path, master, null, flags, null, null).use { db ->
+                db.execSQL("DROP TABLE chats")
+                db.execSQL("PRAGMA user_version=2")
+            }
+            // Export a genuine encrypted v2 file without opening/upgrading it in a newer store.
+            val backup = File(context.noBackupFilesDir, "ci-v2-archive")
+            backup.outputStream().use { VaultArchive.write(it, secret, master, database) }
+            backup.inputStream().use { target.restore(it, secret, ring::wrapNew) }
+            check(target.readDraft() == content.draft)
+            val newer = target.chatPage()
+            check(newer.id == content.message && newer.messages == listOf(VaultMessage("user", content.initial)))
+            target.selectChat(requireNotNull(newer.previous))
+            val older = target.chatPage()
+            check(older.id == content.conversation && older.messages == listOf(VaultMessage("user", content.message)))
+            target.chatDraft(older.id, content.draft) { it() }
+            target.selectChat(newer.number)
+            check(target.chatPage().draft.isEmpty())
+            target.selectChat(older.number)
+            check(target.chatPage().draft == content.draft)
+            rejected("mismatched chat draft sent") { target.sendChatDraft(older.id, content.entry) { it() } }
+            rejected("revoked private send committed") {
+                target.sendChatDraft(older.id, content.draft) { throw IllegalStateException("test lock") }
+            }
+            check(target.chatPage().let { it.draft == content.draft && it.messages == older.messages })
+            target.sendChatDraft(older.id, content.draft) { it() }
+            rejected("duplicate send committed") { target.sendChatDraft(older.id, content.draft) { it() } }
+            rejected("revoked model callback committed") {
+                target.saveChatAnswer(older.id, content.entry) { throw IllegalStateException("test lock") }
+            }
+            check(target.chatPage().let { it.draft.isEmpty() && it.total == 2 })
+            target.saveChatAnswer(older.id, content.entry) { it() }
+            target.close()
+            open(target, ring)
+            check(target.chatPage().messages == older.messages +
+                listOf(VaultMessage("user", content.draft), VaultMessage("assistant", content.entry)))
+            scanPrivateFiles(content, listOf(master))
+        } finally {
+            store.close()
+            target.close()
+            master.fill(0)
+            secret.fill(0)
+        }
+    }
+
     @Test fun nativePromptAndScreenLock() {
         val secret = secretFile.readBytes()
         val credential = File(transfer, "credential")
         try {
             val content = Content(secret)
-            verifyPromptAndLock(context, credential, content.entry, content.draft)
+            verifyPromptAndLock(context, credential, content.entry, content.draft, content.later)
             scanPrivateFiles(content)
         } finally {
             secret.fill(0)

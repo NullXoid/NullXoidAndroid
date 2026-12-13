@@ -17,8 +17,11 @@ def main():
     root = ET.fromstring(xml)
     attr = "{http://schemas.android.com/apk/res/android}"
     app_id = "com.nullxoid.android.edge" + (".testbuild" if "debug" in args.apk.name else "")
-    if root.get("package") != app_id:
+    if root.get("package") != app_id or root.get(attr + "sharedUserId") is not None:
         raise ValueError("Unexpected package ID")
+    paired_id = "com.nullxoid.android.models" + (".testbuild" if app_id.endswith(".testbuild") else "")
+    if {n.get(attr + "name") for n in root.findall("queries/package")} != {paired_id}:
+        raise ValueError("Unexpected downloader visibility")
     permissions = {node.get(attr + "name") for node in root if node.tag.startswith("uses-permission")}
     app = root.find("application")
     if app is None or any(app.get(attr + key) != "false" for key in ("allowBackup", "usesCleartextTraffic")):

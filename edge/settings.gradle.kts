@@ -15,3 +15,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "NullXoidEdge"
+
+include(":downloader")

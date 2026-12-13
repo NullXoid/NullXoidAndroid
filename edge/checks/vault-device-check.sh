@@ -2,24 +2,47 @@
 # Run only on a fresh disposable AVD, with a debug test build and its instrumentation APK.
 set +x
 set -euo pipefail
+unset ADB_TRACE
 umask 077
 
-if [[ $# != 2 || ! -f "$1" || ! -f "$2" ]]; then
-  echo "Usage: bash vault-device-check.sh <edge-testbuild-debug.apk> <edge-debug-androidTest.apk>" >&2
+if [[ $# != 2 && $# != 4 ]]; then
+  echo "Usage: bash vault-device-check.sh <M3-debug.apk> <M3-androidTest.apk> [<M2-debug.apk> <M2-androidTest.apk>]" >&2
   exit 2
 fi
+for apk in "$@"; do [[ -f "$apk" ]] || { echo "Missing test APK" >&2; exit 2; }; done
 app_apk=$1
 test_apk=$2
 app=com.nullxoid.android.edge.testbuild
 tests=$app.test
 runner=$tests/androidx.test.runner.AndroidJUnitRunner
 checks=com.nullxoid.android.edge.vault.VaultDeviceChecks
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 analyzer=$(command -v apkanalyzer || true)
-if [[ -z "$analyzer" ]]; then analyzer=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/cmdline-tools/latest/bin/apkanalyzer; fi
-if [[ ! -x "$analyzer" || "$("$analyzer" manifest application-id "$app_apk")" != "$app" || "$("$analyzer" manifest application-id "$test_apk")" != "$tests" ]]; then
-  echo "Expected the isolated Edge debug package and its matching instrumentation APK." >&2
-  exit 2
+if [[ -z "$analyzer" ]]; then analyzer=$sdk/cmdline-tools/latest/bin/apkanalyzer; fi
+signer=$(command -v apksigner || true)
+if [[ -z "$signer" ]]; then
+  signer=$(compgen -G "$sdk/build-tools/*/apksigner" | sort -V | tail -1 || true)
 fi
+[[ -x "$analyzer" && -x "$signer" ]] || { echo "Android SDK apkanalyzer and apksigner are required." >&2; exit 2; }
+check_ids() {
+  [[ "$("$analyzer" manifest application-id "$1")" == "$app" &&
+     "$("$analyzer" manifest debuggable "$1")" == true &&
+     "$("$analyzer" manifest application-id "$2")" == "$tests" ]] ||
+    { echo "Expected isolated debuggable Edge and its matching instrumentation package." >&2; return 1; }
+}
+check_ids "$1" "$2" || exit 2
+if [[ $# == 4 ]]; then check_ids "$3" "$4" || exit 2; fi
+cert_digest() {
+  "$signer" verify --print-certs "$1" |
+    awk -F ': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($2)}'
+}
+certificate=$(cert_digest "$1") || { echo "Could not verify Edge test APK." >&2; exit 2; }
+[[ "$certificate" =~ ^[0-9a-f]{64}$ ]] || { echo "Expected a single verified test signing certificate." >&2; exit 2; }
+for apk in "${@:2}"; do
+  candidate=$(cert_digest "$apk") || { echo "Could not verify a test APK." >&2; exit 2; }
+  [[ "$candidate" == "$certificate" ]] ||
+    { echo "The test packages must share this runner's signing certificate." >&2; exit 2; }
+done
 serial=${ANDROID_SERIAL:-}
 if [[ -z "$serial" ]]; then
   mapfile -t candidates < <(adb devices | awk '$1 ~ /^emulator-[0-9]+$/ && $2 == "device" {print $1}')
@@ -99,17 +122,22 @@ authenticate() {
   ad shell input keyevent KEYCODE_WAKEUP
   sleep 1
   ad shell wm dismiss-keyguard >/dev/null
+  ad shell input keyevent KEYCODE_MENU
   sleep 1
   ad shell input text "$pin"
   ad shell input keyevent KEYCODE_ENTER
   await_lock_state 0
 }
 install_pair() {
-  ad install -t "$app_apk" >/dev/null
+  ad install -t "${1:-$app_apk}" >/dev/null || return 1
   own_app=true
-  ad install -t "$test_apk" >/dev/null
+  ad install -t "${2:-$test_apk}" >/dev/null || return 1
   own_tests=true
   ad shell pm list instrumentation "$app" | tr -d '\r' | grep -Fq "$runner"
+}
+uninstall_pair() {
+  if [[ "$own_tests" == true ]]; then ad uninstall "$tests" >/dev/null || return 1; own_tests=false; fi
+  if [[ "$own_app" == true ]]; then ad uninstall "$app" >/dev/null || return 1; own_app=false; fi
 }
 run_check() {
   local name=$1
@@ -137,8 +165,36 @@ failures=()
 independent_check() {
   if ! run_check "$@"; then failures+=("$1"); fi
 }
+upgrade_check() {
+  local old_app=$1 old_tests=$2 uid generation wrapper original
+  install_pair "$old_app" "$old_tests" || return 1
+  echo "Preparing synthetic data on the M2 debug installation"
+  run_check prepareArchive || return 1
+  uid=$(ad shell run-as "$app" id -u | tr -d '\r') || return 1
+  generation=$(ad exec-out run-as "$app" cat no_backup/ci-vault/current) || return 1
+  [[ "$uid" =~ ^[0-9]+$ && "$generation" =~ ^v-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || return 1
+  wrapper="no_backup/ci-vault/$generation/device.wrap"
+  original=$(ad shell run-as "$app" sha256sum "$wrapper" | awk '{print $1}') || return 1
+  [[ "$original" =~ ^[0-9a-f]{64}$ ]] || return 1
+  # The in-place check has no archive to import. The original DB and original device key stay installed.
+  ad shell run-as "$app" rm files/ci-transfer/backup || return 1
+  ad install -r -t "$app_apk" >/dev/null || return 1
+  ad install -r -t "$test_apk" >/dev/null || return 1
+  [[ "$(ad shell run-as "$app" id -u | tr -d '\r')" == "$uid" ]] ||
+    { echo "FAILED Android emulator: package UID changed at update"; return 1; }
+  run_check upgradeExistingV2WithoutRestore || return 1
+  [[ "$(ad shell run-as "$app" sha256sum "$wrapper" | awk '{print $1}')" == "$original" ]] ||
+    { echo "FAILED Android emulator: update replaced the original wrapper"; return 1; }
+  echo "PASS Android emulator: M2 to M3 debug APK update retained UID, original wrapper and vault records"
+}
 
 echo "Emulator API $(prop ro.build.version.sdk), ABI $(prop ro.product.cpu.abi)"
+if [[ $# == 4 ]]; then
+  if ! upgrade_check "$3" "$4"; then failures+=("M2-to-M3-in-place-update"); fi
+  uninstall_pair
+else
+  echo "PENDING Android emulator: M2 to M3 APK update requires both reference APKs"
+fi
 install_pair
 run_check prepareArchive
 independent_check deviceLockBlocksWrappingKey locked
@@ -149,10 +205,7 @@ ad exec-out run-as "$app" cat files/ci-transfer/secret > "$scratch/secret"
 [[ -s "$scratch/backup" && "$(wc -c < "$scratch/secret")" -eq 32 ]]
 
 # Both IDs were absent at entry, installed by this script, and the target is a checked AVD.
-ad uninstall "$tests" >/dev/null
-own_tests=false
-ad uninstall "$app" >/dev/null
-own_app=false
+uninstall_pair
 install_pair
 ad shell run-as "$app" mkdir -p files/ci-transfer
 for field in backup secret; do
@@ -166,6 +219,7 @@ else
   echo "PENDING Android emulator: reopenRestoredAfterProcessDeath needs a successful restore"
 fi
 independent_check migrateRealV1AndRejectCorruptDatabase
+independent_check recoverV2ConversationsAndRejectRevokedWrites
 printf '%s' "$pin" | ad shell -T "run-as $app sh -c 'umask 077; cat > files/ci-transfer/credential'"
 independent_check nativePromptAndScreenLock
 

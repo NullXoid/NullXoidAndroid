@@ -12,11 +12,14 @@ The vault now has device-authenticated setup and unlock, manual lock, a protecte
 
 The owner's phone report above covers the prototype. The M2 test suite uses synthetic records and a disposable installation with a separate application ID. Formal device-specific biometric changes, manufacturer transfer behavior, traffic attribution and physical-phone performance require separate measurements.
 
+## M3 models and encrypted chat
+
+Edge 0.3.0 (4) adds private chat, an optional model downloader and installed-model deletion. `com.nullxoid.android.models` is a separate owner-signed APK. Manual import and the original native samples remain available. Chat history and drafts use schema v3 inside SQLCipher and are included in portable backups. The publisher check matched both immutable model revisions, filenames, sizes, digests and license fields. [Model and chat instructions](MODELS.md)
+
 ## Remaining roadmap
 
 | Milestone | Deliverable |
 | --- | --- |
-| M3 | Separate model downloader, reviewed catalog, resumable transfer, verified handoff, model management and protected local chat. |
 | M4 | Encrypted journal search, user-approved recall, editable persona and correction/deletion propagation. |
 | M5 | Local transcription, protected capture and offline readback. |
 | M6 | Private planning and reminders, scoped external calendars and validated actions. |

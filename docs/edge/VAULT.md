@@ -21,4 +21,6 @@ On a fresh install, or from the vault screen of an existing install, choose the 
 * Setup and recovery use only app-private storage and the user-selected document provider. No recovery service holds a copy of the user's code. Vault size is capped at 256 MiB and attachments at 8 MiB each. This milestone exposes journal entry editing. Attachment storage is exercised with synthetic fixtures.
 * Schema version 2 reads the version 1 encrypted entries schema and upgrades it transactionally. Recovery commits by atomically replacing a pointer to a complete generation. A damaged, unsupported or unrecognized database is retained for recovery. Source snapshots, previous generations and private temporary files contain SQLCipher ciphertext or wrapped key material.
 
+M3 upgrades schema v2 to v3 in a transaction. The selected chat and per-chat drafts persist alongside the encrypted message records. A supported earlier archive can be restored and upgraded in staging.
+
 The Android instrumentation sequence is documented in the [test runner](../../edge/checks/vault-device-check.sh); it requires a fresh disposable emulator and the separate debug test ID. It never targets the installed prototype or the owner-signed data app.

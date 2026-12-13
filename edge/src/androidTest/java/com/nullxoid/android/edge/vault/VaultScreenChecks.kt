@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /** Exercise the real activity lifecycle, controller and Android credential UI on an English test AVD. */
-internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String) {
+internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String, chatDraft: String) {
     val instrument = InstrumentationRegistry.getInstrumentation()
     val ui = instrument.uiAutomation
     val pin = credential.readBytes()
@@ -29,7 +29,9 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
     check(guard.isDeviceSecure && !guard.isDeviceLocked)
     val intent = Intent(context, EdgeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val activity = instrument.startActivitySync(intent) as EdgeActivity
-    val controller = (activity.application as EdgeApplication).vault
+    val edge = activity.application as EdgeApplication
+    val controller = edge.vault
+    val chat = edge.chat
     val entered = CountDownLatch(1)
     val finishWork = CountDownLatch(1)
     val result = AtomicReference<Boolean?>()
@@ -47,10 +49,12 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             await("visible unlocked vault") { controller.unlocked.value && controller.state.value.phase == VaultPhase.OPEN }
         }
         unlock(create = true)
+        check(chat.state.value.page == null)
         instrument.runOnMainSync { controller.continueWithoutBackup() }
         await("encrypted recovery acknowledgement") {
             controller.state.value.step == BackupStep.NONE && !controller.state.value.busy
         }
+        await("protected chat loaded") { chat.state.value.page != null && chat.state.value.draftSaved }
         instrument.runOnMainSync {
             controller.setTimeout(0)
             controller.draft(null, entry)
@@ -60,6 +64,8 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         await("the saved entry rendered in the activity") {
             ui.rootInActiveWindow?.let { it.packageName?.toString() == context.packageName && containsPrivateText(it, entry, draft) } == true
         }
+        instrument.runOnMainSync { chat.edit(chatDraft) }
+        await("encrypted chat draft saved") { chat.state.value.draftSaved && chat.state.value.draft == chatDraft }
         instrument.runOnMainSync {
             controller.draft(null, draft)
             controller.withUnlockedStore({
@@ -72,7 +78,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         await("real Activity.onStop") { controller.state.value.phase == VaultPhase.HIDDEN }
         fun hidden() = !controller.unlocked.value && controller.state.value.let {
             it.entries.isEmpty() && it.draft.body.isEmpty() && it.revealedKey.isEmpty()
-        }
+        } && chat.state.value.let { it.page == null && it.draft.isEmpty() && it.stream.isEmpty() }
         check(hidden())
         finishWork.countDown()
         await("rejection of the late protected completion") { result.get() != null }
@@ -92,6 +98,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         }
         unlock(create = false)
         check(controller.state.value.entries.any { it.body == entry } && controller.state.value.draft.body == draft)
+        await("protected chat draft restored") { chat.state.value.draftSaved && chat.state.value.draft == chatDraft }
 
         // Android delivers ACTION_SCREEN_OFF to the production receiver. The UI must drop its
         // private view even with the normal 60s timeout restored.

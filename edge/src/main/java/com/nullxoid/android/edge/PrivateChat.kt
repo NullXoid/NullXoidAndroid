@@ -1,0 +1,192 @@
+package com.nullxoid.android.edge
+
+import android.os.Handler
+import android.os.Looper
+import com.nullxoid.android.edge.vault.BackupStep
+import com.nullxoid.android.edge.vault.ChatPage
+import com.nullxoid.android.edge.vault.VaultController
+import com.nullxoid.android.edge.vault.VaultPhase
+import com.nullxoid.android.edge.vault.VaultStore
+import com.nullxoid.android.edge.vault.VaultView
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal enum class ChatPhase { IDLE, LOADING, SENDING, GENERATING, SAVING }
+
+internal fun VaultView.allowsChat() =
+    phase == VaultPhase.OPEN && step == BackupStep.NONE && !needsRecoveryChoice
+
+internal data class ChatView(
+    val page: ChatPage? = null,
+    val draft: String = "",
+    val draftSaved: Boolean = false,
+    val phase: ChatPhase = ChatPhase.IDLE,
+    val stream: String = "",
+    val notice: String = "",
+)
+
+/** Only an unlocked, visible vault can read the chat or authorize a transaction or native result. */
+internal class PrivateChat(private val vault: VaultController, private val session: InferenceSession) {
+    private val main = Handler(Looper.getMainLooper())
+    private val states = MutableStateFlow(ChatView())
+    val state = states.asStateFlow()
+    private val gate = Any()
+    @Volatile private var screen = 0L
+    @Volatile private var turn = 0L
+    private var writingDraft = false
+
+    private fun canEnter(): Boolean = vault.unlocked.value && vault.state.value.allowsChat()
+
+    private fun live(ticket: Long, generation: Long? = null) =
+        vault.unlocked.value && screen == ticket && (generation == null || turn == generation)
+
+    private fun fence(ticket: Long, generation: Long? = null): (() -> Unit) -> Unit = { commit ->
+        synchronized(gate) {
+            check(live(ticket, generation)) { "Chat operation cancelled" }
+            commit()
+        }
+    }
+
+    fun hide() {
+        synchronized(gate) {
+            screen++
+            turn++
+            writingDraft = false
+            states.value = ChatView()
+        }
+        session.stopPrivate()
+    }
+
+    fun cancelTurn() {
+        if (states.value.phase !in listOf(ChatPhase.SENDING, ChatPhase.GENERATING, ChatPhase.SAVING)) return
+        synchronized(gate) { turn++; states.value = states.value.copy(stream = "", phase = ChatPhase.IDLE) }
+        session.stopPrivate()
+        if (vault.unlocked.value) load(0, "Turn stopped.")
+    }
+
+    fun show() {
+        if (canEnter() && states.value.page == null && states.value.phase == ChatPhase.IDLE) load(0)
+    }
+
+    fun newChat() = navigate { it.newChat() }
+    fun select(number: Long) = navigate { it.selectChat(number) }
+
+    private fun navigate(change: (VaultStore) -> Unit) {
+        val s = states.value
+        if (!canEnter() || s.phase != ChatPhase.IDLE || !s.draftSaved) return
+        synchronized(gate) { screen++; turn++ }
+        load(0, change = change)
+    }
+
+    fun page(index: Int) {
+        val s = states.value
+        if (s.phase == ChatPhase.IDLE && s.draftSaved) load(index)
+    }
+
+    private fun load(index: Int, notice: String = "", change: (VaultStore) -> Unit = {}) {
+        if (!vault.unlocked.value) return
+        val ticket = screen
+        states.value = states.value.copy(phase = ChatPhase.LOADING, stream = "")
+        var result: ChatPage? = null
+        vault.withUnlockedStore({ db ->
+            check(live(ticket))
+            change(db)
+            result = db.chatPage(index)
+        }) { ok ->
+            if (!live(ticket)) return@withUnlockedStore
+            val page = result
+            states.value = if (ok && page != null) {
+                ChatView(page, page.draft, true, notice = notice)
+            } else states.value.copy(phase = ChatPhase.IDLE, notice = "Could not open the protected chat. Retry.")
+        }
+    }
+
+    fun edit(value: String) {
+        val s = states.value
+        if (!canEnter() || s.page == null || s.phase != ChatPhase.IDLE || s.draft == value) return
+        if (value.length > VaultStore.CHAT_INPUT_BYTES || PrivatePrompt.bytes(value) > VaultStore.CHAT_INPUT_BYTES) {
+            states.value = s.copy(notice = "The message limit is 280 UTF-8 bytes.")
+            return
+        }
+        states.value = s.copy(draft = value, draftSaved = false, notice = "")
+        if (!writingDraft) saveLatest()
+    }
+
+    fun saveLatest() {
+        val s = states.value
+        val page = s.page ?: return
+        if (!vault.unlocked.value || writingDraft || s.draftSaved || s.phase != ChatPhase.IDLE) return
+        writingDraft = true
+        val ticket = screen
+        val value = s.draft
+        vault.withUnlockedStore({ it.chatDraft(page.id, value, fence(ticket)) }) { ok ->
+            if (!live(ticket)) return@withUnlockedStore
+            writingDraft = false
+            when {
+                !ok -> states.value = states.value.copy(notice = "Draft could not be saved. Retry before sending.")
+                states.value.draft != value -> saveLatest()
+                else -> states.value = states.value.copy(draftSaved = true)
+            }
+        }
+    }
+
+    fun send() {
+        val s = states.value
+        val page = s.page ?: return
+        val selected = session.view()
+        if (!canEnter() || s.phase != ChatPhase.IDLE || !s.draftSaved || s.draft.isBlank() ||
+            page.total > VaultStore.CHAT_MAX_MESSAGES - 2 || selected.phase != InferenceSession.Phase.READY) return
+        val ticket = screen
+        val generation = synchronized(gate) { ++turn }
+        states.value = s.copy(phase = ChatPhase.SENDING, stream = "", notice = "")
+        var sent: ChatPage? = null
+        vault.withUnlockedStore({ db ->
+            db.sendChatDraft(page.id, s.draft, fence(ticket, generation))
+            sent = db.chatPage()
+        }) { ok ->
+            if (!live(ticket, generation)) return@withUnlockedStore
+            val saved = sent
+            if (!ok || saved == null) {
+                load(0, "Could not start this turn. Check the transcript and draft before retrying.")
+                return@withUnlockedStore
+            }
+            val prompt = try {
+                PrivatePrompt.build(saved.messages.map { it.role }, saved.messages.map { it.body }, saved.total)
+            } catch (_: IllegalArgumentException) {
+                load(0, "Message saved. Its text could not be used as a model prompt.")
+                return@withUnlockedStore
+            }
+            states.value = ChatView(saved, "", true, phase = ChatPhase.GENERATING,
+                notice = if (prompt.omittedHistory) "Older messages are outside this turn’s context." else "")
+            val started = session.view().selected == selected.selected &&
+                session.runPrivate(prompt.text, listener(saved.id, ticket, generation))
+            if (!started) load(0, "Message saved. The model was unavailable for a reply.")
+        }
+    }
+
+    private fun listener(id: String, ticket: Long, generation: Long) = object : InferenceSession.PrivateOutput {
+        override fun changed(response: String) {
+            synchronized(gate) {
+                if (live(ticket, generation)) states.value = states.value.copy(stream = response)
+            }
+        }
+
+        override fun finished(completed: Boolean) {
+            // Queue only the turn identity. hide() can drop all accessible response text immediately.
+            main.post {
+                if (!live(ticket, generation)) return@post
+                val answer = states.value.stream
+                if (!completed || answer.isBlank()) {
+                    load(0, "No completed reply was saved.")
+                    return@post
+                }
+                states.value = states.value.copy(phase = ChatPhase.SAVING)
+                vault.withUnlockedStore({ it.saveChatAnswer(id, answer, fence(ticket, generation)) }) { ok ->
+                    if (live(ticket, generation)) {
+                        load(0, if (ok) states.value.notice else "The reply could not be saved.")
+                    }
+                }
+            }
+        }
+    }
+}

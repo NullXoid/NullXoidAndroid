@@ -20,6 +20,10 @@ import java.util.concurrent.atomic.AtomicLong
 
 data class VaultEntry(val id: String, val body: String)
 data class VaultMessage(val role: String, val body: String)
+internal data class ChatPage(
+    val number: Long, val id: String, val draft: String, val messages: List<VaultMessage>,
+    val total: Int, val page: Int, val previous: Long?, val next: Long?,
+)
 
 /** One worker-side store per app-private vault directory. All record data lives inside SQLCipher. */
 class VaultStore(val root: File) {
@@ -232,6 +236,108 @@ class VaultStore(val root: File) {
 
     @Synchronized fun messages(conversationId: String): List<String> =
         conversationTurns(conversationId).map { it.body }
+
+    /** Page zero shows the most recent messages. Chat numbers are stable across model changes. */
+    @Synchronized internal fun chatPage(page: Int = 0): ChatPage {
+        val db = database()
+        if (number(db, "SELECT count(*) FROM chats") == 0L) newChat()
+        db.rawQuery("SELECT number,conversation_id,draft FROM chats ORDER BY selected DESC,number DESC LIMIT 1",
+            emptyArray<String>()).use { chat ->
+            check(chat.moveToFirst())
+            val number = chat.getLong(0)
+            val id = chat.getString(1)
+            val total = messageCount(db, id)
+            val p = page.coerceIn(0, (maxOf(1, total) - 1) / CHAT_PAGE_SIZE)
+            val rows = ArrayList<VaultMessage>()
+            db.rawQuery("SELECT role,body FROM messages WHERE conversation_id=? ORDER BY sequence DESC LIMIT ? OFFSET ?",
+                arrayOf(id, CHAT_PAGE_SIZE.toString(), (p * CHAT_PAGE_SIZE).toString())).use { c ->
+                while (c.moveToNext()) rows += VaultMessage(c.getString(0), c.getString(1))
+            }
+            db.rawQuery("SELECT max(CASE WHEN number<? THEN number END),min(CASE WHEN number>? THEN number END) FROM chats",
+                arrayOf(number.toString(), number.toString())).use { neighbors ->
+                check(neighbors.moveToFirst())
+                return ChatPage(number, id, chat.getString(2), rows.asReversed(), total, p,
+                    if (neighbors.isNull(0)) null else neighbors.getLong(0),
+                    if (neighbors.isNull(1)) null else neighbors.getLong(1))
+            }
+        }
+    }
+
+    @Synchronized internal fun newChat() {
+        val db = database()
+        tx(db) {
+            db.execSQL("UPDATE chats SET selected=0 WHERE selected=1")
+            db.execSQL("INSERT INTO chats(conversation_id,draft,selected) VALUES(?,'',1)",
+                arrayOf(UUID.randomUUID().toString()))
+        }
+        revision++
+    }
+
+    @Synchronized internal fun selectChat(number: Long) {
+        val db = database()
+        tx(db) {
+            db.execSQL("UPDATE chats SET selected=0 WHERE selected=1")
+            db.compileStatement("UPDATE chats SET selected=1 WHERE number=?").use {
+                it.bindLong(1, number)
+                check(it.executeUpdateDelete() == 1)
+            }
+        }
+        revision++
+    }
+
+    @Synchronized internal fun chatDraft(id: String, body: String, commit: (() -> Unit) -> Unit) {
+        require(fits(body, CHAT_INPUT_BYTES))
+        val db = database()
+        fencedChatWrite(db, commit) {
+            db.compileStatement("UPDATE chats SET draft=? WHERE conversation_id=? AND selected=1").use {
+                it.bindString(1, body); it.bindString(2, id)
+                check(it.executeUpdateDelete() == 1)
+            }
+        }
+    }
+
+    /** Reserve space for the assistant too. A crash after commit preserves the sent message exactly once. */
+    @Synchronized internal fun sendChatDraft(id: String, expected: String, commit: (() -> Unit) -> Unit) {
+        require(expected.isNotBlank() && fits(expected, CHAT_INPUT_BYTES))
+        val db = database()
+        fencedChatWrite(db, commit) {
+            check(messageCount(db, id) <= CHAT_MAX_MESSAGES - 2)
+            db.compileStatement("UPDATE chats SET draft='' WHERE conversation_id=? AND selected=1 AND draft=?").use {
+                it.bindString(1, id); it.bindString(2, expected)
+                check(it.executeUpdateDelete() == 1)
+            }
+            db.execSQL("INSERT INTO messages(conversation_id,role,body) VALUES(?,'user',?)", arrayOf(id, expected))
+        }
+    }
+
+    @Synchronized internal fun saveChatAnswer(id: String, body: String, commit: (() -> Unit) -> Unit) {
+        require(body.isNotBlank() && body.length <= 4096)
+        val db = database()
+        fencedChatWrite(db, commit) {
+            check(messageCount(db, id) < CHAT_MAX_MESSAGES)
+            db.compileStatement("INSERT INTO messages(conversation_id,role,body) SELECT conversation_id,'assistant',? FROM chats WHERE conversation_id=? AND selected=1").use {
+                it.bindString(1, body); it.bindString(2, id)
+                check(it.executeInsert() != -1L)
+            }
+        }
+    }
+
+    private fun messageCount(db: SQLiteDatabase, id: String): Int =
+        db.rawQuery("SELECT count(*) FROM messages WHERE conversation_id=?", arrayOf(id)).use {
+            check(it.moveToFirst()); it.getInt(0)
+        }
+
+    private fun fencedChatWrite(db: SQLiteDatabase, commit: (() -> Unit) -> Unit, write: () -> Unit) {
+        db.beginTransaction()
+        try {
+            write()
+            // The UI revocation gate only covers the in-memory success decision, never disk I/O.
+            var approved = false
+            commit { db.setTransactionSuccessful(); approved = true }
+            check(approved) { "Chat operation cancelled" }
+        } finally { db.endTransaction() }
+        revision++
+    }
 
     /** Copy a quiescent SQLCipher file under the store lock. Provider I/O happens outside it. */
     fun backup(out: OutputStream, secret: ByteArray) {
@@ -465,7 +571,7 @@ class VaultStore(val root: File) {
             tx(db) {
                 db.execSQL("PRAGMA application_id=$APPLICATION_ID")
                 SCHEMA.values.forEach { db.execSQL(it) }
-                db.version = 2
+                db.version = 3
             }
         } else {
             check(number(db, "PRAGMA application_id") == APPLICATION_ID.toLong()) { "Unknown database type" }
@@ -473,9 +579,16 @@ class VaultStore(val root: File) {
                 1 -> tx(db) {
                     verifySchema(db, mapOf("entries" to ENTRY_SCHEMA))
                     SCHEMA.filterKeys { it != "entries" }.values.forEach { db.execSQL(it) }
-                    db.version = 2
+                    db.version = 3
                 }
-                2 -> Unit
+                2 -> tx(db) {
+                    verifySchema(db, SCHEMA.filterKeys { it != "chats" })
+                    db.execSQL(checkNotNull(SCHEMA["chats"]))
+                    db.execSQL("INSERT INTO chats(conversation_id,draft,selected) SELECT conversation_id,'',0 FROM messages GROUP BY conversation_id ORDER BY min(sequence)")
+                    db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
+                    db.version = 3
+                }
+                3 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -505,6 +618,10 @@ class VaultStore(val root: File) {
                 OR length(CAST(conversation_id AS BLOB)) NOT BETWEEN 1 AND 256
                 OR typeof(body) <> 'text' OR length(CAST(body AS BLOB)) > $MAX_ENTRY_BYTES
             UNION ALL SELECT 1 FROM (SELECT 1 FROM messages GROUP BY conversation_id HAVING count(*) > 256)
+            UNION ALL SELECT 1 FROM chats WHERE typeof(conversation_id) <> 'text'
+                OR length(CAST(conversation_id AS BLOB)) NOT BETWEEN 1 AND 256
+                OR typeof(draft) <> 'text' OR length(CAST(draft AS BLOB)) > $CHAT_INPUT_BYTES
+            UNION ALL SELECT 1 WHERE (SELECT count(*) FROM chats WHERE selected=1) <> 1 AND EXISTS(SELECT 1 FROM chats)
             LIMIT 1
         """.trimIndent()
         db.rawQuery(oversized, emptyArray<String>(), signal).use {
@@ -547,6 +664,9 @@ class VaultStore(val root: File) {
         const val MAX_ENTRY_BYTES = 65536
         const val MAX_DRAFT_BYTES = 6 * MAX_ENTRY_BYTES + 1024
         const val MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
+        internal const val CHAT_INPUT_BYTES = 280
+        internal const val CHAT_PAGE_SIZE = 12
+        internal const val CHAT_MAX_MESSAGES = 256
         private val GENERATION = Regex("v-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
         // The library's default corruption handler deletes files. Preserve evidence and recovery options.
         private val PRESERVE_CORRUPTION = DatabaseErrorHandler { _, failure -> throw failure }
@@ -560,6 +680,7 @@ class VaultStore(val root: File) {
             "entries_modified" to "CREATE INDEX entries_modified ON entries(modified DESC,id)",
             "attachments_entry" to "CREATE INDEX attachments_entry ON attachments(entry_id)",
             "messages_conversation" to "CREATE INDEX messages_conversation ON messages(conversation_id,sequence)",
+            "chats" to "CREATE TABLE chats(number INTEGER PRIMARY KEY,conversation_id TEXT NOT NULL UNIQUE,draft TEXT NOT NULL,selected INTEGER NOT NULL CHECK(selected IN (0,1)))",
         )
     }
 }

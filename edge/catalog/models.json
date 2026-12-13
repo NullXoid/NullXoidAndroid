@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": 1,
+  "models": [
+    {
+      "id": "gemma-3-270m-q8",
+      "title": "Gemma 3 270M · Q8",
+      "repository": "litert-community/gemma-3-270m-it",
+      "revision": "9d2093270fb5aa49a986b49b5779d763dde7b630",
+      "filename": "gemma3-270m-it-q8.litertlm",
+      "bytes": 304005120,
+      "sha256": "757e9119fa5bd667a2774fb470ac4afcd3190a21c677f8e69a5d6bc908abdd63",
+      "license": "gemma",
+      "backend": "cpu"
+    },
+    {
+      "id": "gemma-3-1b-int4",
+      "title": "Gemma 3 1B · INT4",
+      "repository": "litert-community/Gemma3-1B-IT",
+      "revision": "6d54daa71cfbffba6b2843c08eeb1a27e7430bf0",
+      "filename": "gemma3-1b-it-int4.litertlm",
+      "bytes": 584417280,
+      "sha256": "1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be",
+      "license": "gemma",
+      "backend": "cpu"
+    }
+  ]
+}

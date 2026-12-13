@@ -56,18 +56,32 @@ jobs:
           java-version: '17'
       - name: Check import and inference lifecycle
         run: sh checks/run-host.sh
-      - name: Build Edge and run archive tests
+      - name: Check the compiled catalog against publisher-controlled metadata
+        run: |
+          python3 checks/generate-model-catalog.py --check
+          python3 checks/verify-publisher-catalog.py
+      - name: Build both apps and run JVM tests
         run: bash checks/gradle-ci.sh testDebugUnitTest assembleDebug assembleRelease
       - name: Verify packaged permissions, entry points and native runtime
         run: |
-          ./gradlew --console=plain -q dependencies --configuration releaseRuntimeClasspath > build/edge-dependencies.txt
+          ./gradlew --console=plain -q :dependencies --configuration releaseRuntimeClasspath > build/edge-dependencies.txt
           cat build/edge-dependencies.txt
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           for apk in build/outputs/apk/{debug,release}/*.apk; do
             python3 checks/check-apk.py "$analyzer" build/edge-dependencies.txt "$apk"
           done
+          for apk in downloader/build/outputs/apk/{debug,release}/*.apk; do
+            python3 checks/check-downloader-apk.py "$analyzer" "$apk"
+          done
+          python3 - <<'PYTEST'
+          import glob, xml.etree.ElementTree as ET
+          for path in sorted(glob.glob("**/test-results/testDebugUnitTest/TEST-*.xml", recursive=True)):
+              suite = ET.parse(path).getroot()
+              print("JVM", suite.get("name"), suite.get("tests"), "tests,", suite.get("failures"), "failures,", suite.get("errors"), "errors")
+          PYTEST
           mkdir -p build/verified
           cp build/outputs/apk/release/*-unsigned.apk build/verified/NullXoidEdge-unsigned.apk
+          cp downloader/build/outputs/apk/release/*-unsigned.apk build/verified/NullXoidModels-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Edge-unsigned-for-signing
@@ -116,9 +130,9 @@ jobs:
           if-no-files-found: error
 
   vault-device:
-    name: Synthetic Android vault recovery
+    name: Synthetic Android recovery and app boundaries
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     defaults:
       run:
         working-directory: edge
@@ -130,7 +144,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Build separate x86_64 instrumentation packages
+      - name: Check out the signed-identity M2 source for an in-place data migration
+        uses: actions/checkout@v4
+        with:
+          ref: 9d7004335c67bcdf5ccb06a0bd829405b8a37976
+          path: prior-vault
+          persist-credentials: false
+      - name: Build M2 upgrade fixtures under the same disposable debug signer
+        working-directory: prior-vault/edge
         run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
-      - name: Run synthetic recovery on a fresh Android emulator
-        run: bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh build/outputs/apk/debug/*.apk build/outputs/apk/androidTest/debug/*.apk
+      - name: Build separate x86_64 instrumentation packages
+        run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug :assembleDebugAndroidTest
+      - name: Verify recovery, upgrades and cross-app isolation on a fresh Android emulator
+        run: |
+          bash checks/on-disposable-avd.sh bash -euo pipefail -c '
+            bash checks/vault-device-check.sh build/outputs/apk/debug/*.apk build/outputs/apk/androidTest/debug/*.apk ../prior-vault/edge/build/outputs/apk/debug/*.apk ../prior-vault/edge/build/outputs/apk/androidTest/debug/*.apk
+            bash checks/model-device-check.sh build/outputs/apk/debug/*.apk build/outputs/apk/androidTest/debug/*.apk downloader/build/outputs/apk/debug/*.apk
+          '

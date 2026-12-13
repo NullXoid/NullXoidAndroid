@@ -23,6 +23,7 @@ public final class EdgeChecks {
         checkImports();
         checkLifecycle();
         checkStalledStop();
+        checkModelRemoval();
     }
 
     private static void checkImports() throws Exception {
@@ -204,11 +205,64 @@ public final class EdgeChecks {
             h.session.stop();
             h.clock.schedule(() -> {}, 100, TimeUnit.MILLISECONDS).get(3, TimeUnit.SECONDS);
             h.phase(STALLED);
+            require(!ModelStore.canDelete(h.session.view()), "stalled model deletable");
             h.session.select(new File("second"));
             stalled.output.ended(false);
             h.phase(STALLED);
             require(!stalled.closed && !h.events.contains("open second"), "unsafe stalled-engine reuse");
             System.out.println("PASS stalled native callback: process quarantined until explicit restart");
+        }
+    }
+
+    private static void checkModelRemoval() throws Exception {
+        Path dir = Files.createTempDirectory("edge-remove-");
+        byte[] bytes = "local synthetic weights".getBytes(StandardCharsets.UTF_8);
+        String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        var model = new ModelStore.Model("fixture", "fixture.litertlm", bytes.length, digest);
+        var store = new ModelStore(dir.toFile());
+        File installed = store.install(model, stream(bytes), () -> false, n -> {});
+        try (var h = new Harness(5000)) {
+            CountDownLatch load = new CountDownLatch(1);
+            h.worker.submit(() -> load.await(3, TimeUnit.SECONDS));
+            h.session.select(installed);
+            require(h.session.view().phase == LOADING, "expected pending native load");
+            reject(() -> store.delete(model, h.session));
+            load.countDown();
+            h.phase(READY);
+            reject(() -> store.delete(model, h.session));
+            Call running = h.run();
+            reject(() -> store.delete(model, h.session));
+            h.session.select(null);
+            h.phase(STOPPING);
+            require(h.session.view().selected == null, "desired selection cleared");
+            reject(() -> store.delete(model, h.session));
+            require(installed.exists() && !running.closed, "native model removed during cancellation");
+            running.output.ended(false);
+            h.phase(EMPTY);
+
+            h.session.select(installed);
+            h.phase(READY);
+            CountDownLatch unload = new CountDownLatch(1);
+            h.worker.submit(() -> unload.await(3, TimeUnit.SECONDS));
+            h.session.select(null);
+            require(h.session.view().phase == UNLOADING, "expected pending native release");
+            reject(() -> store.delete(model, h.session));
+            unload.countDown();
+            h.phase(EMPTY);
+            require(h.engines.get() == 0, "engine still mapped");
+            store.delete(model, h.session);
+            require(!installed.exists(), "released model survived deletion");
+            // Manual import after deletion uses the same verifier as the IPC handoff.
+            store.install(model, stream(bytes), () -> false, n -> {});
+            store.verifyInstalled(model);
+            store.retainAfterFailedNativeOpen();
+            reject(() -> store.delete(model, h.session));
+            require(installed.exists(), "unconfirmed native ownership allowed deletion");
+            System.out.println("PASS model management: reject deletion while loading, ready, generating, "
+                    + "stopping, unloading or after uncertain native open; delete after release; verified re-import");
+        } finally {
+            Files.deleteIfExists(installed.toPath());
+            Files.deleteIfExists(dir);
         }
     }
 }

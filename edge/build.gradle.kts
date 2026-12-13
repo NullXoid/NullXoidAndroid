@@ -13,13 +13,17 @@ android {
         applicationId = "com.nullxoid.android.edge"
         minSdk = 31
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
+        manifestPlaceholders["modelsPackage"] = "com.nullxoid.android.models"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += if (providers.gradleProperty("edgeEmulator").orNull == "true") "x86_64" else "arm64-v8a" }
     }
     buildTypes {
-        debug { applicationIdSuffix = ".testbuild" }
+        debug {
+            applicationIdSuffix = ".testbuild"
+            manifestPlaceholders["modelsPackage"] = "com.nullxoid.android.models.testbuild"
+        }
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -28,6 +32,7 @@ android {
     }
     // Share the nightly UI theme without linking its server, auth or application module.
     sourceSets.named("main") {
+        java.srcDir("shared/src/main/java")
         kotlin.directories += "src/main/java"
         kotlin.directories += "../app/src/main/java/com/nullxoid/android/ui/theme"
     }

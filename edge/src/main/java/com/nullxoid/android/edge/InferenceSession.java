@@ -1,6 +1,8 @@
 package com.nullxoid.android.edge;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executor;
@@ -34,6 +36,11 @@ public final class InferenceSession {
         void text(String delta);
         void ended(boolean failed);
     }
+    /** Private output never enters View, its observer or the sample transcript. */
+    public interface PrivateOutput {
+        void changed(String response);
+        void finished(boolean completed);
+    }
     public static final class View {
         public final Phase phase;
         public final File selected;
@@ -66,6 +73,9 @@ public final class InferenceSession {
     private String text = "";
     private String error = "";
     private ScheduledFuture<?> stopTimer;
+    private String pendingPrompt;
+    private String privateText = "";
+    private PrivateOutput privateOutput;
 
     public InferenceSession(Backend backend, Executor serialWorker, ScheduledExecutorService clock,
                             long stopTimeoutMs, Consumer<View> observer) {
@@ -102,12 +112,40 @@ public final class InferenceSession {
 
     public synchronized void run(Sample sample) {
         if (phase != Phase.READY) return;
+        begin(sample.prompt, null);
+    }
+
+    public synchronized boolean runPrivate(String prompt, PrivateOutput sink) {
+        if (phase != Phase.READY || prompt == null || prompt.isEmpty() || prompt.length() > 320) return false;
+        byte[] encoded = prompt.getBytes(StandardCharsets.UTF_8);
+        int length = encoded.length;
+        Arrays.fill(encoded, (byte) 0);
+        if (length > 320) return false;
+        begin(prompt, Objects.requireNonNull(sink));
+        return true;
+    }
+
+    private void begin(String prompt, PrivateOutput sink) {
         long id = ++sequence;
         active = id;
+        pendingPrompt = prompt;
+        privateOutput = sink;
         text = "";
         error = "";
         publish(Phase.GENERATING);
-        worker.execute(() -> start(id, sample));
+        worker.execute(() -> start(id));
+    }
+
+    public synchronized void stopPrivate() {
+        if (privateOutput != null) stop();
+    }
+
+    private void endPrivate(boolean completed) {
+        PrivateOutput sink = privateOutput;
+        privateOutput = null;
+        privateText = "";
+        pendingPrompt = null;
+        if (sink != null) sink.finished(completed);
     }
 
     public synchronized void stop() {
@@ -118,6 +156,7 @@ public final class InferenceSession {
         }
         long id = active;
         publish(Phase.STOPPING);
+        endPrivate(false);
         stopTimer = clock.schedule(() -> {
             synchronized (this) {
                 if (active == id && phase == Phase.STOPPING) stall();
@@ -141,6 +180,7 @@ public final class InferenceSession {
         error = "Native inference did not shut down safely. Close and reopen the prototype.";
         text = "";
         publish(Phase.STALLED);
+        endPrivate(false);
     }
 
     /** A separate timer can quarantine the engine even when a native open or close blocks. */
@@ -202,14 +242,19 @@ public final class InferenceSession {
         }
     }
 
-    private void start(long id, Sample sample) {
+    private void start(long id) {
         try {
             if (isGenerating(id)) turn = bounded(engine::newTurn);
-            if (!isGenerating(id)) {
+            String prompt;
+            synchronized (this) {
+                prompt = isGenerating(id) ? pendingPrompt : null;
+                pendingPrompt = null;
+            }
+            if (prompt == null) {
                 finish(id, false);
                 return;
             }
-            turn.start(sample.prompt, new Output() {
+            turn.start(prompt, new Output() {
                 @Override public void text(String delta) { append(id, delta); }
                 @Override public void ended(boolean failed) { worker.execute(() -> finish(id, failed)); }
             });
@@ -225,6 +270,14 @@ public final class InferenceSession {
 
     private synchronized void append(long id, String delta) {
         if (!isGenerating(id) || delta.isEmpty()) return;
+        if (privateOutput != null) {
+            int count = Math.min(delta.length(), 4096 - privateText.length());
+            if (count > 0) {
+                privateText += delta.substring(0, count);
+                privateOutput.changed(privateText);
+            }
+            return;
+        }
         int count = Math.min(delta.length(), 4096 - text.length());
         if (count > 0) {
             text += delta.substring(0, count);
@@ -252,6 +305,7 @@ public final class InferenceSession {
                 desired = null;
                 error = "Generation failed. Reload the model to try again.";
             }
+            endPrivate(!failed && phase == Phase.GENERATING);
             active = 0;
         }
         reconcile();

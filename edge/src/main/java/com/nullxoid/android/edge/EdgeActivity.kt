@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,7 +62,6 @@ class EdgeActivity : ComponentActivity() {
 
     override fun onStop() {
         edge.vault.background()
-        edge.session.select(null)
         super.onStop()
     }
 }
@@ -72,12 +72,34 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     val models by edge.models.collectAsState()
     val state = session ?: return
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
+    var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val model = ModelStore.CATALOG.find { it.sha256 == picking }
         picking = null
         if (model != null && uri != null) edge.importModel(model, uri)
     }
+    val downloader = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        edge.downloadResult(result.resultCode, result.data)
+    }
     val stalled = state.phase == InferenceSession.Phase.STALLED
+    val canManage = !stalled && picking == null && models.copying == null &&
+        models.requesting == null && models.deleting == null
+
+    val removingModel = ModelStore.CATALOG.find { it.sha256 == removing }
+    if (removingModel != null) {
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Delete ${removingModel.title} from Edge?") },
+            text = { Text("You can download or import this model again.") },
+            confirmButton = {
+                Button(enabled = canManage && ModelStore.canDelete(state), onClick = {
+                    removing = null
+                    edge.deleteModel(removingModel)
+                }) { Text("Delete model") }
+            },
+            dismissButton = { OutlinedButton(onClick = { removing = null }) { Text("Keep model") } },
+        )
+    }
 
     Scaffold { insets ->
         Column(
@@ -86,6 +108,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         ) {
             Text("NullXoid Edge", style = MaterialTheme.typography.headlineLarge)
             VaultPanel(activity, edge.vault)
+            PrivateChatPanel(edge.chat, edge.vault, state.phase)
             HorizontalDivider()
             Text("Models", style = MaterialTheme.typography.titleLarge)
             for (model in ModelStore.CATALOG) {
@@ -99,17 +122,25 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                             Text(if (models.percent == 100) "Verifying the private copy…" else "Importing · ${models.percent}%")
                             OutlinedButton(onClick = edge::cancelImport) { Text("Cancel import") }
                         }
-                        installed -> OutlinedButton(
-                            enabled = !stalled && !selected,
-                            onClick = { edge.session.select(edge.store.file(model)) },
-                        ) { Text(if (selected) "Selected" else "Load on CPU") }
-                        else -> OutlinedButton(
-                            enabled = !stalled && models.copying == null && picking == null,
-                            onClick = {
+                        installed -> {
+                            OutlinedButton(
+                                enabled = !stalled && models.deleting == null && !selected,
+                                onClick = { edge.selectModel(model) },
+                            ) { Text(if (selected) "Selected" else "Load on CPU") }
+                            OutlinedButton(
+                                enabled = canManage && ModelStore.canDelete(state),
+                                onClick = { removing = model.sha256 },
+                            ) { Text("Delete model") }
+                        }
+                        else -> {
+                            OutlinedButton(enabled = canManage, onClick = {
+                                edge.downloadModel(model) { downloader.launch(it) }
+                            }) { Text("Download with NullXoid Models") }
+                            OutlinedButton(enabled = canManage, onClick = {
                                 picking = model.sha256
                                 picker.launch(arrayOf("*/*"))
-                            },
-                        ) { Text("Import model file") }
+                            }) { Text("Import model file") }
+                        }
                     }
                 }
             }
@@ -142,7 +173,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                         enabled = state.phase == InferenceSession.Phase.GENERATING,
                     ) { Text("Stop") }
                     OutlinedButton(
-                        onClick = { edge.session.select(null) },
+                        onClick = { edge.selectModel(null) },
                         enabled = state.selected != null,
                     ) { Text("Unload") }
                 }

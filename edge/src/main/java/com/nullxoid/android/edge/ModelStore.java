@@ -1,5 +1,7 @@
 package com.nullxoid.android.edge;
 
+import com.nullxoid.android.models.shared.ModelCatalog;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -13,7 +15,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -42,14 +44,18 @@ public final class ModelStore {
         }
     }
 
-    public static final List<Model> CATALOG = Collections.unmodifiableList(Arrays.asList(
-            new Model("Gemma 3 270M · Q8", "gemma3-270m-it-q8.litertlm", 304005120L,
-                    "757e9119fa5bd667a2774fb470ac4afcd3190a21c677f8e69a5d6bc908abdd63"),
-            new Model("Gemma 3 1B · INT4", "gemma3-1b-it-int4.litertlm", 584417280L,
-                    "1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be")));
+    public static final List<Model> CATALOG;
+    static {
+        List<Model> models = new ArrayList<>();
+        for (ModelCatalog.Artifact artifact : ModelCatalog.MODELS) {
+            models.add(new Model(artifact.title, artifact.filename, artifact.bytes, artifact.sha256));
+        }
+        CATALOG = Collections.unmodifiableList(models);
+    }
 
     private static final long FREE_SPACE_RESERVE = 64L * 1024 * 1024;
     private final Path directory;
+    private volatile boolean failedNativeOpen;
 
     public ModelStore(File directory) {
         this.directory = directory.toPath();
@@ -62,6 +68,28 @@ public final class ModelStore {
     public boolean installed(Model model) {
         File file = file(model);
         return file.isFile() && file.length() == model.bytes;
+    }
+
+    public static boolean canDelete(InferenceSession.View state) {
+        return state.selected == null && (state.phase == InferenceSession.Phase.EMPTY
+                || state.phase == InferenceSession.Phase.FAILED);
+    }
+
+    // A native initializer that threw never returned a closeable engine to the session.
+    void retainAfterFailedNativeOpen() { failedNativeOpen = true; }
+
+    /** Install and cleanup use this store's monitor. Native selection uses the session monitor.
+     * EMPTY and FAILED acknowledge that both the native turn and engine have been released. */
+    public synchronized void delete(Model model, InferenceSession session) throws IOException {
+        synchronized (session) {
+            if (failedNativeOpen) {
+                throw new InvalidImport("Restart Edge before deleting models after a failed native load.");
+            }
+            if (!canDelete(session.view())) {
+                throw new IOException("Wait for the model to unload before deleting it.");
+            }
+            Files.deleteIfExists(file(model).toPath());
+        }
     }
 
     public synchronized void discardInterruptedCopies() throws IOException {
