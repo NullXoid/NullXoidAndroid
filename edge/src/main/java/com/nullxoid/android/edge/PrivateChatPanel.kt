@@ -67,11 +67,20 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
     val controls=idle && s.draftSaved
     val list=rememberLazyListState()
     var follow by remember(page.id,page.page) { mutableStateOf(true) }
-    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
-        if(scrolling) follow=!list.canScrollForward
-    } }
-    LaunchedEffect(page.id,page.page,page.messages.size,s.stream) {
-        if(follow && page.page==0) list.scrollToItem(page.messages.size.coerceAtLeast(0))
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving,hasLater) ->
+            if(moving) follow=!hasLater
+        }
+    }
+    LaunchedEffect(page.id,page.page,page.messages.size,s.stream,follow) {
+        if(follow && !list.isScrollInProgress && page.page==0) {
+            withFrameNanos { }
+            if(follow && !list.isScrollInProgress) {
+                val last=page.messages.size+1
+                val height=list.layoutInfo.visibleItemsInfo.lastOrNull { it.index==last }?.size ?: 0
+                list.scrollToItem(last,height)
+            }
+        }
     }
     Column(Modifier.fillMaxSize().padding(vertical=4.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -114,6 +123,7 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
                 if(page.page>0) TextButton(enabled=controls,onClick={chat.page(page.page-1)}) {Text("Later messages")}
             }
         }
+        if(!follow && page.page==0) TextButton(onClick={follow=true},modifier=Modifier.align(Alignment.End)) {Text("Latest messages")}
         HorizontalDivider()
         if(s.notice.isNotBlank()) Text(s.notice,style=MaterialTheme.typography.labelMedium)
         if(protection.message=="✓ Saved locally") Text(protection.message,style=MaterialTheme.typography.labelMedium)

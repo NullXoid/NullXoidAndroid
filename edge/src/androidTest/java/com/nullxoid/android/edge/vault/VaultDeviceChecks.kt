@@ -637,7 +637,9 @@ class VaultDeviceChecks {
                 draft = content.later,
                 saved = { chat.state.value.let { it.draftSaved && it.draft == content.later } },
                 seed = { db ->
-                    repeat(12) { db.commitEntry(null,"Observations from walk "+it) }
+                    val walks=listOf("A quiet street","Blue hour","Rain on the roof","A new sketch","By the water","The long way home",
+                        "Cloud study","An early start","Old tools","Window light","First frost","The path through the trees")
+                    for(title in walks) db.commitEntry(null,"I took the time to notice how the light changed on my walk.",title)
                     db.commitEntry(null,"Maybe I should take a shorter route next time. I want to leave more room for sketching.","Along the river")
                     val id=db.commitEntry(null,"I finished the little footbridge today. The cedar boards stayed dry after the rain. Maybe I should add a handrail next spring.","A bridge for the garden")
                     val conversation=db.chatPage()

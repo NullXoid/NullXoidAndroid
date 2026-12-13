@@ -6,6 +6,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import android.provider.Settings
 import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +41,7 @@ internal fun JournalTheme(p: JournalPrefs, content: @Composable () -> Unit) {
 }
 private fun date(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
 private fun dateLabel(ms: Long) = date(ms).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
-@Composable private fun Heading(text: String) = Text(text,Modifier.semantics { heading() },style=MaterialTheme.typography.headlineLarge)
+@Composable private fun Heading(text: String) = Text(text,Modifier.semantics { heading() },style=MaterialTheme.typography.headlineLarge.copy(fontFamily=FontFamily.Serif))
 
 @Composable
 internal fun JournalPage(edge: EdgeApplication,v: VaultView,editor: Boolean,editing:(Boolean)->Unit,
@@ -70,13 +73,11 @@ internal fun JournalPage(edge: EdgeApplication,v: VaultView,editor: Boolean,edit
 }
 
 @Composable private fun EntryPreview(entry: VaultEntry, open:()->Unit) {
-    TextButton(onClick=open,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),
-        contentPadding=PaddingValues(horizontal=0.dp,vertical=8.dp)) {
-        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-            entry.star?.let { Text("★  "+it.title,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary) }
-            if(entry.title.isNotBlank()) Text(entry.title,style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.onSurface)
-            Text(entry.body.take(180),maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurface)
-        }
+    Column(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=open).heightIn(min=48.dp)
+        .padding(horizontal=2.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        entry.star?.let { Text("★  "+it.title,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary) }
+        if(entry.title.isNotBlank()) Text(entry.title,style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.onSurface)
+        Text(entry.body.take(180),maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurface)
     }
     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
 }
@@ -147,7 +148,7 @@ private fun JournalEditor(edge: EdgeApplication,v: VaultView,back:()->Unit,discu
             val usable=!v.busy && !v.dirty
             if(v.dirty) Text("Save your edits to use this version with NullXoid.")
             Text("Recall permission",style=MaterialTheme.typography.titleMedium)
-            Text(if(e.recall) "Allowed for future recall" else if(e.conversations.isEmpty()) "Only you can read this entry" else "Shared in specific conversations")
+            Text(if(e.recall) "Allowed for future recall" else if(e.conversations.isEmpty()) "Private · excluded from recall" else "Shared in specific conversations")
             if(e.conversations.isNotEmpty()) Text("Shared with "+e.conversations.joinToString { "Chat "+it })
 
             TextButton(enabled=usable,onClick={edge.invalidateJournalWork(); edge.vault.journalChange("Entry kept private.") { it.policy(e.id,false) }}) { Text("Keep private") }

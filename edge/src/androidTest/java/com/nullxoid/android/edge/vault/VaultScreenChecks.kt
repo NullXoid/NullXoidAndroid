@@ -295,7 +295,7 @@ private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
     key(ui, KeyEvent.KEYCODE_BACK)
     bounds("Settings")
     rendered.choose("Search")
-    await("private search ready") { rendered.visible("Search your journal") }
+    await("private search ready") { rendered.visible("Milestones") }
     rendered.choose("Journal")
 }
 

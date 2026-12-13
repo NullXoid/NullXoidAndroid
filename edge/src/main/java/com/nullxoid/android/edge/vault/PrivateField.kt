@@ -70,7 +70,7 @@ internal fun PrivateField(label: String, value: String, secret: Boolean, enabled
     val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
     Column {
-        Text(label, style = MaterialTheme.typography.labelLarge)
+        if (value.isNotEmpty() && label != "Message") Text(label, style = MaterialTheme.typography.labelLarge)
         AndroidView(
             modifier = Modifier.fillMaxWidth(),
             factory = { PrivateEdit(it, secret, maxUtf8Bytes) },
