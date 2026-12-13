@@ -102,7 +102,7 @@ class VaultStore(val root: File) {
             if (id == null) {
                 check(number(db, "SELECT count(*) FROM entries") < MAX_ENTRIES) { "Entry limit reached" }
                 db.execSQL("INSERT INTO entries(id,body,modified) VALUES(?,?,?)",
-                    arrayOf(recordId, body, System.currentTimeMillis()))
+                    arrayOf<Any>(recordId, body, System.currentTimeMillis()))
             } else {
                 db.compileStatement("UPDATE entries SET body=?,modified=? WHERE id=?").use { statement ->
                     statement.bindString(1, body)
@@ -510,7 +510,8 @@ class VaultStore(val root: File) {
         }
 
     private fun syncDirectory(dir: File) {
-        val descriptor = Os.open(dir.path, OsConstants.O_RDONLY or OsConstants.O_DIRECTORY, 0)
+        check(dir.isDirectory)
+        val descriptor = Os.open(dir.path, OsConstants.O_RDONLY, 0)
         try { Os.fsync(descriptor) } finally { Os.close(descriptor) }
     }
 

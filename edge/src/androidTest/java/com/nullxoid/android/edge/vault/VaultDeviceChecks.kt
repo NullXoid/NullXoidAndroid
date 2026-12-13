@@ -147,7 +147,7 @@ class VaultDeviceChecks {
     }
 
     @Test fun deviceLockBlocksWrappingKey() {
-        val guard = context.getSystemService(KeyguardManager::class.java)
+        val guard = requireNotNull(context.getSystemService(KeyguardManager::class.java))
         check(guard.isDeviceSecure && guard.isDeviceLocked)
         val store = VaultStore(root)
         try {

@@ -113,7 +113,7 @@ install_pair() {
 }
 run_check() {
   local name=$1
-  if [[ "${2:-unlocked}" == locked ]]; then lock_device; else authenticate; fi
+  if [[ "${2:-unlocked}" == locked ]]; then lock_device || return 1; else authenticate || return 1; fi
   local code=0
   timeout 150 adb -s "$serial" shell am instrument -w -r -e class "$checks#$name" "$runner" \
     > "$scratch/instrument" 2>&1 || code=$?
@@ -133,11 +133,15 @@ PY
   then return 1; fi
   echo "PASS Android emulator: $name"
 }
+failures=()
+independent_check() {
+  if ! run_check "$@"; then failures+=("$1"); fi
+}
 
 echo "Emulator API $(prop ro.build.version.sdk), ABI $(prop ro.product.cpu.abi)"
 install_pair
 run_check prepareArchive
-run_check deviceLockBlocksWrappingKey locked
+independent_check deviceLockBlocksWrappingKey locked
 ad shell am force-stop "$app"
 run_check reopenAndLoseDeviceWrapper
 ad exec-out run-as "$app" cat files/ci-transfer/backup > "$scratch/backup"
@@ -156,10 +160,10 @@ for field in backup secret; do
 done
 run_check recoverAfterFreshInstall
 ad shell am force-stop "$app"
-run_check reopenRestoredAfterProcessDeath
-run_check migrateRealV1AndRejectCorruptDatabase
+independent_check reopenRestoredAfterProcessDeath
+independent_check migrateRealV1AndRejectCorruptDatabase
 printf '%s' "$pin" | ad shell -T "run-as $app sh -c 'umask 077; cat > files/ci-transfer/credential'"
-run_check nativePromptAndScreenLock
+independent_check nativePromptAndScreenLock
 
 # The canaries are unique to this synthetic run. Check device log buffers locally and discard
 # them with the private scratch directory. The archive is tested again independently of the app.
@@ -184,3 +188,7 @@ for name in ("logcat", "backup"):
             tail = block[-(max(map(len, patterns)) - 1):]
 print("PASS Android emulator: no fixture canaries in sampled app-private files, log buffers or exported archive")
 PY
+if (( ${#failures[@]} )); then
+  printf 'FAILED independent Android check: %s\n' "${failures[@]}"
+  exit 1
+fi
