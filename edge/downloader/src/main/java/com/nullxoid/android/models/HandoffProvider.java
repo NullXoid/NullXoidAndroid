@@ -33,6 +33,26 @@ public final class HandoffProvider extends ContentProvider {
     }
     static TransferStore.Spec spec(ModelCatalog.Artifact a) { return new TransferStore.Spec(a.bytes, a.sha256); }
 
+    private static void revoke(Context c, Uri uri) {
+        long identity = Binder.clearCallingIdentity();
+        try { c.revokeUriPermission(uri, READ); }
+        finally { Binder.restoreCallingIdentity(identity); }
+    }
+    static void revokeOffers(Context c, ModelCatalog.Artifact model) throws IOException {
+        synchronized (LOCK) {
+            SharedPreferences prefs = ledger(c);
+            SharedPreferences.Editor edits = prefs.edit();
+            for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
+                Delivery d = Delivery.decode(entry.getValue());
+                if (d != null && d.model == model && ModelProtocol.validNonce(entry.getKey())) {
+                    revoke(c, ModelProtocol.handoffUri(c.getPackageName(), model, entry.getKey()));
+                    edits.remove(entry.getKey());
+                }
+            }
+            if (!edits.commit()) throw new IOException("Cannot clear model offers");
+        }
+    }
+
     static Uri issue(Context c, ModelCatalog.Artifact a, String nonce, String recipient) throws IOException {
         String edge = ModelProtocol.edgePackage(c.getPackageName());
         if (!edge.equals(recipient) || !ModelProtocol.sameSigner(c, edge) || !ModelProtocol.validNonce(nonce)) {
@@ -47,7 +67,12 @@ public final class HandoffProvider extends ContentProvider {
             SharedPreferences.Editor editor = prefs.edit();
             for (Map.Entry<String, ?> e : prefs.getAll().entrySet()) {
                 Delivery d = Delivery.decode(e.getValue());
-                if (d == null || !d.active(boot, now)) editor.remove(e.getKey());
+                if (d == null || !d.active(boot, now)) {
+                    editor.remove(e.getKey());
+                    if (d != null && ModelProtocol.validNonce(e.getKey())) {
+                        revoke(c, ModelProtocol.handoffUri(c.getPackageName(), d.model, e.getKey()));
+                    }
+                }
                 else {
                     // The paired activity can be recreated after verification but before setResult.
                     if (e.getKey().equals(nonce)) {
@@ -91,9 +116,13 @@ public final class HandoffProvider extends ContentProvider {
         } catch (PackageManager.NameNotFoundException e) { throw new SecurityException("Unauthorized model reader"); }
         String nonce = uri.getPathSegments().get(1);
         Delivery delivery = Delivery.decode(ledger(c).getAll().get(nonce));
-        if (delivery == null || delivery.model != a || !edge.equals(delivery.recipient)
-                || !delivery.active(boot(c), SystemClock.elapsedRealtime())) {
+        if (delivery == null || delivery.model != a || !edge.equals(delivery.recipient)) {
             throw new SecurityException("Model offer unavailable");
+        }
+        if (!delivery.active(boot(c), SystemClock.elapsedRealtime())) {
+            revoke(c, uri);
+            ledger(c).edit().remove(nonce).apply();
+            throw new SecurityException("Model offer expired");
         }
     }
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
@@ -112,9 +141,11 @@ public final class HandoffProvider extends ContentProvider {
                 throw new FileNotFoundException("Model offer unavailable");
             }
             // Permission service calls run as the provider. The descriptor stays open for Edge.
-            long identity = Binder.clearCallingIdentity();
-            try { c.revokeUriPermission(uri, READ); }
-            finally { Binder.restoreCallingIdentity(identity); }
+            try { revoke(c, uri); }
+            catch (RuntimeException failure) {
+                try { fd.close(); } catch (IOException ignored) {}
+                throw failure;
+            }
             return fd;
         }
     }

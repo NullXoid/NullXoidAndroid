@@ -94,7 +94,7 @@ final class PinnedTransport implements TransferStore.Source, AutoCloseable {
         if (connection != null) connection.disconnect();
     }
     @Override public void close() {
-        Arrays.fill(token, '\0');
+        synchronized (token) { Arrays.fill(token, '\0'); }
         interrupt();
     }
     @Override public TransferStore.Response open(long offset, String validator) throws IOException {
@@ -120,7 +120,10 @@ final class PinnedTransport implements TransferStore.Source, AutoCloseable {
                     connection.setRequestProperty("If-Range", validator);
                 }
                 if (token.length > 0 && attachToken(target, artifact, hop)) {
-                    connection.setRequestProperty("Authorization", "Bearer " + new String(token));
+                    synchronized (token) {
+                        if (pause.get()) throw new TransferStore.Paused();
+                        connection.setRequestProperty("Authorization", "Bearer " + new String(token));
+                    }
                 }
                 int status = connection.getResponseCode();
                 if (redirect(status)) {

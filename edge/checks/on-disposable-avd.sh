@@ -9,11 +9,12 @@ name="edge_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
 image='system-images;android-35;google_apis;x86_64'
 sudo chmod a+rw /dev/kvm
 adb start-server
-emulator -accel-check
 if ! timeout 540 sdkmanager "$image" emulator > "$RUNNER_TEMP/edge-sdk.log" 2>&1; then
   tail -n 15 "$RUNNER_TEMP/edge-sdk.log"
   exit 1
 fi
+emulator -version
+emulator -accel-check
 printf 'no\n' | avdmanager create avd --name "$name" --package "$image" --device pixel_5
 df -h "$ANDROID_AVD_HOME"
 emulator -avd "$name" -port 5554 -memory 2048 -cores 2 -partition-size 2048 \

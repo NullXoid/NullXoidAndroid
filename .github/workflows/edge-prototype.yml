@@ -147,7 +147,7 @@ jobs:
       - name: Check out the signed-identity M2 source for an in-place data migration
         uses: actions/checkout@v4
         with:
-          ref: 9d7004335c67bcdf5ccb06a0bd829405b8a37976
+          ref: af6a056f5db41796244de27093ca0148ec8d9646
           path: prior-vault
           persist-credentials: false
       - name: Build M2 upgrade fixtures under the same disposable debug signer
@@ -158,6 +158,11 @@ jobs:
       - name: Verify recovery, upgrades and cross-app isolation on a fresh Android emulator
         run: |
           bash checks/on-disposable-avd.sh bash -euo pipefail -c '
-            bash checks/vault-device-check.sh build/outputs/apk/debug/*.apk build/outputs/apk/androidTest/debug/*.apk ../prior-vault/edge/build/outputs/apk/debug/*.apk ../prior-vault/edge/build/outputs/apk/androidTest/debug/*.apk
-            bash checks/model-device-check.sh build/outputs/apk/debug/*.apk build/outputs/apk/androidTest/debug/*.apk downloader/build/outputs/apk/debug/*.apk
+            status=0
+            echo "M2 recovery on a separate clean installation"
+            bash ../prior-vault/edge/checks/vault-device-check.sh ../prior-vault/edge/build/outputs/apk/debug/*.apk ../prior-vault/edge/build/outputs/apk/androidTest/debug/*.apk || status=1
+            echo "M3 install-in-place, recovery and model boundaries"
+            bash checks/vault-device-check.sh build/outputs/apk/debug/*.apk build/outputs/apk/androidTest/debug/*.apk ../prior-vault/edge/build/outputs/apk/debug/*.apk ../prior-vault/edge/build/outputs/apk/androidTest/debug/*.apk || status=1
+            bash checks/model-device-check.sh build/outputs/apk/debug/*.apk build/outputs/apk/androidTest/debug/*.apk downloader/build/outputs/apk/debug/*.apk || status=1
+            exit "$status"
           '

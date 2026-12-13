@@ -41,7 +41,9 @@ public final class DownloadActivity extends Activity {
     private Job job;
     private static final class Job {
         final AtomicBoolean pause = new AtomicBoolean();
+        final char[] credential;
         volatile PinnedTransport source;
+        Job(char[] credential) { this.credential = credential; }
     }
     private interface Work { String run(Job job) throws IOException; }
 
@@ -202,8 +204,11 @@ public final class DownloadActivity extends Activity {
         };
     }
     private void runTask(String initial, Work work) {
+        runTask(initial, new char[0], work);
+    }
+    private void runTask(String initial, char[] credential, Work work) {
         if (job != null) return;
-        Job current = new Job();
+        Job current = new Job(credential);
         job = current; controls(); status.setText(initial);
         FILES.execute(() -> {
             String message;
@@ -231,12 +236,15 @@ public final class DownloadActivity extends Activity {
             Arrays.fill(secret, '\0'); status.setText("Enter a valid Hugging Face read token or leave it blank."); return;
         }
         ModelCatalog.Artifact a = selected;
-        runTask("Checking model and space…", current -> {
+        runTask("Checking model and space…", secret, current -> {
             try (PinnedTransport source = new PinnedTransport(a, secret, current.pause)) {
                 current.source = source;
                 store.obtain(HandoffProvider.spec(a), source, current.pause, meter(current, a));
                 return "The model size and SHA-256 match the catalog.";
-            } finally { current.source = null; Arrays.fill(secret, '\0'); }
+            } finally {
+                current.source = null;
+                synchronized (secret) { Arrays.fill(secret, '\0'); }
+            }
         });
     }
     private void returnModel() {
@@ -244,6 +252,7 @@ public final class DownloadActivity extends Activity {
         ModelCatalog.Artifact a = selected;
         runTask("Checking the file for Edge…", current -> {
             if (!store.verifyCache(HandoffProvider.spec(a), current.pause, meter(current, a))) {
+                HandoffProvider.revokeOffers(this, a);
                 store.delete(HandoffProvider.spec(a));
                 throw new TransferStore.Problem("The cached model failed verification and was removed. Download it again.");
             }
@@ -266,12 +275,14 @@ public final class DownloadActivity extends Activity {
                 .setMessage("Any model already installed in Edge is stored separately.")
                 .setNegativeButton("Keep", null).setPositiveButton("Delete", (d, w) ->
                 runTask("Removing local copy…", current -> {
+                    HandoffProvider.revokeOffers(this, a);
                     store.delete(HandoffProvider.spec(a)); return "Downloader copy removed.";
                 })).show();
     }
     private void pauseJob() {
         Job current = job;
         if (current == null || !current.pause.compareAndSet(false, true)) return;
+        synchronized (current.credential) { Arrays.fill(current.credential, '\0'); }
         status.setText("Pausing…");
         PinnedTransport source = current.source;
         if (source != null) new Thread(source::interrupt, "model-transfer-pause").start();

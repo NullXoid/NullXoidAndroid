@@ -158,6 +158,16 @@ public final class TransferStoreTest {
         },new AtomicBoolean(),SILENT));
         assertEquals(10,low.partialBytes(SPEC)); assertFalse(low.completed(SPEC).exists());
     }
+    @Test public void rejectedIfRangeCanUseSpaceReclaimedByDiscardingOldPartial() throws Exception {
+        interruptPrefix(7);
+        long free = 2 * SPEC.bytes - 7 + TransferStore.FREE_RESERVE;
+        TransferStore tight = new TransferStore(tmp.getRoot(), dir -> free);
+        File f = tight.obtain(SPEC, (offset, validator) -> {
+            assertEquals(7, offset);
+            return full(DATA);
+        }, new AtomicBoolean(), SILENT);
+        assertArrayEquals(DATA, Files.readAllBytes(f.toPath()));
+    }
     @Test public void denialOrUnavailablePublisherNeverInstallsErrorBody() {
         for (int s : Arrays.asList(401,403,404,429,500)) {
             assertThrows(TransferStore.Problem.class, () -> get((o,e) -> response(s,DATA)));
