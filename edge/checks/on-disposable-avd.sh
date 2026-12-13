@@ -13,6 +13,10 @@ if ! timeout 540 sdkmanager "$image" emulator > "$RUNNER_TEMP/edge-sdk.log" 2>&1
   tail -n 15 "$RUNNER_TEMP/edge-sdk.log"
   exit 1
 fi
+# The hosted runner omits libpulse even for the emulator's -no-audio mode.
+sudo apt-get -qq -o Acquire::Retries=3 update
+sudo apt-get -qq -o Acquire::Retries=3 install --no-install-recommends \
+    libpulse0 libx11-xcb1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 libgl1
 emulator -version
 emulator -accel-check
 printf 'no\n' | avdmanager create avd --name "$name" --package "$image" --device pixel_5
