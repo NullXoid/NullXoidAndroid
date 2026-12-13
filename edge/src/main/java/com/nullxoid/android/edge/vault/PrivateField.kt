@@ -1,0 +1,82 @@
+package com.nullxoid.android.edge.vault
+
+import android.content.Context
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.viewinterop.AndroidView
+
+/** Retains normal accessible editing while excluding text from Android saved state and autofill. */
+private class PrivateEdit(context: Context, secret: Boolean) : EditText(context) {
+    var edited: (String) -> Unit = {}
+    private var replacing = false
+
+    init {
+        isSaveEnabled = false
+        isSaveFromParentEnabled = false
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+        freezesText = false
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+            if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+            if (secret) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NONE
+        if (secret) setSingleLine(true) else {
+            minLines = 3
+            maxLines = 8
+            gravity = Gravity.START or Gravity.TOP
+        }
+        filters = arrayOf(InputFilter.LengthFilter(if (secret) 128 else VaultController.MAX_NOTE_CHARS))
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                if (!replacing) edited(s?.toString().orEmpty())
+            }
+        })
+    }
+
+    fun show(value: String) {
+        if (text.contentEquals(value)) return
+        replacing = true
+        try {
+            setText(value)
+            setSelection(length())
+        } finally { replacing = false }
+    }
+}
+
+@Composable
+internal fun PrivateField(label: String, value: String, secret: Boolean, enabled: Boolean, changed: (String) -> Unit) {
+    val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+    Column {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        AndroidView(
+            modifier = Modifier.fillMaxWidth(),
+            factory = { PrivateEdit(it, secret) },
+            onReset = null,
+            onRelease = { input -> input.edited = {}; input.show("") },
+            update = { input ->
+                input.setTextColor(foreground)
+                input.setHintTextColor(muted)
+                input.hint = label
+                input.isEnabled = enabled
+                input.edited = changed
+                input.show(value)
+            }
+        )
+    }
+}

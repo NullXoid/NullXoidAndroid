@@ -4,6 +4,24 @@
 
 Xase installed the prototype on a physical phone and reported that everything worked as intended and that no bugs were observed during that testing. This is user-confirmed functional acceptance of M1. The report did not supply per-case results, timings, memory measurements, a security audit, or recovery/failure-path evidence. Those gates are tracked independently. M2 continues from branch head `51817f90df0354c3a065f65ebd7e09dcdc8e492e`, preserving the tested runtime at `6af3a92a9484a228758e3eca9a74d90bc1a41ff3`.
 
+## M2 vault checkpoint
+
+The owner-signed installation is **NullXoid Edge Vault**, package `com.nullxoid.android.edge`, version 0.2.0 (3). The prototype can stay installed with its model copies. The two identities and update instructions are in [SIGNING.md](SIGNING.md). The signing transition was built and verified before personal storage was enabled. [Signing continuity check](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49136069644)
+
+The vault now has device-authenticated setup and unlock, manual lock, a protected entry editor with encrypted drafts, and portable export and restore. SQLCipher holds entry text, timestamps, draft bodies, messages, attachments, filenames and indexes. Models stay in their own private directory. The Android screen-lock policy, backup format, recovery steps and migration behavior are in [VAULT.md](VAULT.md).
+
+The owner's phone report above covers the prototype. The M2 test suite uses synthetic records and a disposable installation with a separate application ID. Formal device-specific biometric changes, manufacturer transfer behavior, traffic attribution and physical-phone performance require separate measurements.
+
+## Remaining roadmap
+
+| Milestone | Deliverable |
+| --- | --- |
+| M3 | Separate model downloader, reviewed catalog, resumable transfer, verified handoff, model management and protected local chat. |
+| M4 | Encrypted journal search, user-approved recall, editable persona and correction/deletion propagation. |
+| M5 | Local transcription, protected capture and offline readback. |
+| M6 | Private planning and reminders, scoped external calendars and validated actions. |
+| M7 | Companion regression, real-device privacy and performance evidence, migrations and release-readiness review. |
+
 ## Historical M1 checkpoint
 
 The prototype imports a local Gemma bundle, verifies and installs it in app-private storage, and offers two built-in prompts for native CPU inference. Its screen has controls to stop, run a fresh turn, switch installed models and unload. Backgrounding clears the response and requests teardown. The only content a user can enter is a model selection. Journal entries and free-form chat belong to the vault milestone.

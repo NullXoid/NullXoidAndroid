@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.nullxoid.android.edge.vault.VaultPanel
 import com.nullxoid.android.ui.theme.NullXoidTheme
 
 class EdgeActivity : ComponentActivity() {
@@ -39,7 +40,7 @@ class EdgeActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             NullXoidTheme {
-                EdgeScreen(edge) {
+                EdgeScreen(this, edge) {
                     finishAndRemoveTask()
                     // User-selected recovery after an unacknowledged native operation.
                     Process.killProcess(Process.myPid())
@@ -48,14 +49,25 @@ class EdgeActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        edge.vault.foreground()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        edge.vault.interacted()
+    }
+
     override fun onStop() {
+        edge.vault.background()
         edge.session.select(null)
         super.onStop()
     }
 }
 
 @Composable
-private fun EdgeScreen(edge: EdgeApplication, closeStalledProcess: () -> Unit) {
+private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, closeStalledProcess: () -> Unit) {
     val session by edge.state.collectAsState()
     val models by edge.models.collectAsState()
     val state = session ?: return
@@ -73,7 +85,8 @@ private fun EdgeScreen(edge: EdgeApplication, closeStalledProcess: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("NullXoid Edge", style = MaterialTheme.typography.headlineLarge)
-            Text("Run a sample prompt on your phone. This prototype keeps the response in memory.")
+            VaultPanel(activity, edge.vault)
+            HorizontalDivider()
             Text("Models", style = MaterialTheme.typography.titleLarge)
             for (model in ModelStore.CATALOG) {
                 val installed = model.sha256 in models.installed

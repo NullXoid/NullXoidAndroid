@@ -1,9 +1,15 @@
 package com.nullxoid.android.edge
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import com.nullxoid.android.edge.vault.VaultController
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -33,6 +39,7 @@ private class ImportRequest {
 }
 
 class EdgeApplication : Application() {
+    internal val vault by lazy { VaultController(this) { session.select(null) } }
     internal val store by lazy { ModelStore(File(noBackupFilesDir, "models")) }
     private val sessionState = MutableStateFlow<InferenceSession.View?>(null)
     internal val state = sessionState.asStateFlow()
@@ -50,6 +57,17 @@ class EdgeApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        val screenOff = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_SCREEN_OFF) vault.screenOff()
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(screenOff, filter)
+        }
         sessionState.value = session.view()
         io.launch {
             try {

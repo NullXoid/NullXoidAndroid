@@ -1,0 +1,9 @@
+# Android installation identities
+
+The M1 prototype installs as `com.nullxoid.android.edge.prototype`. Its runner-generated Android debug certificate has SHA-256 `04dcb1c413b99c0a90adbf56dd820270f32bca691550a044436f53096bd18d8e`. The original ephemeral runner's private key was not retained by the build. Android requires signing continuity for an in-place update.
+
+The personal-data build has a separate ID, `com.nullxoid.android.edge`. Install its owner-signed APK alongside the prototype. Its launcher label is **NullXoid Edge Vault**. Android allocates it a separate private directory and UID. Your existing installation and imported weights stay available in the prototype. Select the original licensed model file from Downloads to import it into the new installation. A source file that has already been removed from Downloads can be obtained again from its publisher. No app-data copying or automatic uninstall is part of this transition.
+
+The repository owner's existing Android signing credentials supply the durable certificate, SHA-256 `67c1a0b4f47e9937a18e687d45b1fbc5d5936f3a50422deb6e7a3d820fcb53ab`. The feature workflow checks that public fingerprint and signs only the validated non-debuggable APK in a separate job without a project checkout. Future versions retain the owner certificate and package ID and increment the version code. The owner should retain the original keystore and its passwords in their existing secure backup. Debug/instrumentation builds use the distinct `.testbuild` ID.
+
+Install the owner APK using the Android package installer or `adb -d install -r NullXoidEdge.apk`. Subsequent owner builds update the same package. If Android reports a signer conflict, stop and compare the APK's signing certificate with `apksigner verify --print-certs NullXoidEdge.apk`. Keep the existing data installation until a verified backup is available.

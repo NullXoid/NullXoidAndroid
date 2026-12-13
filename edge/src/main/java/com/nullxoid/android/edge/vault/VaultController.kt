@@ -1,0 +1,569 @@
+package com.nullxoid.android.edge.vault
+
+import android.app.Application
+import android.app.KeyguardManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.net.Uri
+import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.activity.ComponentActivity
+import java.io.File
+import java.io.InterruptedIOException
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+
+internal enum class VaultPhase { HIDDEN, CHECKING, NEW, LOCKED, OPEN }
+internal enum class BackupStep { NONE, FIRST_BACKUP, SHOW_KEY, VERIFY_KEY, RESTORE_KEY }
+internal enum class VaultPicker { IMPORT, EXPORT }
+internal data class NoteDraft(val id: String? = null, val body: String = "") {
+    fun encode(): String = if (id == null && body.isEmpty()) "" else
+        JSONObject().apply { put("v", 1); put("id", id ?: JSONObject.NULL); put("body", body) }.toString()
+
+    companion object {
+        fun decode(encoded: String, entries: List<VaultEntry>): NoteDraft {
+            if (encoded.isEmpty()) return NoteDraft()
+            val json = JSONObject(encoded)
+            require(json.getInt("v") == 1)
+            val id = if (json.isNull("id")) null else json.getString("id")
+            return if (id == null || entries.any { it.id == id }) NoteDraft(id, json.getString("body"))
+            else NoteDraft()
+        }
+    }
+}
+
+internal data class VaultView(
+    val phase: VaultPhase = VaultPhase.HIDDEN,
+    val epoch: Long = 0,
+    val exists: Boolean = false,
+    val busy: Boolean = false,
+    val entries: List<VaultEntry> = emptyList(),
+    val draft: NoteDraft = NoteDraft(),
+    val step: BackupStep = BackupStep.NONE,
+    val revealedKey: String = "",
+    val provider: String = "",
+    val message: String = "",
+    val timeout: Int = 60,
+) {
+    val dirty: Boolean get() = draft.body != (entries.firstOrNull { it.id == draft.id }?.body ?: "")
+}
+
+/** Main-thread lifecycle and UI commands. SQL/Keystore have one serial worker; provider I/O is separate. */
+class VaultController(val app: Application, val onLock: () -> Unit) {
+    private val main = Handler(Looper.getMainLooper())
+    private val db = Executors.newSingleThreadExecutor()
+    private val files = Executors.newFixedThreadPool(2)
+    private val store = VaultStore(File(app.noBackupFilesDir, "vault"))
+    private val transfers = File(app.noBackupFilesDir, "vault-transfers")
+    private val keys = DeviceKeyring()
+    private val keyguard = app.getSystemService(KeyguardManager::class.java)
+    private val prefs = app.getSharedPreferences("vault-policy", 0)
+    private var timeout = prefs.getInt("lock-seconds", 60).takeIf { it in listOf(0, 60, 300) } ?: 60
+    private val states = MutableStateFlow(VaultView(timeout = timeout))
+    internal val state = states.asStateFlow()
+    private val isOpen = MutableStateFlow(false)
+    val unlocked: StateFlow<Boolean> = isOpen.asStateFlow()
+    private val gate = Any()
+    @Volatile private var epoch = 0L
+    @Volatile private var visible = false
+    @Volatile private var authorized = false
+    private var existing = false
+    private var deadline = 0L
+    private val timer = Runnable { checkDeadline() }
+    private var auth: PendingAuth? = null
+    private var picking: VaultPicker? = null
+    private var selection: Pair<VaultPicker, Uri>? = null
+    private var target: Uri? = null
+    private var exportSecret: ByteArray? = null
+    private var transfer: VaultTransfer? = null
+    private val draftSlot = AtomicReference<NoteDraft?>()
+    private var draftScheduled = false // guarded by draftSlot monitor
+
+    private class PendingAuth(val ok: () -> Unit, val discard: () -> Unit) {
+        val signal = CancellationSignal()
+        var passed = false
+    }
+
+    init {
+        // Only exports produced by VaultArchive are staged here.
+        db.execute {
+            transfers.mkdirs()
+            transfers.listFiles()?.filter { it.name.startsWith("archive-") }?.forEach { it.delete() }
+        }
+    }
+
+    fun foreground() {
+        if (visible) return
+        if (deadline != 0L && SystemClock.elapsedRealtime() >= deadline) lock()
+        visible = true
+        if (keyguard.isDeviceLocked || authorized && !keyguard.isDeviceSecure) {
+            if (auth == null) lock()
+            return
+        }
+        if (auth?.passed == true) { resumeAuthentication(); return }
+        if (auth != null) {
+            states.value = emptyView(if (existing) VaultPhase.LOCKED else VaultPhase.NEW).copy(busy = true)
+            return
+        }
+        states.value = emptyView(VaultPhase.CHECKING)
+        if (authorized) {
+            interacted()
+            refresh(epoch)
+        } else {
+            discover()
+        }
+    }
+
+    fun background() {
+        if (!visible) return
+        synchronized(gate) { visible = false; epoch++ }
+        store.cancelPendingIO()
+        isOpen.value = false
+        states.value = emptyView(VaultPhase.HIDDEN)
+        onLock()
+        cancelTransfer()
+        forgetBackup()
+        if (authorized) {
+            if (timeout == 0) lock() else armTimer(timeout)
+        } else if (auth != null) {
+            // The system credential prompt can temporarily cover the activity.
+            armTimer(60)
+        } else {
+            db.execute { store.close() }
+        }
+    }
+
+    fun screenOff() {
+        picking = null
+        selection = null
+        lock()
+    }
+
+    fun interacted() {
+        if (visible && authorized) armTimer(if (timeout == 0) 60 else timeout)
+    }
+
+    internal fun setTimeout(seconds: Int) {
+        if (!isOpen.value || seconds !in listOf(0, 60, 300)) return
+        timeout = seconds
+        prefs.edit().putInt("lock-seconds", seconds).apply()
+        states.value = states.value.copy(timeout = seconds)
+        interacted()
+    }
+
+    private fun armTimer(seconds: Int) {
+        deadline = SystemClock.elapsedRealtime() + seconds * 1000L
+        main.removeCallbacks(timer)
+        main.postDelayed(timer, seconds * 1000L)
+    }
+
+    private fun checkDeadline() {
+        val remaining = deadline - SystemClock.elapsedRealtime()
+        if (deadline == 0L) return
+        if (remaining > 0) main.postDelayed(timer, remaining) else lock()
+    }
+
+    fun lock() {
+        synchronized(gate) { epoch++; authorized = false }
+        store.cancelPendingIO()
+        main.removeCallbacks(timer)
+        deadline = 0L
+        isOpen.value = false
+        states.value = emptyView(if (visible) VaultPhase.LOCKED else VaultPhase.HIDDEN)
+        onLock()
+        val previous = auth
+        auth = null
+        previous?.signal?.cancel()
+        previous?.discard?.invoke()
+        cancelTransfer()
+        forgetBackup()
+        selection = null
+        db.execute { store.close() }
+        if (visible) discover()
+    }
+
+    private fun emptyView(phase: VaultPhase) =
+        VaultView(phase = phase, epoch = epoch, timeout = timeout, exists = existing)
+
+    private fun live(ticket: Long): Boolean =
+        ticket == epoch && visible && keyguard.isDeviceSecure && !keyguard.isDeviceLocked
+
+    private fun discover() {
+        val ticket = epoch
+        db.execute {
+            // A malformed vault should offer recovery rather than a second setup.
+            val found = try { store.exists() } catch (_: Exception) { true }
+            main.post {
+                if (ticket == epoch && visible && !authorized && auth == null) {
+                    existing = found
+                    states.value = emptyView(if (found) VaultPhase.LOCKED else VaultPhase.NEW)
+                    consumeSelection()
+                }
+            }
+        }
+    }
+
+    private fun authenticate(activity: ComponentActivity, action: String, discard: () -> Unit = {}, ok: () -> Unit) {
+        if (!visible || auth != null || activity.isFinishing || activity.isDestroyed) { discard(); return }
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (!keyguard.isDeviceSecure ||
+            app.getSystemService(BiometricManager::class.java).canAuthenticate(authenticators) !=
+            BiometricManager.BIOMETRIC_SUCCESS) {
+            discard()
+            message("Enable a secure screen lock on this phone, then try again.")
+            return
+        }
+        val pending = PendingAuth(ok, discard)
+        auth = pending
+        states.value = states.value.copy(busy = true, message = "")
+        try {
+            val prompt = BiometricPrompt.Builder(activity).setTitle(action)
+                .setAllowedAuthenticators(authenticators).build()
+            prompt.authenticate(pending.signal, activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    if (auth !== pending) return
+                    pending.passed = true
+                    if (visible) resumeAuthentication()
+                }
+                override fun onAuthenticationError(code: Int, error: CharSequence) {
+                    if (auth !== pending) return
+                    auth = null
+                    pending.discard()
+                    if (visible) message("Device authentication did not finish.")
+                }
+            })
+        } catch (_: Exception) {
+            if (auth === pending) { auth = null; pending.discard() }
+            message("Device authentication is unavailable.")
+        }
+    }
+
+    private fun resumeAuthentication() {
+        val pending = auth ?: return
+        if (!pending.passed || !visible || keyguard.isDeviceLocked) return
+        auth = null
+        main.removeCallbacks(timer)
+        deadline = 0L
+        pending.ok()
+    }
+
+    internal fun unlock(activity: ComponentActivity, create: Boolean) {
+        if (states.value.busy || authorized || create == existing) return
+        authenticate(activity, if (create) "Set up NullXoid vault" else "Unlock NullXoid vault") {
+            val ticket = epoch
+            states.value = emptyView(if (create) VaultPhase.NEW else VaultPhase.LOCKED).copy(busy = true)
+            db.execute {
+                var master: ByteArray? = null
+                var wrapper: ByteArray? = null
+                try {
+                    if (!live(ticket)) return@execute
+                    if (create) {
+                        check(!store.exists())
+                        val fresh = ByteArray(32).also(SecureRandom()::nextBytes)
+                        master = fresh
+                        wrapper = keys.wrapNew(fresh)
+                        if (!live(ticket)) throw InterruptedIOException()
+                        store.create(fresh, wrapper)
+                    } else {
+                        val plain = keys.unwrap(store.wrappedKey())
+                        master = plain
+                        if (!live(ticket)) throw InterruptedIOException()
+                        store.open(plain)
+                    }
+                    presentOpen(ticket, if (create) BackupStep.FIRST_BACKUP else BackupStep.NONE)
+                } catch (_: Exception) {
+                    wrapper?.let { retireIfUnused(it) }
+                    store.close()
+                    failure(ticket, if (create) "Could not create the vault. Check the screen lock and free storage."
+                    else "Could not unlock. If the device key changed, restore an encrypted backup.")
+                } finally {
+                    master?.fill(0)
+                }
+            }
+        }
+    }
+
+    private fun presentOpen(ticket: Long, step: BackupStep = BackupStep.NONE, notice: String = "") {
+        if (!live(ticket)) return
+        val entries = store.entries()
+        val draft = NoteDraft.decode(store.readDraft(), entries)
+        val recoveryStep = if (step == BackupStep.NONE && !store.recoveryAcknowledged())
+            BackupStep.FIRST_BACKUP else step
+        main.post {
+            if (live(ticket)) {
+                existing = true
+                authorized = true
+                isOpen.value = true
+                states.value = emptyView(VaultPhase.OPEN).copy(entries = entries, draft = draft, step = recoveryStep, message = notice)
+                interacted()
+                consumeSelection()
+            }
+        }
+    }
+
+    private fun refresh(ticket: Long) {
+        db.execute {
+            if (!live(ticket) || !authorized) return@execute
+            try { presentOpen(ticket) }
+            catch (_: Exception) {
+                main.post { if (live(ticket)) { lock(); message("The vault could not be read.") } }
+            }
+        }
+    }
+
+    private fun failure(ticket: Long, text: String) {
+        main.post { if (live(ticket)) message(text) }
+    }
+
+    private fun message(text: String) {
+        states.value = states.value.copy(busy = false, message = text)
+    }
+
+    internal fun draft(id: String?, text: String) {
+        if (!isOpen.value || states.value.busy || text.length > MAX_NOTE_CHARS) return
+        interacted()
+        val value = NoteDraft(id, text)
+        states.value = states.value.copy(draft = value, message = "")
+        synchronized(draftSlot) {
+            draftSlot.set(value)
+            if (draftScheduled) return
+            draftScheduled = true
+        }
+        val ticket = epoch
+        db.execute {
+            while (true) {
+                val next = synchronized(draftSlot) {
+                    draftSlot.getAndSet(null).also { if (it == null) draftScheduled = false }
+                } ?: break
+                // Accepted edits are committed to the encrypted DB before a queued close.
+                try { store.saveDraft(next.encode()) }
+                catch (_: Exception) { failure(ticket, "Draft could not be saved.") }
+            }
+        }
+    }
+
+    internal fun commitEntry() {
+        val value = states.value.draft
+        if (value.body.isBlank()) return
+        change("Entry saved.") { store.commitEntry(value.id, value.body) }
+    }
+
+    internal fun deleteEntry(id: String) { change("Entry deleted.") { store.deleteEditedEntry(id) } }
+
+    private fun change(notice: String, operation: () -> Unit) {
+        if (!isOpen.value || states.value.busy) return
+        val ticket = epoch
+        states.value = states.value.copy(busy = true, message = "")
+        db.execute {
+            if (!live(ticket)) return@execute
+            try { operation(); presentOpen(ticket, notice = notice) }
+            catch (_: Exception) { failure(ticket, "The change could not be saved.") }
+        }
+    }
+
+    /** Caller supplies a short DB operation. A lock invalidates unscheduled work and the result. */
+    internal fun withUnlockedStore(operation: (VaultStore) -> Unit, done: (Boolean) -> Unit) {
+        if (!isOpen.value || states.value.busy) { done(false); return }
+        val ticket = epoch
+        db.execute {
+            val success = try {
+                if (!live(ticket) || !authorized) false else { operation(store); true }
+            } catch (_: Exception) { false }
+            main.post { done(success && live(ticket) && isOpen.value) }
+        }
+    }
+
+    internal fun continueWithoutBackup() {
+        change("") { store.acknowledgeRecovery() }
+    }
+
+    internal fun preparePicker(kind: VaultPicker): Boolean {
+        if (states.value.busy || picking != null || kind == VaultPicker.EXPORT && !isOpen.value) return false
+        forgetBackup()
+        picking = kind
+        return true
+    }
+
+    internal fun pickerUnavailable(kind: VaultPicker) {
+        if (picking == kind) {
+            picking = null
+            message("No document provider is available.")
+        }
+    }
+
+    internal fun picked(kind: VaultPicker, uri: Uri?) {
+        if (picking != kind) return
+        picking = null
+        if (uri?.scheme != "content") return
+        selection = kind to uri
+        if (visible) consumeSelection()
+    }
+
+    private fun consumeSelection() {
+        val (kind, uri) = selection ?: return
+        if (states.value.phase in listOf(VaultPhase.HIDDEN, VaultPhase.CHECKING)) return
+        selection = null
+        if (kind == VaultPicker.EXPORT && !isOpen.value) {
+            message("Unlock the vault and choose the export destination again.")
+            return
+        }
+        target = uri
+        if (kind == VaultPicker.IMPORT) {
+            states.value = states.value.copy(step = BackupStep.RESTORE_KEY, provider = uri.authority.orEmpty(), message = "")
+        } else {
+            val secret = VaultArchive.newSecret()
+            exportSecret = secret
+            states.value = states.value.copy(step = BackupStep.SHOW_KEY, revealedKey = VaultArchive.formatSecret(secret),
+                provider = uri.authority.orEmpty(), message = "")
+        }
+    }
+
+    internal fun recordedKey() {
+        if (isOpen.value && exportSecret != null) {
+            states.value = states.value.copy(step = BackupStep.VERIFY_KEY, revealedKey = "", message = "")
+        }
+    }
+
+    private fun forgetBackup() {
+        exportSecret?.fill(0)
+        exportSecret = null
+        target = null
+    }
+
+    internal fun dismissBackup() {
+        forgetBackup()
+        states.value = states.value.copy(step = BackupStep.NONE, revealedKey = "", provider = "", message = "")
+    }
+
+    internal fun export(typed: String) {
+        if (!isOpen.value || states.value.busy || states.value.step != BackupStep.VERIFY_KEY) return
+        val secret = exportSecret ?: return
+        val confirmation = try { VaultArchive.parseSecret(typed) } catch (_: Exception) { null }
+        val matches = confirmation != null && MessageDigest.isEqual(secret, confirmation)
+        confirmation?.fill(0)
+        if (!matches) { message("The recovery key did not match. Check your saved copy."); return }
+        val uri = target ?: return
+        val copy = secret.copyOf()
+        dismissBackup()
+        val ticket = epoch
+        val job = VaultTransfer()
+        transfer = job
+        states.value = states.value.copy(busy = true)
+        db.execute {
+            var stage: File? = null
+            try {
+                check(live(ticket))
+                val temp = temporaryArchive()
+                stage = temp
+                temp.outputStream().use { store.backup(it, copy) }
+                if (!live(ticket)) throw InterruptedIOException()
+                files.execute {
+                    try {
+                        job.write(app, uri, temp) { live(ticket) }
+                        db.execute {
+                            if (live(ticket)) {
+                                // Export already succeeded even if the user's local acknowledgement cannot be saved.
+                                runCatching { store.acknowledgeRecovery() }
+                                completeTransfer(ticket, job, "Encrypted backup saved.")
+                            }
+                        }
+                    } catch (_: Exception) {
+                        completeTransfer(ticket, job, "Export did not finish. Choose a new destination and retry.")
+                    } finally { temp.delete() }
+                }
+                stage = null // The transfer worker now owns the file.
+            } catch (_: Exception) {
+                completeTransfer(ticket, job, "The encrypted backup could not be created.")
+            } finally { stage?.delete(); copy.fill(0) }
+        }
+    }
+
+    internal fun restore(activity: ComponentActivity, typed: String) {
+        if (states.value.busy || states.value.step != BackupStep.RESTORE_KEY) return
+        val uri = target ?: return
+        val secret = try { VaultArchive.parseSecret(typed) } catch (_: Exception) {
+            message("Enter the recovery key supplied when this backup was created."); return
+        }
+        dismissBackup()
+        // The picker result contains no grant to use the phone's vault key.
+        authenticate(activity, "Authorize vault recovery", { secret.fill(0) }) {
+            restoreFromProvider(uri, secret)
+        }
+    }
+
+    private fun restoreFromProvider(uri: Uri, secret: ByteArray) {
+        val ticket = synchronized(gate) { ++epoch }
+        states.value = emptyView(if (existing) VaultPhase.LOCKED else VaultPhase.NEW).copy(busy = true)
+        isOpen.value = false
+        onLock()
+        val job = VaultTransfer()
+        transfer = job
+        // Drain previously accepted drafts. The store's restore then runs on a separate worker so
+        // a stalled document provider cannot hold a queued privacy lock or database close hostage.
+        db.execute { files.execute {
+            var freshWrapper: ByteArray? = null
+            val oldWrapper = try { if (store.exists()) store.wrappedKey() else null } catch (_: Exception) { null }
+            try {
+                check(live(ticket))
+                job.read(app, uri, { live(ticket) }) { source ->
+                    store.restore(source, secret, { newKey ->
+                        check(live(ticket))
+                        keys.wrapNew(newKey).also { freshWrapper = it }
+                    }, { promote ->
+                        synchronized(gate) {
+                            check(live(ticket))
+                            promote()
+                        }
+                    })
+                }
+                oldWrapper?.let { retireIfUnused(it) }
+                runCatching { if (live(ticket)) store.acknowledgeRecovery() }
+                presentOpen(ticket, notice = "Backup restored. This phone now protects the vault.")
+            } catch (_: Exception) {
+                freshWrapper?.let { retireIfUnused(it) }
+                if (live(ticket) && authorized) {
+                    try { presentOpen(ticket, notice = "Restore failed. The existing vault was kept.") }
+                    catch (_: Exception) { main.post { if (live(ticket)) { lock(); message("Restore failed. Unlock the existing vault or retry recovery.") } } }
+                } else {
+                    failure(ticket, "Restore failed. Check the recovery key and backup file.")
+                }
+            } finally {
+                secret.fill(0)
+                main.post { if (transfer === job) transfer = null }
+            }
+        } }
+    }
+
+    private fun retireIfUnused(wrapper: ByteArray) {
+        // When the active index itself cannot be read, keep the key for later recovery.
+        try {
+            if (!store.exists() || !wrapper.contentEquals(store.wrappedKey())) keys.retire(wrapper)
+        } catch (_: Exception) { }
+    }
+
+    private fun temporaryArchive(): File {
+        check(transfers.exists() || transfers.mkdirs())
+        return File.createTempFile("archive-", ".tmp", transfers)
+    }
+
+    private fun completeTransfer(ticket: Long, job: VaultTransfer, notice: String) {
+        main.post { if (transfer === job) { transfer = null; if (live(ticket)) message(notice) } }
+    }
+
+    private fun cancelTransfer() {
+        val job = transfer ?: return
+        transfer = null
+        job.cancel()
+    }
+
+    companion object { const val MAX_NOTE_CHARS = 16_384 }
+}

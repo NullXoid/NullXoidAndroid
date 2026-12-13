@@ -13,9 +13,10 @@ android {
         applicationId = "com.nullxoid.android.edge"
         minSdk = 31
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2-vault"
-        ndk { abiFilters += "arm64-v8a" }
+        versionCode = 3
+        versionName = "0.2.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += if (providers.gradleProperty("edgeEmulator").orNull == "true") "x86_64" else "arm64-v8a" }
     }
     buildTypes {
         debug { applicationIdSuffix = ".testbuild" }
@@ -35,6 +36,13 @@ android {
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
 dependencies {
+    implementation("net.zetetic:sqlcipher-android:4.21.0@aar")
+    implementation("androidx.sqlite:sqlite:2.7.0")
+    implementation("com.nimbusds:nimbus-jose-jwt:10.11.1")
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:rules:1.6.1")
     implementation(platform("androidx.compose:compose-bom:2025.05.00"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.material3:material3")

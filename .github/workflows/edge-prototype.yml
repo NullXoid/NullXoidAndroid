@@ -30,13 +30,14 @@ jobs:
           set -euo pipefail
           if [[ -z "$SIGN_STORE" || -z "$SIGN_PASS" || -z "$SIGN_ALIAS" ]]; then
             echo "The repository owner signing identity is unavailable in this job."
-            exit 0
+            exit 1
           fi
           umask 077
           keyfile=$(mktemp)
           trap 'rm -f "$keyfile"' EXIT
           printf '%s' "$SIGN_STORE" | base64 --decode > "$keyfile"
           digest=$(keytool -exportcert -keystore "$keyfile" -storepass:env SIGN_PASS -alias "$SIGN_ALIAS" | sha256sum | cut -d' ' -f1)
+          [[ "$digest" == "67c1a0b4f47e9937a18e687d45b1fbc5d5936f3a50422deb6e7a3d820fcb53ab" ]]
           echo "Owner signing certificate SHA-256 $digest"
           echo "certificate=$digest" >> "$GITHUB_OUTPUT"
   verify:
@@ -55,8 +56,8 @@ jobs:
           java-version: '17'
       - name: Check import and inference lifecycle
         run: sh checks/run-host.sh
-      - name: Assemble prototype packages
-        run: ./gradlew --no-daemon --console=plain assembleDebug assembleRelease
+      - name: Build Edge and run archive tests
+        run: ./gradlew --no-daemon --console=plain testDebugUnitTest assembleDebug assembleRelease
       - name: Verify packaged permissions, entry points and native runtime
         run: |
           ./gradlew --console=plain -q dependencies --configuration releaseRuntimeClasspath > build/edge-dependencies.txt
@@ -102,7 +103,7 @@ jobs:
           mkdir verified
           for source in unsigned/*-unsigned.apk; do
             name=$(basename "$source" -unsigned.apk)
-            "$signer" sign --ks "$keyfile" --ks-key-alias "$SIGN_ALIAS" --ks-pass env:SIGN_PASS --key-pass env:KEY_PASS --out "verified/$name.apk" "$source"
+            "$signer" sign --v4-signing-enabled false --ks "$keyfile" --ks-key-alias "$SIGN_ALIAS" --ks-pass env:SIGN_PASS --key-pass env:KEY_PASS --out "verified/$name.apk" "$source"
             result=$("$signer" verify --verbose --print-certs "verified/$name.apk")
             printf '%s\n' "$result" | grep -iF "$EXPECTED_CERT"
           done
@@ -113,3 +114,36 @@ jobs:
           name: NullXoidEdge-owner-signed
           path: verified/
           if-no-files-found: error
+
+  vault-device:
+    name: Synthetic Android vault recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: edge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build separate x86_64 instrumentation packages
+        run: ./gradlew --no-daemon --console=plain -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
+      - name: Run synthetic recovery on a fresh Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo chmod a+rw /dev/kvm
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager "$image" 'emulator' > "$RUNNER_TEMP/edge-sdk.log" 2>&1
+          printf 'no\n' | avdmanager create avd --name edge_synthetic --package "$image" --device pixel_5 --force
+          emulator -avd edge_synthetic -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/edge-emu.log" 2>&1 &
+          export ANDROID_SERIAL=emulator-5554
+          trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || true' EXIT
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == "1" ]]; do sleep 3; done'
+          bash checks/vault-device-check.sh build/outputs/apk/debug/*.apk build/outputs/apk/androidTest/debug/*.apk

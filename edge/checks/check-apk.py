@@ -23,13 +23,15 @@ def main():
     app = root.find("application")
     if app is None or any(app.get(attr + key) != "false" for key in ("allowBackup", "usesCleartextTraffic")):
         raise ValueError("Expected backup and cleartext restrictions")
+    if app_id == "com.nullxoid.android.edge" and app.get(attr + "debuggable") == "true":
+        raise ValueError("Personal-data installation must use a non-debuggable release build")
     exported = {
         (component.tag, component.get(attr + "name"))
         for component in app if component.get(attr + "exported") == "true"
     }
     print(f"{args.apk.name} permissions: {sorted(permissions)}", flush=True)
     print(f"{args.apk.name} exported components: {sorted(exported)}", flush=True)
-    if permissions - {app_id + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}:
+    if permissions - {app_id + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", "android.permission.USE_BIOMETRIC"}:
         raise ValueError(f"Unexpected permission: {permissions}")
     if exported != {("activity", "com.nullxoid.android.edge.EdgeActivity")}:
         raise ValueError(f"Unexpected exported components: {exported}")
@@ -37,6 +39,8 @@ def main():
         libraries = [name for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")]
         if "lib/arm64-v8a/liblitertlm_jni.so" not in libraries:
             raise ValueError("Missing ARM64 LiteRT-LM native runtime")
+        if "lib/arm64-v8a/libsqlcipher.so" not in libraries:
+            raise ValueError("Missing ARM64 SQLCipher")
         if any(not name.startswith("lib/arm64-v8a/") for name in libraries):
             raise ValueError("Unexpected native ABI")
     dependencies = args.dependencies.read_text()
