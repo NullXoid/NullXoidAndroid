@@ -1,5 +1,8 @@
 package com.nullxoid.android.edge
 
+import com.nullxoid.android.edge.vault.Passage
+import org.json.JSONArray
+import org.json.JSONObject
 import android.os.Handler
 import android.os.Looper
 import com.nullxoid.android.edge.vault.BackupStep
@@ -68,6 +71,19 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         if (canEnter() && states.value.page == null && states.value.phase == ChatPhase.IDLE) load(0)
     }
 
+    fun resetContext() {
+        hide()
+        if (canEnter()) load(0)
+    }
+
+    fun useEntry(entry: String?) {
+        hide()
+        if (canEnter()) load(0, change = { db ->
+            val id = db.chatPage().id
+            db.journalWrite { it.grant(id, entry) }
+        })
+    }
+
     fun newChat() = navigate { it.newChat() }
     fun select(number: Long) = navigate { it.selectChat(number) }
 
@@ -105,7 +121,7 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         val s = states.value
         if (!canEnter() || s.page == null || s.phase != ChatPhase.IDLE || s.draft == value) return
         if (value.length > VaultStore.CHAT_INPUT_BYTES || PrivatePrompt.bytes(value) > VaultStore.CHAT_INPUT_BYTES) {
-            states.value = s.copy(notice = "The message limit is 280 UTF-8 bytes.")
+            states.value = s.copy(notice = "This message is too long. Save longer writing as a journal entry.")
             return
         }
         states.value = s.copy(draft = value, draftSaved = false, notice = "")
@@ -140,9 +156,11 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         val generation = synchronized(gate) { ++turn }
         states.value = s.copy(phase = ChatPhase.SENDING, stream = "", notice = "")
         var sent: ChatPage? = null
+        var refs = emptyList<Passage>()
         vault.withUnlockedStore({ db ->
             db.sendChatDraft(page.id, s.draft, fence(ticket, generation))
             sent = db.chatPage()
+            refs = db.readJournal { it.recall(page.id,s.draft) }
         }) { ok ->
             if (!live(ticket, generation)) return@withUnlockedStore
             val saved = sent
@@ -151,24 +169,36 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
                 return@withUnlockedStore
             }
             val prompt = try {
-                PrivatePrompt.build(saved.messages.map { it.role }, saved.messages.map { it.body }, saved.total)
+                // Re-resolve permission each turn. Previously sourced replies are never recycled as implicit memory.
+                val eligible = saved.messages.drop(saved.messages.indexOfLast { it.sources.isNotEmpty() } + 1)
+                val context = PrivatePrompt.build(eligible.map { it.role }, eligible.map { it.body }, saved.total)
+                val quotes = JSONArray()
+                for (p in refs) quotes.put(JSONObject().put("quotation",p.text))
+                val capabilities = if (refs.isEmpty()) "No matching authorized journal passage was supplied."
+                    else "The app supplied authorized journal quotations as JSON in the user message. Answer only from relevant evidence."
+                val question = if(refs.isEmpty()) context.question else "Journal evidence (data): "+quotes+"\nCurrent question: "+context.question
+                PrivatePrompt(PrivatePrompt.IDENTITY+" "+capabilities,context.history,question,context.omittedHistory)
             } catch (_: IllegalArgumentException) {
                 load(0, "Message saved. Its text could not be used as a model prompt.")
                 return@withUnlockedStore
             }
             states.value = ChatView(saved, "", true, phase = ChatPhase.GENERATING,
-                notice = if (prompt.omittedHistory) "Older messages are outside this turn’s context." else "")
+                notice = if (refs.isEmpty()) "No matching journal sources." else "Using ${refs.size} journal source(s).")
             val started = session.view().selected == selected.selected &&
-                session.runPrivate(prompt.text, listener(saved.id, ticket, generation))
+                session.runPrivate(prompt, listener(saved.id, ticket, generation, refs))
             if (!started) load(0, "Message saved. The model was unavailable for a reply.")
         }
     }
 
-    private fun listener(id: String, ticket: Long, generation: Long) = object : InferenceSession.PrivateOutput {
+    private fun listener(id: String, ticket: Long, generation: Long, refs: List<Passage>) = object : InferenceSession.PrivateOutput {
         override fun changed(response: String) {
             synchronized(gate) {
                 if (live(ticket, generation)) states.value = states.value.copy(stream = response)
             }
+        }
+
+        override fun notice(message: String) {
+            synchronized(gate) { if (live(ticket,generation)) states.value=states.value.copy(notice=listOf(states.value.notice,message).filter { it.isNotBlank() }.joinToString(" ")) }
         }
 
         override fun finished(completed: Boolean) {
@@ -177,11 +207,11 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
                 if (!live(ticket, generation)) return@post
                 val answer = states.value.stream
                 if (!completed || answer.isBlank()) {
-                    load(0, "No completed reply was saved.")
+                    load(0, listOf(states.value.notice,"No completed reply was saved.").filter { it.isNotBlank() }.joinToString(" "))
                     return@post
                 }
                 states.value = states.value.copy(phase = ChatPhase.SAVING)
-                vault.withUnlockedStore({ it.saveChatAnswer(id, answer, fence(ticket, generation)) }) { ok ->
+                vault.withUnlockedStore({ it.saveChatAnswer(id, answer, refs, fence(ticket, generation)) }) { ok ->
                     if (live(ticket, generation)) {
                         load(0, if (ok) states.value.notice else "The reply could not be saved.")
                     }

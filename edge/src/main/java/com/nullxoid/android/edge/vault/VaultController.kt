@@ -25,9 +25,9 @@ import org.json.JSONObject
 internal enum class VaultPhase { HIDDEN, CHECKING, NEW, LOCKED, OPEN }
 internal enum class BackupStep { NONE, FIRST_BACKUP, SHOW_KEY, VERIFY_KEY, RESTORE_KEY }
 internal enum class VaultPicker { IMPORT, EXPORT }
-internal data class NoteDraft(val id: String? = null, val body: String = "") {
-    fun encode(): String = if (id == null && body.isEmpty()) "" else
-        JSONObject().apply { put("v", 1); put("id", id ?: JSONObject.NULL); put("body", body) }.toString()
+internal data class NoteDraft(val id: String? = null, val body: String = "", val title: String = "") {
+    fun encode(): String = if (id == null && body.isEmpty() && title.isEmpty()) "" else
+        JSONObject().apply { put("v", 1); put("id", id ?: JSONObject.NULL); put("body", body); put("title",title) }.toString()
 
     companion object {
         fun decode(encoded: String, entries: List<VaultEntry>): NoteDraft {
@@ -38,7 +38,9 @@ internal data class NoteDraft(val id: String? = null, val body: String = "") {
             val body = envelope?.getString("body") ?: encoded
             require(fitsNote(body)) { "Unsupported draft size" }
             val id = envelope?.optString("id")?.takeIf { candidate -> entries.any { it.id == candidate } }
-            return NoteDraft(id, body)
+            val title = envelope?.optString("title").orEmpty()
+            require(title.toByteArray().size <= 512)
+            return NoteDraft(id, body, title)
         }
         fun fitsNote(text: String): Boolean {
             if (text.length > VaultStore.MAX_ENTRY_BYTES) return false
@@ -55,6 +57,8 @@ internal data class VaultView(
     val busy: Boolean = false,
     val entries: List<VaultEntry> = emptyList(),
     val draft: NoteDraft = NoteDraft(),
+    val preferences: JournalPrefs = JournalPrefs(),
+    val draftSaved: Boolean = true,
     val step: BackupStep = BackupStep.NONE,
     val revealedKey: String = "",
     val provider: String = "",
@@ -62,7 +66,7 @@ internal data class VaultView(
     val message: String = "",
     val timeout: Int = 60,
 ) {
-    val dirty: Boolean get() = draft.body != (entries.firstOrNull { it.id == draft.id }?.body ?: "")
+    val dirty: Boolean get() = entries.firstOrNull { it.id == draft.id }.let { draft.body != it?.body.orEmpty() || draft.title != it?.title.orEmpty() }
 }
 
 /** Main-thread lifecycle and UI commands. SQL/Keystore have one serial worker; provider I/O is separate. */
@@ -307,6 +311,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         if (!live(ticket)) return
         val entries = store.entries()
         val draft = NoteDraft.decode(store.readDraft(), entries)
+        val preferences = store.readJournal { it.preferences() }
         val needsChoice = !store.recoveryAcknowledged()
         val recoveryStep = if (step == BackupStep.NONE && needsChoice)
             BackupStep.FIRST_BACKUP else step
@@ -316,7 +321,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
                 authorized = true
                 isOpen.value = true
                 states.value = emptyView(VaultPhase.OPEN).copy(entries = entries, draft = draft, step = recoveryStep,
-                    needsRecoveryChoice = needsChoice, message = notice)
+                    preferences = preferences, needsRecoveryChoice = needsChoice, message = notice)
                 interacted()
                 consumeSelection()
             }
@@ -341,11 +346,11 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         states.value = states.value.copy(busy = false, message = text)
     }
 
-    internal fun draft(id: String?, text: String) {
-        if (!isOpen.value || states.value.busy || !NoteDraft.fitsNote(text)) return
+    internal fun draft(id: String?, text: String, title: String = states.value.entries.firstOrNull { it.id==id }?.title.orEmpty()) {
+        if (!isOpen.value || states.value.busy || !NoteDraft.fitsNote(text) || title.toByteArray().size > 512) return
         interacted()
-        val value = NoteDraft(id, text)
-        states.value = states.value.copy(draft = value, message = "")
+        val value = NoteDraft(id, text, title)
+        states.value = states.value.copy(draft = value, draftSaved = false, message = "")
         synchronized(draftSlot) {
             draftSlot.set(value)
             if (draftScheduled) return
@@ -358,7 +363,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
                     draftSlot.getAndSet(null).also { if (it == null) draftScheduled = false }
                 } ?: break
                 // Accepted edits are committed to the encrypted DB before a queued close.
-                try { store.saveDraft(next.encode()) }
+                try { store.saveDraft(next.encode()); main.post { if (live(ticket) && states.value.draft == next) states.value=states.value.copy(draftSaved=true) } }
                 catch (_: Exception) { failure(ticket, "Draft could not be saved.") }
             }
         }
@@ -367,10 +372,15 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     internal fun commitEntry() {
         val value = states.value.draft
         if (value.body.isBlank()) return
-        change("Entry saved.") { store.commitEntry(value.id, value.body) }
+        change("✓ Saved locally") { store.commitEntry(value.id, value.body, value.title) }
     }
 
     internal fun deleteEntry(id: String) { change("Entry deleted.") { store.deleteEditedEntry(id) } }
+
+    internal fun journalChange(notice: String, operation: (JournalData) -> Unit) {
+        change(notice) { store.journalWrite(operation) }
+    }
+    internal fun refreshJournal(notice: String) { change(notice) {} }
 
     private fun change(notice: String, operation: () -> Unit) {
         if (!isOpen.value || states.value.busy) return

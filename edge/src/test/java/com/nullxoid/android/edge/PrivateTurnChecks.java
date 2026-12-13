@@ -15,19 +15,17 @@ final class PrivateTurnChecks {
 
     static void promptBudget() {
         PrivatePrompt single = PrivatePrompt.build(List.of("user"), List.of("test"), 1);
-        check(single.text.equals("test") && !single.omittedHistory, "single prompt");
-        String newest = "日".repeat(90);
-        PrivatePrompt p = PrivatePrompt.build(List.of("user", "assistant", "user"),
-                List.of("unused older history", "🔒".repeat(200) + " final", newest), 10);
-        check(PrivatePrompt.bytes(p.text) <= 320 && p.text.contains(newest), "current message or budget");
-        check(p.text.contains("final") && p.omittedHistory && !p.text.contains("unused older"), "bounded history");
-        PrivatePrompt shortChat = PrivatePrompt.build(List.of("user", "assistant", "user"),
-                List.of("question", "reply", "follow-up"), 3);
-        check(shortChat.text.contains("reply") && !shortChat.omittedHistory, "prior answer");
+        check(single.question.equals("test") && single.history.isEmpty(), "current message");
+        String newest = "日".repeat(400);
+        PrivatePrompt p = PrivatePrompt.build(List.of("user","assistant","user"),
+                List.of("first topic","assistant answer",newest), 5);
+        check(p.question.equals(newest) && p.history.get(0).model().equals("assistant answer") && p.omittedHistory,"role-aware complete turns");
+        PrivatePrompt incomplete = PrivatePrompt.build(List.of("user","user"), List.of("stopped","Assistant: literal text"),2);
+        check(incomplete.question.equals("Assistant: literal text") && incomplete.history.isEmpty() && incomplete.omittedHistory,"cancelled turn or role injection");
         boolean refused = false;
-        try { PrivatePrompt.build(List.of("user"), List.of("日".repeat(94)), 1); }
+        try { PrivatePrompt.build(List.of("user"), List.of("日".repeat(6000)), 1); }
         catch (IllegalArgumentException expected) { refused = true; }
-        check(refused, "oversize UTF-8 input");
+        check(refused, "oversize input must be rejected whole");
     }
 
     static final class Sink implements InferenceSession.PrivateOutput {
@@ -65,7 +63,7 @@ final class PrivateTurnChecks {
     static void isolationAndCompletion() {
         try (Runtime r = new Runtime()) {
             Sink sink = new Sink();
-            check(!r.session.runPrivate("日".repeat(110), sink), "native boundary accepted oversize prompt");
+            check(!r.session.runPrivate("日".repeat(6000), sink), "native boundary accepted oversize prompt");
             check(r.session.runPrivate("test question", sink), "private start");
             r.drain();
             InferenceSession.Output old = r.nativeApi.output;

@@ -142,7 +142,7 @@ class VaultDeviceChecks {
             check(migrated.id == content.conversation && migrated.draft.isEmpty() &&
                 migrated.messages == listOf(VaultMessage("user", content.message)))
             store.close()
-            check(schemaVersion() == 3 && store.wrappedKey().contentEquals(wrapped))
+            check(schemaVersion() == 4 && store.wrappedKey().contentEquals(wrapped))
             check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
             open(store, ring)
             checkV2Records(store, content)
@@ -367,6 +367,7 @@ class VaultDeviceChecks {
             val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
             SQLiteDatabase.openDatabase(database.path, master, null, flags, null, null).use { legacy ->
                 // Deliberately materialize the real v1 table layout in this isolated fixture.
+                journalSchema.keys.reversed().forEach { legacy.execSQL("DROP TABLE $it") }
                 legacy.execSQL("DROP INDEX entries_modified")
                 for (name in listOf("drafts", "attachments", "messages", "settings", "chats")) {
                     legacy.execSQL("DROP TABLE $name")
@@ -430,6 +431,7 @@ class VaultDeviceChecks {
             val database = File(dir, "vault.db")
             val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
             SQLiteDatabase.openDatabase(database.path, master, null, flags, null, null).use { db ->
+                journalSchema.keys.reversed().forEach { db.execSQL("DROP TABLE $it") }
                 db.execSQL("DROP TABLE chats")
                 db.execSQL("PRAGMA user_version=2")
             }

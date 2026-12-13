@@ -49,8 +49,16 @@ class EdgeApplication : Application() {
     internal val store by lazy { ModelStore(File(noBackupFilesDir, "models")) }
     private val sessionState = MutableStateFlow<InferenceSession.View?>(null)
     internal val state = sessionState.asStateFlow()
+    @Volatile internal var contextProfile = ContextProfile.BASELINE
+        private set
+    internal val turnMetrics = MutableStateFlow<TurnMetrics?>(null)
+    internal fun setContext(profile: ContextProfile) {
+        if (session.view().phase != InferenceSession.Phase.EMPTY) return
+        contextProfile = profile
+        turnMetrics.value = null
+    }
     internal val session: InferenceSession by lazy {
-        val native = LiteRtBackend(store)
+        val native = LiteRtBackend(store, { contextProfile }) { if (vault.unlocked.value) turnMetrics.value = it }
         InferenceSession(
             { model ->
                 try { native.open(model) }
@@ -71,6 +79,7 @@ class EdgeApplication : Application() {
 
     private fun revokeInference() {
         if (chatDelegate.isInitialized()) chat.hide()
+        turnMetrics.value = null
         session.select(null)
     }
 

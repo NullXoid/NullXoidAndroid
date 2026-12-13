@@ -18,11 +18,10 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicLong
 
-data class VaultEntry(val id: String, val body: String)
-data class VaultMessage(val role: String, val body: String)
+data class VaultMessage(val role: String, val body: String, val sources: List<String> = emptyList())
 internal data class ChatPage(
     val number: Long, val id: String, val draft: String, val messages: List<VaultMessage>,
-    val total: Int, val page: Int, val previous: Long?, val next: Long?,
+    val total: Int, val page: Int, val previous: Long?, val next: Long?, val scope: String? = null,
 )
 
 /** One worker-side store per app-private vault directory. All record data lives inside SQLCipher. */
@@ -106,51 +105,49 @@ class VaultStore(val root: File) {
         previous?.close()
     }
 
-    @Synchronized fun entries(): List<VaultEntry> {
-        val result = mutableListOf<VaultEntry>()
-        database().rawQuery("SELECT id,body FROM entries ORDER BY modified DESC,id", emptyArray<String>()).use { c ->
-            while (c.moveToNext()) result += VaultEntry(c.getString(0), c.getString(1))
-        }
-        return result
+    @Synchronized fun entries() = JournalData(database()).entries()
+    @Synchronized internal fun <T> readJournal(read: (JournalData) -> T): T = read(JournalData(database()))
+    @Synchronized internal fun journalWrite(operation: (JournalData) -> Unit) {
+        val db = database()
+        tx(db) { operation(JournalData(db)) }
+        revision++
     }
 
-    @Synchronized fun saveEntry(id: String?, body: String): String = writeEntry(id, body, false)
+    @Synchronized fun saveEntry(id: String?, body: String) = writeEntry(id, body, null, false)
+    @Synchronized fun commitEntry(id: String?, body: String, title: String? = null) = writeEntry(id, body, title, true)
 
-    /** Commit an editor draft and its entry together, including when creating an entry. */
-    @Synchronized fun commitEntry(id: String?, body: String): String = writeEntry(id, body, true)
-
-    private fun writeEntry(id: String?, body: String, clearDraft: Boolean): String {
-        require(body.isNotBlank() && fits(body, MAX_ENTRY_BYTES))
+    private fun writeEntry(id: String?, body: String, title: String?, clearDraft: Boolean): String {
+        require(body.isNotBlank() && fits(body, MAX_ENTRY_BYTES) && fits(title.orEmpty(),512))
         val db = database()
-        val recordId = id ?: UUID.randomUUID().toString()
+        val record = id ?: UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
         tx(db) {
             if (id == null) {
-                check(number(db, "SELECT count(*) FROM entries") < MAX_ENTRIES) { "Entry limit reached" }
-                db.execSQL("INSERT INTO entries(id,body,modified) VALUES(?,?,?)",
-                    arrayOf<Any>(recordId, body, System.currentTimeMillis()))
+                check(number(db, "SELECT count(*) FROM entries") < MAX_ENTRIES)
+                db.execSQL("INSERT INTO entries VALUES(?,?,?)",arrayOf(record,body,now))
+                db.execSQL("INSERT INTO journal VALUES(?,?,?,1,0)",arrayOf(record,title.orEmpty(),now))
             } else {
-                db.compileStatement("UPDATE entries SET body=?,modified=? WHERE id=?").use { statement ->
-                    statement.bindString(1, body)
-                    statement.bindLong(2, System.currentTimeMillis())
-                    statement.bindString(3, id)
-                    check(statement.executeUpdateDelete() == 1) { "Entry no longer exists" }
+                JournalData(db).invalidate(id)
+                db.compileStatement("UPDATE entries SET body=?,modified=? WHERE id=?").use {
+                    it.bindString(1,body); it.bindLong(2,now); it.bindString(3,id)
+                    check(it.executeUpdateDelete()==1)
                 }
+                if(title!=null) db.execSQL("UPDATE journal SET title=? WHERE entry=?",arrayOf(title,id))
             }
             if (clearDraft) db.execSQL("DELETE FROM drafts")
         }
         revision++
-        return recordId
+        return record
     }
 
-    @Synchronized fun deleteEntry(id: String) {
-        if (database().delete("entries", "id=?", arrayOf(id)) != 0) revision++
-    }
-
-    @Synchronized fun deleteEditedEntry(id: String) {
-        val db = database()
+    @Synchronized fun deleteEntry(id: String) = delete(id,false)
+    @Synchronized fun deleteEditedEntry(id: String) = delete(id,true)
+    private fun delete(id: String, clearDraft: Boolean) {
+        val db=database()
         tx(db) {
-            db.delete("entries", "id=?", arrayOf(id))
-            db.execSQL("DELETE FROM drafts")
+            JournalData(db).invalidate(id)
+            db.delete("entries","id=?",arrayOf(id))
+            if(clearDraft) db.execSQL("DELETE FROM drafts")
         }
         revision++
     }
@@ -249,16 +246,16 @@ class VaultStore(val root: File) {
             val total = messageCount(db, id)
             val p = page.coerceIn(0, (maxOf(1, total) - 1) / CHAT_PAGE_SIZE)
             val rows = ArrayList<VaultMessage>()
-            db.rawQuery("SELECT role,body FROM messages WHERE conversation_id=? ORDER BY sequence DESC LIMIT ? OFFSET ?",
+            db.rawQuery("SELECT role,body,sequence FROM messages WHERE conversation_id=? ORDER BY sequence DESC LIMIT ? OFFSET ?",
                 arrayOf(id, CHAT_PAGE_SIZE.toString(), (p * CHAT_PAGE_SIZE).toString())).use { c ->
-                while (c.moveToNext()) rows += VaultMessage(c.getString(0), c.getString(1))
+                while (c.moveToNext()) rows += VaultMessage(c.getString(0), c.getString(1),JournalData(db).sources(c.getLong(2)))
             }
             db.rawQuery("SELECT max(CASE WHEN number<? THEN number END),min(CASE WHEN number>? THEN number END) FROM chats",
                 arrayOf(number.toString(), number.toString())).use { neighbors ->
                 check(neighbors.moveToFirst())
                 return ChatPage(number, id, chat.getString(2), rows.asReversed(), total, p,
                     if (neighbors.isNull(0)) null else neighbors.getLong(0),
-                    if (neighbors.isNull(1)) null else neighbors.getLong(1))
+                    if (neighbors.isNull(1)) null else neighbors.getLong(1), JournalData(db).scope(id))
             }
         }
     }
@@ -310,14 +307,18 @@ class VaultStore(val root: File) {
         }
     }
 
-    @Synchronized internal fun saveChatAnswer(id: String, body: String, commit: (() -> Unit) -> Unit) {
-        require(body.isNotBlank() && body.length <= 4096)
+    @Synchronized internal fun saveChatAnswer(id: String, body: String, refs: List<Passage> = emptyList(), commit: (() -> Unit) -> Unit) {
+        require(body.isNotBlank() && body.length <= 16384)
         val db = database()
         fencedChatWrite(db, commit) {
             check(messageCount(db, id) < CHAT_MAX_MESSAGES)
             db.compileStatement("INSERT INTO messages(conversation_id,role,body) SELECT conversation_id,'assistant',? FROM chats WHERE conversation_id=? AND selected=1").use {
                 it.bindString(1, body); it.bindString(2, id)
-                check(it.executeInsert() != -1L)
+                val seq = it.executeInsert()
+                check(seq != -1L)
+                val journal = JournalData(db)
+                journal.requireSources(id,refs)
+                for (p in refs) db.execSQL("INSERT INTO sources VALUES(?,?,?)",arrayOf(seq,p.id,p.revision))
             }
         }
     }
@@ -588,16 +589,22 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3 -> Unit
+                3, 4 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
-        verifySchema(db, SCHEMA)
+        if (db.version == 3) tx(db) {
+            verifySchema(db, SCHEMA)
+            journalSchema.values.forEach { db.execSQL(it) }
+            db.execSQL("INSERT INTO journal SELECT id,'',modified,1,0 FROM entries")
+            db.version = 4
+        }
+        verifySchema(db, SCHEMA + journalSchema)
     }
 
     private fun verifySchema(db: SQLiteDatabase, expected: Map<String, String>) {
         val found = mutableMapOf<String, String>()
-        db.rawQuery("SELECT name,sql FROM sqlite_master WHERE substr(name,1,7) <> 'sqlite_' LIMIT 16",
+        db.rawQuery("SELECT name,sql FROM sqlite_master WHERE substr(name,1,7) <> 'sqlite_' LIMIT 32",
             emptyArray<String>()).use { c ->
             while (c.moveToNext()) found[c.getString(0)] = c.getString(1)
         }
@@ -622,6 +629,11 @@ class VaultStore(val root: File) {
                 OR length(CAST(conversation_id AS BLOB)) NOT BETWEEN 1 AND 256
                 OR typeof(draft) <> 'text' OR length(CAST(draft AS BLOB)) > $CHAT_INPUT_BYTES
             UNION ALL SELECT 1 WHERE (SELECT count(*) FROM chats WHERE selected=1) <> 1 AND EXISTS(SELECT 1 FROM chats)
+            UNION ALL SELECT 1 FROM entries e LEFT JOIN journal j ON j.entry=e.id WHERE j.entry IS NULL
+            UNION ALL SELECT 1 FROM journal WHERE typeof(title)<>'text' OR length(CAST(title AS BLOB))>512 OR typeof(created)<>'integer' OR typeof(revision)<>'integer'
+            UNION ALL SELECT 1 FROM stars WHERE length(CAST(title AS BLOB)) NOT BETWEEN 1 AND 512 OR length(CAST(description AS BLOB))>4096 OR length(CAST(id AS BLOB)) NOT BETWEEN 1 AND 256 OR typeof(day)<>'integer'
+            UNION ALL SELECT 1 FROM outlines o JOIN journal j ON j.entry=o.entry WHERE j.revision<>o.revision OR length(CAST(o.body AS BLOB))>$MAX_OUTLINE_BYTES OR o.covered NOT BETWEEN 0 AND o.total OR o.total NOT BETWEEN 1 AND 65536
+            UNION ALL SELECT 1 FROM sources s JOIN journal j ON j.entry=s.entry JOIN messages m ON m.sequence=s.message WHERE s.revision<>j.revision OR m.role<>'assistant'
             LIMIT 1
         """.trimIndent()
         db.rawQuery(oversized, emptyArray<String>(), signal).use {
@@ -664,7 +676,8 @@ class VaultStore(val root: File) {
         const val MAX_ENTRY_BYTES = 65536
         const val MAX_DRAFT_BYTES = 6 * MAX_ENTRY_BYTES + 1024
         const val MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
-        internal const val CHAT_INPUT_BYTES = 280
+        const val MAX_OUTLINE_BYTES = 120000
+        internal const val CHAT_INPUT_BYTES = 16384
         internal const val CHAT_PAGE_SIZE = 12
         internal const val CHAT_MAX_MESSAGES = 256
         private val GENERATION = Regex("v-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")

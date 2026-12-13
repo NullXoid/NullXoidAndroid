@@ -1,8 +1,8 @@
 package com.nullxoid.android.edge;
 
 import java.io.File;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
+import java.util.List;
+
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executor;
@@ -25,10 +25,12 @@ public final class InferenceSession {
     public interface Backend { Engine open(File model) throws Exception; }
     public interface Engine {
         Turn newTurn() throws Exception;
+        default Turn newTurn(PrivatePrompt prompt, Consumer<String> status) throws Exception { return newTurn(); }
         void close() throws Exception;
     }
     public interface Turn {
         void start(String prompt, Output output) throws Exception;
+        default String completionNotice() { return ""; }
         void cancel() throws Exception;
         void close() throws Exception;
     }
@@ -39,6 +41,7 @@ public final class InferenceSession {
     /** Private output never enters View, its observer or the sample transcript. */
     public interface PrivateOutput {
         void changed(String response);
+        default void notice(String message) {}
         void finished(boolean completed);
     }
     public static final class View {
@@ -74,6 +77,8 @@ public final class InferenceSession {
     private String error = "";
     private ScheduledFuture<?> stopTimer;
     private String pendingPrompt;
+    private PrivatePrompt context;
+    private boolean outputClipped;
     private String privateText = "";
     private PrivateOutput privateOutput;
 
@@ -116,12 +121,14 @@ public final class InferenceSession {
     }
 
     public synchronized boolean runPrivate(String prompt, PrivateOutput sink) {
-        if (phase != Phase.READY || prompt == null || prompt.isEmpty() || prompt.length() > 320) return false;
-        byte[] encoded = prompt.getBytes(StandardCharsets.UTF_8);
-        int length = encoded.length;
-        Arrays.fill(encoded, (byte) 0);
-        if (length > 320) return false;
-        begin(prompt, Objects.requireNonNull(sink));
+        if (prompt == null || prompt.isBlank() || PrivatePrompt.bytes(prompt) > PrivatePrompt.MAX_QUESTION_BYTES) return false;
+        return runPrivate(new PrivatePrompt(PrivatePrompt.IDENTITY, List.of(), prompt, false), sink);
+    }
+
+    public synchronized boolean runPrivate(PrivatePrompt request, PrivateOutput sink) {
+        if (phase != Phase.READY || request == null) return false;
+        context = request;
+        begin(request.question, Objects.requireNonNull(sink));
         return true;
     }
 
@@ -130,6 +137,7 @@ public final class InferenceSession {
         active = id;
         pendingPrompt = prompt;
         privateOutput = sink;
+        outputClipped = false;
         text = "";
         error = "";
         publish(Phase.GENERATING);
@@ -143,6 +151,7 @@ public final class InferenceSession {
     private void endPrivate(boolean completed) {
         PrivateOutput sink = privateOutput;
         privateOutput = null;
+        context = null;
         privateText = "";
         pendingPrompt = null;
         if (sink != null) sink.finished(completed);
@@ -244,7 +253,10 @@ public final class InferenceSession {
 
     private void start(long id) {
         try {
-            if (isGenerating(id)) turn = bounded(engine::newTurn);
+            PrivatePrompt request;
+            synchronized (this) { request = context; }
+            if (isGenerating(id)) turn = bounded(() -> request == null ? engine.newTurn()
+                : engine.newTurn(request, message -> notice(id, message)));
             String prompt;
             synchronized (this) {
                 prompt = isGenerating(id) ? pendingPrompt : null;
@@ -258,10 +270,21 @@ public final class InferenceSession {
                 @Override public void text(String delta) { append(id, delta); }
                 @Override public void ended(boolean failed) { worker.execute(() -> finish(id, failed)); }
             });
+        } catch (ContextLimit limit) {
+            notice(id, limit.getMessage());
+            finish(id, false);
         } catch (Exception | LinkageError | OutOfMemoryError failure) {
             // A failed native dispatch leaves ownership uncertain until process exit.
             stall();
         }
+    }
+
+    public static final class ContextLimit extends Exception {
+        public ContextLimit(String reason) { super(reason); }
+    }
+
+    private synchronized void notice(long id, String message) {
+        if (isGenerating(id) && privateOutput != null && !message.isEmpty()) privateOutput.notice(message);
     }
 
     private synchronized boolean isGenerating(long id) {
@@ -271,7 +294,8 @@ public final class InferenceSession {
     private synchronized void append(long id, String delta) {
         if (!isGenerating(id) || delta.isEmpty()) return;
         if (privateOutput != null) {
-            int count = Math.min(delta.length(), 4096 - privateText.length());
+            int count = Math.min(delta.length(), 16384 - privateText.length());
+            if (count < delta.length()) outputClipped = true;
             if (count > 0) {
                 privateText += delta.substring(0, count);
                 privateOutput.changed(privateText);
@@ -290,6 +314,10 @@ public final class InferenceSession {
         if (!isActive(id)) return;
         if (turn != null) {
             try {
+                if (!failed && isGenerating(id)) {
+                    try { notice(id, turn.completionNotice()); } catch (RuntimeException ignored) { /* Still release native state. */ }
+                }
+                if (outputClipped) notice(id, "Reply reached its display limit.");
                 bounded(() -> { turn.close(); return null; });
                 turn = null;
             } catch (Exception | LinkageError | OutOfMemoryError failure) {
