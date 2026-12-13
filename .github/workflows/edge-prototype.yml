@@ -1,0 +1,48 @@
+name: Verify Edge prototype
+on:
+  push:
+    branches: [codex/edge-runtime-prototype]
+    paths:
+      - 'edge/**'
+      - 'app/src/main/java/com/nullxoid/android/ui/theme/**'
+      - '.github/workflows/edge-prototype.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: edge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check import and inference lifecycle
+        run: sh checks/run-host.sh
+      - name: Assemble prototype packages
+        run: ./gradlew --no-daemon --console=plain assembleDebug assembleRelease
+      - name: Verify packaged permissions, entry points and native runtime
+        run: |
+          ./gradlew --console=plain -q dependencies --configuration releaseRuntimeClasspath > build/edge-dependencies.txt
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          for apk in build/outputs/apk/{debug,release}/*.apk; do
+            python3 checks/check-apk.py "$analyzer" build/edge-dependencies.txt "$apk"
+          done
+          mkdir -p build/verified
+          cp build/outputs/apk/debug/*.apk build/verified/NullXoidEdge-prototype-debug.apk
+          cd build/verified
+          sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NullXoidEdge-prototype-debug
+          path: edge/build/verified/
+          if-no-files-found: error
