@@ -535,6 +535,7 @@ class VaultDeviceChecks {
             fun hits(q:String)=store.readJournal { it.recall(chat,q) }
             check(hits("footbridge").isEmpty())
             store.journalWrite { it.grant(chat,id) }
+            check(store.entries().single { it.id==id }.conversations==listOf(1L))
             val scoped=hits("finished")
             check(scoped.single().id==id && "END" in scoped.single().text)
             store.newChat()
@@ -560,7 +561,7 @@ class VaultDeviceChecks {
             val fresh=hits("birch")
             store.saveChatAnswer(chat,"Birch.",fresh) {it()}
             store.journalWrite { it.policy(id,false);it.removeStar(id) }
-            check(hits("birch").isEmpty() && store.chatPage().messages.isEmpty())
+            check(hits("birch").isEmpty() && store.chatPage().messages.isEmpty() && store.entries().single {it.id==id}.conversations.isEmpty())
             rejected("revoked result") {store.saveChatAnswer(chat,"stale",fresh) {it()}}
             store.journalWrite { it.grant(chat,id) }
             store.saveChatAnswer(chat,"Birch again.",hits("birch")) {it()}

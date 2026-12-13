@@ -85,10 +85,14 @@ internal fun JournalPage(edge: EdgeApplication,v: VaultView,editor: Boolean,edit
 internal fun SearchEntries(v: VaultView, open:(VaultEntry?)->Unit) {
     var query by remember(v.epoch) { mutableStateOf("") }
     var stars by remember(v.epoch) { mutableStateOf(false) }
+    var shared by remember(v.epoch) { mutableStateOf(false) }
     PrivateField("Search your journal",query,false,true,minLines=1) { query=it }
-    FilterChip(selected=stars,onClick={ stars=!stars },label={Text("Milestones")},modifier=Modifier.heightIn(min=48.dp))
-    val hits=remember(query,stars,v.entries) { v.entries.filter { e ->
-        (!stars || e.star!=null) && listOf(e.title,e.body,e.star?.title.orEmpty(),e.star?.description.orEmpty()).any { it.contains(query.trim(),true) }
+    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected=stars,onClick={ stars=!stars },label={Text("Milestones")},modifier=Modifier.heightIn(min=48.dp))
+        FilterChip(selected=shared,onClick={ shared=!shared },label={Text("Shared with AI")},modifier=Modifier.heightIn(min=48.dp))
+    }
+    val hits=remember(query,stars,shared,v.entries) { v.entries.filter { e ->
+        (!stars || e.star!=null) && (!shared || e.recall || e.conversations.isNotEmpty()) && listOf(e.title,e.body,e.star?.title.orEmpty(),e.star?.description.orEmpty()).any { it.contains(query.trim(),true) }
     } }
     Text("${hits.size} entries",style=MaterialTheme.typography.labelLarge)
     for(e in hits) EntryPreview(e) { open(e) }
@@ -143,8 +147,9 @@ private fun JournalEditor(edge: EdgeApplication,v: VaultView,back:()->Unit,discu
             val usable=!v.busy && !v.dirty
             if(v.dirty) Text("Save your edits to use this version with NullXoid.")
             Text("Recall permission",style=MaterialTheme.typography.titleMedium)
-            val chat by edge.chat.state.collectAsState()
-            Text(if(e.recall) "Allow future recall" else if(chat.page?.scope==e.id) "Using this entry in the current conversation" else "Private unless you share this entry")
+            Text(if(e.recall) "Allowed for future recall" else if(e.conversations.isEmpty()) "Only you can read this entry" else "Shared in specific conversations")
+            if(e.conversations.isNotEmpty()) Text("Shared with "+e.conversations.joinToString { "Chat "+it })
+
             TextButton(enabled=usable,onClick={edge.invalidateJournalWork(); edge.vault.journalChange("Entry kept private.") { it.policy(e.id,false) }}) { Text("Keep private") }
             TextButton(enabled=usable,onClick={discuss(e.id)}) { Text("Discuss this · Use in this conversation") }
             if(!e.recall) TextButton(enabled=usable,onClick={dialog="recall"}) { Text("Allow future recall") }

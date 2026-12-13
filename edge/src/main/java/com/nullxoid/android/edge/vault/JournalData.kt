@@ -6,7 +6,7 @@ import java.util.UUID
 data class Star(val id: String, val title: String, val day: Long, val description: String)
 data class Outline(val text: String, val covered: Int, val total: Int, val accepted: Boolean)
 data class VaultEntry(val id: String, val body: String, val title: String = "", val date: Long = 0,
-    val revision: Long = 1, val recall: Boolean = false, val star: Star? = null, val outline: Outline? = null)
+    val revision: Long = 1, val recall: Boolean = false, val star: Star? = null, val outline: Outline? = null, val conversations:List<Long> = emptyList())
 data class Passage(val id: String, val revision: Long, val title: String, val text: String)
 data class JournalPrefs(val theme: String = "System", val celebration: String = "Gentle", val motion: Boolean = true)
 
@@ -24,13 +24,17 @@ internal val copySchema = mapOf("saved_sources" to "CREATE TABLE saved_sources(c
 
 internal class JournalData(private val db: SQLiteDatabase) {
     fun entries(): List<VaultEntry> = buildList {
+        val shares=mutableMapOf<String,MutableList<Long>>()
+        db.rawQuery("SELECT g.entry,c.number FROM grants g JOIN chats c ON c.conversation_id=g.chat ORDER BY c.number",emptyArray<String>()).use { c ->
+            while(c.moveToNext()) shares.getOrPut(c.getString(0)){mutableListOf()}.add(c.getLong(1))
+        }
         db.rawQuery("""SELECT e.id,e.body,j.title,j.created,j.revision,j.recall,s.id,s.title,s.day,s.description,
             o.body,o.covered,o.total,o.accepted FROM entries e JOIN journal j ON j.entry=e.id
             LEFT JOIN stars s ON s.entry=e.id LEFT JOIN outlines o ON o.entry=e.id ORDER BY j.created DESC,e.id""",
             emptyArray<String>()).use { c -> while (c.moveToNext()) add(VaultEntry(c.getString(0), c.getString(1),
             c.getString(2), c.getLong(3), c.getLong(4), c.getInt(5)==1,
             if (c.isNull(6)) null else Star(c.getString(6),c.getString(7),c.getLong(8),c.getString(9)),
-            if (c.isNull(10)) null else Outline(c.getString(10),c.getInt(11),c.getInt(12),c.getInt(13)==1))) }
+            if (c.isNull(10)) null else Outline(c.getString(10),c.getInt(11),c.getInt(12),c.getInt(13)==1), shares[c.getString(0)].orEmpty())) }
     }
 
     fun scope(chat: String): String? = db.rawQuery("SELECT entry FROM grants WHERE chat=?",arrayOf(chat)).use {

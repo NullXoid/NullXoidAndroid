@@ -10,7 +10,7 @@ Journal opens after unlock. Tap **New entry**, write immediately, and optionally
 
 **Organize** acts on the saved version of the selected entry. It breaks the original into numbered passages and submits bounded batches to the installed local model. The model assigns section labels. Edge arranges the original excerpts under those labels. Unknown labels fall back to Your words. Tentative language and unconfirmed accomplishments are never promoted to completed milestones. The progress counter is the number of passages returned through the model. Acceptance saves a separate editable draft. Interruption preserves the previous completed draft and original.
 
-A new entry starts with **Keep private**. The writer can search their entire unlocked journal. Model retrieval runs a different query on the encrypted database.
+A new entry starts with **Keep private**. The writer can search their entire unlocked journal. The **Shared with AI** filter shows entries authorized for future recall or a specific conversation. The editor lists those conversation numbers. Model retrieval runs a different query on the encrypted database.
 
 - **Discuss this** authorizes this entry in the selected conversation. While that scope is active, it excludes other entries, including those allowed for future recall.
 - **Allow future recall** permits lexical matching across conversations. Edge ranks bounded passages using words in the question, title and passage. At most two passages are supplied. Morphology, conceptual similarity and multilingual segmentation can reduce recall.

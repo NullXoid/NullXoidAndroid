@@ -70,14 +70,9 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         if (canEnter() && states.value.page == null && states.value.phase == ChatPhase.IDLE) load(0)
     }
 
-    fun resetContext() {
-        hide()
-        if (canEnter()) load(0)
-    }
-
     fun useEntry(entry: String?) {
         hide()
-        if (canEnter()) load(0, change = { db ->
+        if (canEnter()) load(0, refreshJournal=true, change = { db ->
             val id = db.chatPage().id
             db.journalWrite { it.grant(id, entry) }
         })
@@ -98,7 +93,7 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         if (s.phase == ChatPhase.IDLE && s.draftSaved) load(index)
     }
 
-    private fun load(index: Int, notice: String = "", change: (VaultStore) -> Unit = {}) {
+    private fun load(index: Int, notice: String = "", refreshJournal:Boolean=false, change: (VaultStore) -> Unit = {}) {
         if (!vault.unlocked.value) return
         val ticket = screen
         states.value = states.value.copy(phase = ChatPhase.LOADING, stream = "")
@@ -111,6 +106,7 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
             if (!live(ticket)) return@withUnlockedStore
             val page = result
             states.value = if (ok && page != null) {
+                if(refreshJournal) vault.refreshJournal("")
                 ChatView(page, page.draft, true, notice = notice)
             } else states.value.copy(phase = ChatPhase.IDLE, notice = "Could not open the protected chat. Retry.")
         }
