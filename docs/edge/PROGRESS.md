@@ -1,0 +1,66 @@
+# NullXoid Edge Android prototype
+
+The prototype imports a local Gemma bundle, verifies and installs it in app-private storage, and offers two built-in prompts for native CPU inference. Its screen has controls to stop, run a fresh turn, switch installed models and unload. Backgrounding clears the response and requests teardown. The only content a user can enter is a model selection. Journal entries and free-form chat belong to the vault milestone.
+
+## Source and build
+
+The base is the 0.1.92 Home/Ask nightly, commit `08cdbe67dd68f74c2b0d4ae7a70d574880b046c9`. The later May 12 Companion APK identifies Forgejo source `11805d7011c6`, which the connected GitHub repository could not resolve. Work took place in a new checkout of the nightly. Integration with the later Companion source and its regression suite is pending. [Nightly source](https://github.com/NullXoid/NullXoidAndroid/pull/1) · [May 12 release notes](https://github.com/NullXoid/NullXoidAndroid/releases/tag/nightly-debug)
+
+`edge/` is a separately openable Gradle project. It compiles the existing Companion Compose theme as source. Gradle does not link the Companion application, embedded server, hosted engines or authentication code into Edge. The prototype uses application ID `com.nullxoid.android.edge.prototype`, version `0.1-prototype`, code `1`. Its target is ARM64, Android 12 (API 31) and later. Compile and target SDK are 36.
+
+Build from the repository root with JDK 17 and a configured Android SDK.
+
+```sh
+cd edge
+sh checks/run-host.sh
+./gradlew assembleDebug assembleRelease
+adb -d install -r build/outputs/apk/debug/*.apk
+adb -d shell am start -n com.nullxoid.android.edge.prototype/com.nullxoid.android.edge.EdgeActivity
+```
+
+On Windows, open `edge` in Android Studio or use `.\gradlew.bat assembleDebug` inside that directory. The debug APK is under `edge/build/outputs/apk/debug/`. The release build is unsigned. The feature-branch workflow builds both variants, checks both packaged manifests and uploads a debug-signed APK and its SHA-256 for testing. CI debug signing uses the runner's debug keystore. A durable signing key is required for updates that must retain the same installation across builds.
+
+The verified build is commit `6af3a92a9484a228758e3eca9a74d90bc1a41ff3`. The artifact ZIP contains `NullXoidEdge-prototype-debug.apk` and `SHA256SUMS`. The APK SHA-256 is `e6906cb226b118cb474ef77054e2ae8156eb875321b254835666f712cb07c622`. Android's `apksigner` verified the debug APK's v2 signature. [Download the debug artifact](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49056698287/artifacts/16651483263) · [Build and verification log](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49056698287)
+
+## Trying a model
+
+1. Obtain one of the exact files below through the publisher's model page, following its access and Gemma license terms. The app ships without weights or model-host credentials. Save the file somewhere the Android document picker can read.
+2. Open NullXoid Edge, tap **Import model file** on the matching row, and select it. The picker only needs a temporary read grant. Allow at least the listed byte count plus 64 MiB of free app storage in addition to the source file.
+3. Tap **Load on CPU**, then tap a sample question. **Stop** requests native cancellation. Once the screen shows **Ready on CPU**, either sample starts a new conversation. A second installed model can be selected from its row.
+4. Tap **Unload**, or leave the app, to release the engine. A native operation that fails to acknowledge Stop within five seconds enters a blocked state. **Close prototype** ends this app process so it can be reopened safely.
+
+| Publisher artifact and revision | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [gemma3-270m-it-q8.litertlm](https://huggingface.co/litert-community/gemma-3-270m-it/tree/9d2093270fb5aa49a986b49b5779d763dde7b630) | 304,005,120 | `757e9119fa5bd667a2774fb470ac4afcd3190a21c677f8e69a5d6bc908abdd63` |
+| [gemma3-1b-it-int4.litertlm](https://huggingface.co/litert-community/Gemma3-1B-IT/tree/6d54daa71cfbffba6b2843c08eeb1a27e7430bf0) | 584,417,280 | `1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be` |
+
+The publisher lists the filenames and gated access. Public artifact metadata reports the size, revision and digest used by these prototype pins. On import, Edge bounds the provider stream, checks the privately staged bytes, and atomically moves the verified file within the same directory. It rechecks the private file before each load. Candidate status applies to both models until measured on hardware. [270M registry metadata](https://flutteredge.ai/docs/registry) · [270M pointer size and digest](https://huggingface.co/Illusionist5302/gemma-270/blame/main/gemma3-270m-it-q8.litertlm) · [1B artifact metadata](https://huggingface.co/prathameshchougale/saley-gemma-3-1b-it-litertlm/blob/main/README.md)
+
+## Runtime and privacy decisions
+
+LiteRT-LM is pinned to `0.20.1`. The compiled Android artifact contains Kotlin 2.4 metadata. Edge uses Kotlin/Compose compiler 2.4.0, AGP 9.1.1 and checksum-pinned Gradle 9.3.1 in its own build. Inference runs directly through the Kotlin API with a 512-token context cap, a 128-token output cap and the runtime's `:nocache` setting. [Pinned engine](https://github.com/google-ai-edge/LiteRT-LM/blob/v0.20.1/kotlin/java/com/google/ai/edge/litertlm/Engine.kt) · [Configuration](https://github.com/google-ai-edge/LiteRT-LM/blob/v0.20.1/kotlin/java/com/google/ai/edge/litertlm/Config.kt)
+
+Each sample owns a disposable conversation. Stop calls `cancelProcess()`. The session waits for a terminal callback before releasing the conversation or replacing the engine. Generation IDs suppress obsolete callbacks. A separate timer can block further inference if teardown stalls, even when the native worker is occupied. [Pinned conversation API](https://github.com/google-ai-edge/LiteRT-LM/blob/v0.20.1/kotlin/java/com/google/ai/edge/litertlm/Conversation.kt)
+
+Inspecting an intermediate APK identified four unnecessary background permissions. Its resolved LiteRT dependency graph also included Google Play AI Delivery, which exposed an asset-pack receiver and extraction service. The current build excludes the AI Delivery dependency at the LiteRT-LM boundary, and checks the resulting APK export list and permissions. Manual file inference calls the in-process native engine. [Dependency and manifest findings](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49056326963)
+
+The source requests secure windows, disables automatic backup, and excludes cloud and device-transfer data. Model files live in the app's no-backup directory. The prototype stores no application transcript. It has no journal, vault key, recovery archive, downloader package or external calendar integration. Manufacturer backup behavior, network traffic, native logs and caches require device testing before making broader privacy claims.
+
+## Acceptance evidence
+
+| Gate | Status at this prototype |
+| --- | --- |
+| BASE-01 | GitHub nightly base and tree verified. Reconciliation with the later Forgejo or owner checkout remains pending. |
+| BUILD-01 | Passed for the Edge debug and unsigned release APKs at the verified commit. The full multi-app build gate remains pending. |
+| PRIV-01 | Packaged checks passed for both Edge variants. Their only requested permission is the app-specific signature permission for non-exported dynamic receivers. The launcher is the sole exported component. The checks confirmed the ARM64 JNI library, backup/cleartext settings and the absence of the listed server, HTTP, telemetry and Play delivery dependency families. |
+| MODEL-02 | JVM checks passed for a bounded stream, incorrect size/digest, changed staging bytes, provider failure, interrupted import, stale staging cleanup and preservation of a previous installation. Android provider behavior on a phone remains pending. |
+| MODEL-03 / MODEL-04 | JVM checks passed with a controllable runtime for token delivery, native-cancel invocation and acknowledgement, fresh turns, switches, stale callbacks, load errors and a stalled backend. Actual JNI execution, memory pressure and performance on the target phone remain pending. |
+| PRIV-02 / PRIV-03 / PRIV-04 | On-device traffic, inter-app exposure, and filesystem/log/backup canary checks remain pending. |
+| VAULT-01 / VAULT-02 / DATA-01 / DATA-02 | Encrypted user data, lock/key changes and fresh-install recovery are future milestones. |
+| MODEL-01 / MODEL-05 / VOICE-01 / PLAN-01–03 / REG-01 / UPDATE-01 | Downloader, model quality, voice, planning, authoritative Companion regression and signed updates remain pending. |
+
+### Next device check
+
+No physical phone, licensed model weights or recovered vault participated in this build. JNI generation, model suitability, throughput, thermal behavior and fresh-install restore have no measured result yet.
+
+On an ARM64 phone, record Android version, SoC, RAM, free storage, chosen model digest and power mode. In airplane mode, run a sample, stop it, run the next sample, switch models, background, reopen and unload. Record cold load time, first-token latency, generation rate and peak memory. Repeat with connectivity enabled and attribute any traffic to the appropriate UID. The first personal-data milestone is the encrypted vault with fresh-install recovery.
