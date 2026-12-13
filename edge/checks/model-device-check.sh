@@ -52,6 +52,7 @@ case "$initial_airplane" in 0|1|null) ;; *) echo "Could not read the emulator's 
 changed_airplane=false
 edge_job=
 probe_job=
+meter_listener=
 airplane_state() {
   for _ in {1..25}; do
     if [[ "$(ad shell settings get global airplane_mode_on | tr -d '\r')" == "$1" ]]; then return 0; fi
@@ -62,7 +63,7 @@ airplane_state() {
 cleanup() {
   local status=$?
   set +e
-  for pid in "$edge_job" "$probe_job"; do if [[ -n "$pid" ]]; then kill "$pid" >/dev/null 2>&1; fi; done
+  for pid in "$edge_job" "$probe_job" "$meter_listener"; do if [[ -n "$pid" ]]; then kill "$pid" >/dev/null 2>&1; fi; done
   if [[ "$changed_airplane" == true ]]; then
     ad shell cmd connectivity airplane-mode disable >/dev/null
     if [[ "$initial_airplane" == null ]]; then ad shell settings delete global airplane_mode_on >/dev/null; fi
@@ -161,6 +162,60 @@ run_case() {
 run_case identitiesPermissionsAndPrivateFixture
 run_case rejectMalformedAndUngrantedHandoffs
 
+default_network() {
+  # Consume the dump without logging or saving network names, routes, addresses or other diagnostics.
+  ad shell dumpsys connectivity | python3 -c '
+import re, sys
+text = sys.stdin.read()
+current = re.search(r"(?m)^\s*Active default network:\s*(\d+)\s*$", text)
+if current is None: sys.exit(1)
+net = current[1]
+agent = re.compile(r"NetworkAgentInfo.*?(?:network\{"+net+r"\}| - "+net+r"\])")
+validated = any(agent.search(line) and re.search(r"\bVALIDATED\b", line) and re.search(r"\bINTERNET\b",line)
+                for line in text.splitlines())
+print(net, "yes" if validated else "unconfirmed")'
+}
+safe_meter() {
+  local key=$1 path=$2
+  if [[ -f "$path" ]]; then
+    sed -nE "s/^INSTRUMENTATION_(STATUS|RESULT): ${key}=(rx_bytes=[0-9]+ tx_bytes=[0-9]+ elapsed_ms=[0-9]+|UNSUPPORTED|NONMONOTONIC|CONTROL_CONNECTION_FAILED)[[:space:]]*$/\2/p" "$path"
+  fi
+}
+connectivity=
+for _ in {1..30}; do
+  if connectivity=$(default_network); then break; fi
+  sleep 1
+done
+if [[ -z "$connectivity" || "$initial_airplane" == 1 ]]; then
+  echo "UNAVAILABLE: connected Edge UID measurement requires an active emulator default network." >&2
+  exit 1
+fi
+read -r first_network validated_before <<< "$connectivity"
+
+# One loopback-only listener on the disposable runner. The control's peer is outside Android
+# and receives only fixed test bytes. No vault data, DNS lookup or public network destination.
+python3 - "$scratch/meter-port" <<'METER_SERVER' &
+import pathlib, socket, sys
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    server.settimeout(120)
+    pathlib.Path(sys.argv[1]).write_text(str(server.getsockname()[1]))
+    with server.accept()[0] as peer:
+        peer.settimeout(8)
+        with peer.makefile("rb") as reader:
+            if reader.read(32768) != b"A" * 32768:
+                raise SystemExit("Synthetic meter control did not match its fixture.")
+            peer.sendall(b"B" * 32768)
+METER_SERVER
+meter_listener=$!
+for _ in {1..100}; do
+  if [[ -s "$scratch/meter-port" ]]; then break; fi
+  sleep .05
+done
+meter_port=$(cat "$scratch/meter-port")
+[[ "$meter_port" =~ ^[0-9]{4,5}$ ]]
+
 grant_case=acceptOnlyTheRequestedGrant
 invoke "$grant_case" &
 edge_job=$!
@@ -173,9 +228,10 @@ done
 mapfile -t request < "$scratch/request"
 if [[ ${#request[@]} != 2 || ! "${request[0]:-}" =~ ^[0-9a-f]{32}$ || ! "${request[1]:-}" =~ ^[a-z0-9-]{1,80}$ ]]; then
   echo "FAILED: no bounded model request from Edge instrumentation." >&2
+  safe_meter edge_meter "$scratch/$grant_case" >&2
   exit 1
 fi
-timeout 205 adb -s "$serial" shell am instrument -w -e nonce "${request[0]}" -e model_id "${request[1]}" "$probe" > "$scratch/probe" 2>&1 &
+timeout 205 adb -s "$serial" shell am instrument -w -e nonce "${request[0]}" -e model_id "${request[1]}" -e meter_port "$meter_port" "$probe" > "$scratch/probe" 2>&1 &
 probe_job=$!
 await_mark() {
   local pkg=$1 path=$2
@@ -185,6 +241,8 @@ await_mark() {
     sleep .15
   done
   echo "FAILED: the two disposable apps did not complete the one-time offer check." >&2
+  safe_meter models_meter "$scratch/probe" >&2
+  safe_meter edge_meter "$scratch/$grant_case" >&2
   grep -Eo 'boundary=FAILED [A-Za-z]+' "$scratch/probe" >&2 || true
   return 1
 }
@@ -198,6 +256,10 @@ edge_job=
 ad shell run-as "$models" touch files/model-boundary-done
 wait "$probe_job"
 probe_job=
+control_measure=$(safe_meter models_meter "$scratch/probe")
+edge_measure=$(safe_meter edge_meter "$scratch/$grant_case")
+echo "Connected Edge UID TrafficStats: ${edge_measure:-UNAVAILABLE}"
+echo "Downloader UID TrafficStats positive control: ${control_measure:-UNAVAILABLE}"
 if ! grep -Eq '^INSTRUMENTATION_RESULT: boundary=PASS[[:space:]]*$' "$scratch/probe"; then
   echo "FAILED: downloader sandbox isolation and exact grant" >&2
   grep -Eo 'boundary=FAILED [A-Za-z]+' "$scratch/probe" >&2 || true
@@ -206,6 +268,24 @@ fi
 echo "PASS Android emulator: downloader UID cannot open the Edge fixture or retrieve its Keystore key"
 report "$grant_case"
 [[ "$edge_status" == 0 ]]
+wait "$meter_listener"
+meter_listener=
+if [[ ! "$edge_measure" =~ ^rx_bytes=0\ tx_bytes=0\ elapsed_ms=[0-9]+$ ||
+      ! "$control_measure" =~ ^rx_bytes=[1-9][0-9]*\ tx_bytes=[1-9][0-9]*\ elapsed_ms=[0-9]+$ ]]; then
+  echo "FAILED: supported per-UID measurements are required from both instrumentation targets." >&2
+  exit 1
+fi
+if ! connectivity=$(default_network); then
+  echo "UNAVAILABLE: emulator default connectivity was lost during the UID measurement." >&2
+  exit 1
+fi
+read -r last_network validated_after <<< "$connectivity"
+if [[ "$first_network" != "$last_network" ]]; then
+  echo "UNAVAILABLE: emulator changed its default network across the measurement." >&2
+  exit 1
+fi
+echo "PASS Android emulator: same active default network at both endpoints (Android validation before=$validated_before after=$validated_after); downloader transferred 32768 fixed bytes each way with runner"
+echo "Scope: Edge UID during model handoff, local digest verification, synthetic key read and locked-vault UI, including 2 seconds after local work. OS/other UIDs and real-model inference are outside this sample."
 echo "PASS Android emulator: one-read provider descriptor; full catalog-size synthetic model rejected by Edge digest"
 
 # Both IDs started absent. Removing the downloader leaves Edge and its test fixture installed.

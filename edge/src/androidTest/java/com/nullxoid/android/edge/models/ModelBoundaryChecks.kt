@@ -5,7 +5,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.TrafficStats
 import android.net.Uri
+import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
@@ -109,6 +111,9 @@ class ModelBoundaryChecks {
     }
 
     @Test fun acceptOnlyTheRequestedGrant() {
+        check(context.packageName == edge && Process.myUid() == context.applicationInfo.uid)
+        val started = SystemClock.elapsedRealtime()
+        val before = ownTraffic()
         val handler = ModelHandoff(context)
         val nonce = requireNotNull(handler.begin(artifact).getStringExtra(ModelProtocol.NONCE))
         val reply = response(nonce)
@@ -166,6 +171,18 @@ class ModelBoundaryChecks {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, local, GCMParameterSpec(128, bytes, 0, 12))
             check(cipher.doFinal(bytes, 12, bytes.size - 12).contentEquals(challenge))
+            openLockedVault()
+            // Include a quiet tail so immediate callbacks after the local work are sampled too.
+            SystemClock.sleep(2_000)
+            val after = ownTraffic()
+            val rx = after.first - before.first
+            val tx = after.second - before.second
+            if (rx < 0 || tx < 0) {
+                reportMeter("NONMONOTONIC")
+                throw AssertionError("Edge UID counters decreased during measurement")
+            }
+            reportMeter("rx_bytes=$rx tx_bytes=$tx elapsed_ms=${SystemClock.elapsedRealtime() - started}")
+            check(rx == 0L && tx == 0L)
         } finally {
             request.delete()
             File(rendezvous, "unoffered-checked").delete()
@@ -196,11 +213,30 @@ class ModelBoundaryChecks {
         store.verifyInstalled(fixture)
         rejected { store.install(fixture, ByteArrayInputStream(wrong), { false }, {}) }
         check(store.file(fixture).readBytes().contentEquals(content))
+        openLockedVault()
+    }
+
+    private fun ownTraffic(): Pair<Long, Long> {
+        val uid = Process.myUid()
+        val rx = TrafficStats.getUidRxBytes(uid)
+        val tx = TrafficStats.getUidTxBytes(uid)
+        if (rx < 0 || tx < 0) {
+            reportMeter("UNSUPPORTED")
+            throw AssertionError("Android did not provide Edge's own UID counters")
+        }
+        return rx to tx
+    }
+
+    private fun reportMeter(value: String) {
+        instrumentation.sendStatus(2, Bundle().apply { putString("edge_meter", value) })
+    }
+
+    private fun openLockedVault() {
         val app = context.applicationContext as EdgeApplication
         val activity = instrumentation.startActivitySync(Intent(context, EdgeActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as EdgeActivity
         try {
-            await("local vault startup without downloader", 15_000) {
+            await("local vault startup", 15_000) {
                 app.vault.state.value.phase in listOf(VaultPhase.NEW, VaultPhase.LOCKED)
             }
             check(!app.vault.unlocked.value && app.vault.state.value.entries.isEmpty())
