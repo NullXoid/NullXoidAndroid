@@ -22,9 +22,11 @@ private enum class DateLevel { YEAR, MONTH, DAY }
 
 @Composable
 internal fun HistoryPicker(vault: VaultController, q: BrowseQuery, version: Long,
-                           bounds: Pair<LocalDate, LocalDate>?, anchor: LocalDate?,
+                           anchor: LocalDate?,
                            close: () -> Unit, select: (LocalDate) -> Unit, goToMonth: (YearMonth) -> Unit) {
-    val initial = q.day ?: anchor ?: bounds?.second ?: LocalDate.now(q.zone)
+    val initial = q.day ?: anchor ?: LocalDate.now(q.zone)
+    var bounds by remember(q, version) { mutableStateOf<Pair<LocalDate, LocalDate>?>(null) }
+    var boundsRead by remember(q, version) { mutableStateOf(false) }
     var month by remember { mutableStateOf(YearMonth.from(initial)) }
     var level by remember { mutableStateOf(DateLevel.DAY) }
     var months by remember(month.year, version, q) { mutableStateOf<Map<YearMonth, DateCounts>>(emptyMap()) }
@@ -37,6 +39,10 @@ internal fun HistoryPicker(vault: VaultController, q: BrowseQuery, version: Long
         loading = true
         error = false
         try {
+            if (!boundsRead) {
+                bounds = vault.queryJournal { this.bounds(q) }
+                boundsRead = true
+            }
             when (level) {
                 DateLevel.MONTH -> months = vault.queryJournal { this.months(q, month.year) }
                 DateLevel.DAY -> days = vault.queryJournal { this.days(q, month) }

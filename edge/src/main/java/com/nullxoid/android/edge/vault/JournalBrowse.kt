@@ -158,6 +158,13 @@ internal class JournalBrowse(private val db: SQLiteDatabase, private val signal:
         }
     }
 
+    /** The rail follows source-writing dates. A separately dated milestone belongs in the date picker. */
+    fun writingBounds(q: BrowseQuery): Pair<LocalDate, LocalDate>? {
+        val first = closest(q, Event.ENTRY, true, null) ?: return null
+        val last = closest(q, Event.ENTRY, false, null) ?: return null
+        return localDate(first, q.zone) to localDate(last, q.zone)
+    }
+
     fun bounds(q: BrowseQuery): Pair<LocalDate,LocalDate>? {
         val filters = q.copy(day = null)
         val first = Event.entries.mapNotNull { closest(filters, it, true, null) }.minOrNull() ?: return null

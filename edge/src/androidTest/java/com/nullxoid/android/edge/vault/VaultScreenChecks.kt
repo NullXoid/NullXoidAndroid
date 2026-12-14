@@ -275,9 +275,14 @@ private class RenderedVault(private val instrument: Instrumentation) {
         Rect(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt())
             .apply { offset(screen[0] - window[0], screen[1] - window[1]) }
     }
-    fun rail(): Rect? = inspect { _, nodes ->
+    fun rail(): Rect? = inspect { views, nodes ->
         nodes.firstOrNull { shown(it) && it.config.getOrNull(SemanticsProperties.TestTag) == "journal-rail" }?.boundsInWindow?.let {
-            Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+            val root = views.first()
+            val screen = IntArray(2).also(root::getLocationOnScreen)
+            val window = IntArray(2).also(root::getLocationInWindow)
+            Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()).apply {
+                offset(screen[0] - window[0], screen[1] - window[1])
+            }
         }
     }
     fun anchor(): Pair<String, Int>? = inspect { _, nodes ->
@@ -287,6 +292,34 @@ private class RenderedVault(private val instrument: Instrumentation) {
     fun scrollIndex(index: Int) = inspect { _, nodes -> nodes.any {
         shown(it) && it.config.getOrNull(SemanticsActions.ScrollToIndex)?.action?.invoke(index) == true
     } }
+    fun selection(label: String) = inspect { views, _ ->
+        val field = views.filterIsInstance<EditText>().first { it.isShown && it.hint == label }
+        minOf(field.selectionStart, field.selectionEnd) to maxOf(field.selectionStart, field.selectionEnd)
+    }
+    fun wordPoint(label: String, word: String) = inspect { views, _ ->
+        val field = views.filterIsInstance<EditText>().first { it.isShown && it.hint == label }
+        val offset = field.text.indexOf(word)
+        check(offset >= 0)
+        val layout = checkNotNull(field.layout)
+        val middle = offset + word.length / 2
+        val line = layout.getLineForOffset(middle)
+        val at = IntArray(2).also(field::getLocationOnScreen)
+        val x = at[0] + field.totalPaddingLeft - field.scrollX + layout.getPrimaryHorizontal(middle).roundToInt()
+        val y = at[1] + field.totalPaddingTop - field.scrollY + (layout.getLineTop(line) + layout.getLineBottom(line)) / 2
+        Rect(x - 1, y - 1, x + 1, y + 1)
+    }
+    fun endSelectionHandle() = inspect { _, _ ->
+        val handles = mutableListOf<Rect>()
+        fun visit(v: View) {
+            if (v.isShown && v.javaClass.name.contains("SelectionHandleView")) {
+                val at = IntArray(2).also(v::getLocationOnScreen)
+                handles.add(Rect(at[0], at[1], at[0] + v.width, at[1] + v.height))
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) visit(v.getChildAt(i))
+        }
+        android.view.inspector.WindowInspector.getGlobalWindowViews().forEach(::visit)
+        handles.maxByOrNull { it.centerX() }
+    }
     fun fieldBounds(label: String) = inspect { views, _ ->
         views.filterIsInstance<EditText>().firstOrNull { it.isShown && it.hint == label }?.let { field ->
             val at = IntArray(2).also(field::getLocationOnScreen)
@@ -353,6 +386,7 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     fun settled() { ui.waitForIdle(180, 1500); SystemClock.sleep(160) }
     val instrument = InstrumentationRegistry.getInstrumentation()
     val rail = requireNotNull(screen.rail())
+    instrument.sendStatus(2, Bundle().apply { putString("EDGE_BROWSE_METRIC", "font_scale_percent=${(activity.resources.configuration.fontScale * 100).roundToInt()}") })
     val start = SystemClock.elapsedRealtime()
     swipe(ui, rail, .5f, .15f, .5f, .99f)
     await("browse distant drag") { screen.anchor()?.first?.startsWith("journal-row-browse-fixture-0") == true }
@@ -379,7 +413,15 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     tap("Journal source · A bridge for the garden")
     visible("Your words")
     val field = requireNotNull(screen.fieldBounds("Your words"))
-    swipe(ui, field, .30f, .14f, .38f, .14f, hold = true)
+    val word = screen.wordPoint("Your words", "finished")
+    swipe(ui, word, .5f, .5f, .5f, .5f, hold = true)
+    await("browse text selection") { screen.selection("Your words").let { it.first >= 0 && it.second > it.first } }
+    val selected = screen.selection("Your words")
+    await("browse native selection handle") { screen.endSelectionHandle() != null }
+    val handle = requireNotNull(screen.endSelectionHandle())
+    val dragArea = Rect(handle.centerX(), handle.centerY(), handle.centerX() + field.width() / 4, handle.centerY() + 2)
+    swipe(ui, dragArea, 0f, 0f, 1f, 0f)
+    await("browse moved native selection") { screen.selection("Your words").let { it != selected && it.second > it.first } }
     check(screen.pane("Choose a screen") == null && screen.visible("Your words"))
     tap("Back to Discuss")
     screen.choose("Journal")

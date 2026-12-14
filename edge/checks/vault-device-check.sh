@@ -320,6 +320,8 @@ run_ui_check() {
     for screen in journal editor discuss history titles search milestone-day; do
       if ad shell run-as "$app" test -s "files/screens/$screen.png"; then
         ad exec-out run-as "$app" cat "files/screens/$screen.png" > "build/journal-screens/$screen.png"
+      else
+        failures+=("missing-synthetic-$screen")
       fi
     done
   fi

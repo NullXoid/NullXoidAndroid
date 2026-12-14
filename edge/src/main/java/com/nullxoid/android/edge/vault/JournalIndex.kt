@@ -28,7 +28,7 @@ internal object JournalIndex {
     // Android supplies the Unicode normalization and casing tables. A device update or
     // portable restore onto a different version must derive keys using the receiving platform.
     private val currentFormat = "1/${Build.VERSION.SDK_INT}/${VersionInfo.ICU_VERSION}/${UCharacter.getUnicodeVersion()}"
-    private val knownFormat = Regex("[0-9]{1,6}/[0-9]{1,6}/[0-9.]{1,24}/[0-9.]{1,24}")
+    private val knownFormat = Regex("""1/[0-9]{1,6}/[0-9]{1,4}(?:[.][0-9]{1,4}){1,3}/[0-9]{1,4}(?:[.][0-9]{1,4}){1,3}""")
 
     fun recordFormat(db: SQLiteDatabase) {
         db.execSQL("INSERT OR REPLACE INTO journal_index_format VALUES(1,?)", arrayOf(currentFormat))

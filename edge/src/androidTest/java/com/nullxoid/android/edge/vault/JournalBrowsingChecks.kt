@@ -107,13 +107,16 @@ private fun databaseFile(store: VaultStore): File {
 
 private fun <T> fixtureDb(store: VaultStore, key: ByteArray, block: (SQLiteDatabase) -> T): T {
     val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
-    return SQLiteDatabase.openDatabase(databaseFile(store).path, key, null, flags, null, null).use {
-        it.setForeignKeyConstraintsEnabled(true)
-        it.execSQL("PRAGMA temp_store=MEMORY")
-        it.execSQL("PRAGMA trusted_schema=OFF")
-        it.rawQuery("PRAGMA cipher_status", emptyArray<String>()).use { c -> check(c.moveToFirst() && c.getInt(0) == 1) }
-        block(it)
-    }
+    val copy = key.copyOf()
+    try {
+        return SQLiteDatabase.openDatabase(databaseFile(store).path, copy, null, flags, null, null).use {
+            it.setForeignKeyConstraintsEnabled(true)
+            it.execSQL("PRAGMA temp_store=MEMORY")
+            it.execSQL("PRAGMA trusted_schema=OFF")
+            it.rawQuery("PRAGMA cipher_status", emptyArray<String>()).use { c -> check(c.moveToFirst() && c.getInt(0) == 1) }
+            block(it)
+        }
+    } finally { copy.fill(0) }
 }
 
 /** Test-only canonical history. Invoke on the unlocked worker. Keep its open handle, selected chat and device key. */
@@ -200,6 +203,7 @@ class JournalBrowsingChecks {
         check(first.first().id == browseFixtureId(4996) && first.all { it.preview.codePointCount(0, it.preview.length) <= 160 })
         check(store.entry(browseFixtureId(31))!!.body.length > 48000 && store.entry(browseFixtureId(31))!!.outline!!.accepted)
 
+        check(store.query { it.writingBounds(all) } == (fixtureDate(0) to fixtureDate(4999)))
         val oldMonth = YearMonth.of(2018, 2)
         val jumpTime = SystemClock.elapsedRealtimeNanos()
         val (offset, jumped) = store.query { b ->
@@ -227,6 +231,10 @@ class JournalBrowsingChecks {
             store.query { b ->
                 check(b.count(q) == expected.size)
                 check(b.sections(q) == expected.groupingBy { sortKeys[it].section }.eachCount())
+                val searched = q.copy(search="field observation")
+                check(b.count(searched) == expected.size)
+                val middle = expected.size / 2
+                check(b.page(searched,middle,8).map { it.id } == expected.drop(middle).take(8).map(::browseFixtureId))
                 for (start in listOf(0, expected.size / 2, (expected.size - 16).coerceAtLeast(0))) {
                     val rows = b.page(q, start, 16)
                     check(rows.map { it.id } == expected.drop(start).take(16).map(::browseFixtureId))

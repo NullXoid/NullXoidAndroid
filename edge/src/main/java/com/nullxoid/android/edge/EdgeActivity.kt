@@ -113,6 +113,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     var utility by remember(vault.epoch) { mutableStateOf<EdgePage?>(null) }
     var editor by remember(vault.epoch) { mutableStateOf(false) }
     val browsing = remember(vault.epoch) { BrowserSession() }
+    val searching = remember(vault.epoch) { BrowserSession() }
     var request by remember(vault.epoch) { mutableStateOf<EditRequest?>(null) }
     var deferred by remember(vault.epoch) { mutableStateOf<EditRequest?>(null) }
     var returnPage by remember(vault.epoch) { mutableStateOf(EdgePage.JOURNAL) }
@@ -176,7 +177,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                         returnPage = EdgePage.JOURNAL; editor = true
                     })
                 EdgePage.DISCUSS -> PrivateChatPanel(edge.chat, edge.vault, state.phase, { edit(it, EdgePage.DISCUSS) }, openVault)
-                EdgePage.SEARCH -> JournalBrowser(edge.vault, vault, browsing, true, { edit(it, EdgePage.SEARCH) }, {})
+                EdgePage.SEARCH -> JournalBrowser(edge.vault, vault, searching, true, { edit(it, EdgePage.SEARCH) }, {})
                 else -> Unit
             }
             return@EdgeNavigation

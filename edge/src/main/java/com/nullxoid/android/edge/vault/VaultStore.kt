@@ -715,12 +715,15 @@ class VaultStore(val root: File) {
     }
 
     private fun verifySchema(db: SQLiteDatabase, expected: Map<String, String>) {
-        val found = mutableMapOf<String, String>()
+        val found = mutableSetOf<String>()
         db.rawQuery("SELECT name,sql FROM sqlite_master WHERE substr(name,1,7) <> 'sqlite_' LIMIT ${expected.size + 1}",
             emptyArray<String>()).use { c ->
-            while (c.moveToNext()) found[c.getString(0)] = c.getString(1)
+            while (c.moveToNext()) {
+                val name = c.getString(0)
+                check(name in expected && expected[name] == c.getString(1) && found.add(name)) { "Unexpected vault schema" }
+            }
         }
-        check(found == expected) { "Unexpected vault schema" }
+        check(found.size == expected.size) { "Unexpected vault schema" }
     }
 
     private fun validateRecordLimits(db: SQLiteDatabase, signal: CancellationSignal) {

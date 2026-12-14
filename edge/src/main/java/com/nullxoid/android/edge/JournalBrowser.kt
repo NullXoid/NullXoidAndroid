@@ -50,7 +50,8 @@ internal fun sectionName(section: Int) = when (section) {
 }
 
 private data class Bookmark(val row: BrowseRow, val offset: Int)
-private data class ViewKey(val searchPage: Boolean, val query: BrowseQuery)
+private data class ViewKey(val sort: JournalSort, val stars: Boolean, val shared: Boolean, val text: String, val day: LocalDate?)
+private fun BrowseQuery.viewKey() = ViewKey(sort, milestones, shared, search, day)
 
 /** Created for one unlocked visibility epoch; navigation data never enters an Activity saved-state bundle. */
 internal class BrowserSession {
@@ -62,11 +63,11 @@ internal class BrowserSession {
     private val bookmarks = object : LinkedHashMap<ViewKey, Bookmark>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ViewKey, Bookmark>?) = size > 16
     }
-    fun rememberPosition(search: Boolean, query: BrowseQuery, row: BrowseRow, offset: Int) {
-        bookmarks[ViewKey(search, query)] = Bookmark(row, offset)
+    fun rememberPosition(query: BrowseQuery, row: BrowseRow, offset: Int) {
+        bookmarks[query.viewKey()] = Bookmark(row, offset)
     }
-    fun position(search: Boolean, query: BrowseQuery): Pair<BrowseRow, Int>? =
-        bookmarks[ViewKey(search, query)]?.let { it.row to it.offset }
+    fun position(query: BrowseQuery): Pair<BrowseRow, Int>? =
+        bookmarks[query.viewKey()]?.let { it.row to it.offset }
     fun all() { stars = false; shared = false; day = null }
 }
 
@@ -100,6 +101,7 @@ private data class InitialPage(val frame: Frame, val index: Int, val offset: Int
 private sealed interface Jump {
     data class Month(val value: YearMonth) : Jump
     data class Section(val value: Int) : Jump
+    data class Position(val index: Int) : Jump
     data object End : Jump
 }
 
@@ -132,11 +134,11 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
     LaunchedEffect(q, v.journalVersion, retries) {
         loadError = false
         try {
-            val anchor = session.position(searchPage, q)
+            val anchor = session.position(q)
             val loaded = controller.queryJournal {
                 val n = count(q)
                 val index = if (n == 0 || anchor == null) 0 else rank(q, anchor.first).coerceIn(0, n - 1)
-                InitialPage(Frame(n, bounds(q), if (q.sort == JournalSort.TITLE) sections(q) else emptyMap()),
+                InitialPage(Frame(n, if (n > 1 && q.sort == JournalSort.DATE && q.day == null) writingBounds(q) else null, if (q.sort == JournalSort.TITLE) sections(q) else emptyMap()),
                     index, anchor?.second ?: 0, this.window(q, index))
             }
             window = loaded.window
@@ -144,7 +146,10 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
             // The LazyColumn must have the new item provider before measuring the requested row.
             if (loaded.frame.count > 0) {
                 withFrameNanos { }
-                list.scrollToItem(loaded.index, loaded.offset)
+                list.scrollToItem(loaded.index)
+                val height = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == loaded.index }?.size ?: 0
+                val offset = loaded.offset.coerceIn(0, (height - 1).coerceAtLeast(0))
+                if (offset > 0) list.scrollToItem(loaded.index, offset)
             }
             ready = true
         } catch (stop: CancellationException) { throw stop }
@@ -170,6 +175,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
                 val i = when (target) {
                     is Jump.Month -> monthRank(q, target.value)
                     is Jump.Section -> info.sections.filterKeys { it < target.value }.values.sum()
+                    is Jump.Position -> target.index
                     Jump.End -> info.count - 1
                 }.coerceIn(0, info.count - 1)
                 i to this.window(q, i)
@@ -185,7 +191,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
         if (ready) snapshotFlow {
             val i = list.firstVisibleItemIndex
             if (jump == null) window[i]?.let { it to list.firstVisibleItemScrollOffset } else null
-        }.collect { it?.let { (row, offset) -> session.rememberPosition(searchPage, q, row, offset) } }
+        }.collect { it?.let { (row, offset) -> session.rememberPosition(q, row, offset) } }
     }
     val first = window[list.firstVisibleItemIndex]
     val chosen = q.day
@@ -197,6 +203,11 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     fun showPicker(which: String) { focus.clearFocus(); keyboard?.hide(); picker = which }
 
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val systemEnd = if (direction == androidx.compose.ui.unit.LayoutDirection.Ltr)
+        WindowInsets.systemGestures.getRight(density, direction) else WindowInsets.systemGestures.getLeft(density, direction)
+    val railInset = with(density) { (systemEnd.toDp() - 16.dp).coerceAtLeast(0.dp) }
     val enteringSearch = searchPage && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     Column(Modifier.fillMaxSize()) {
         if (!enteringSearch) FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -242,7 +253,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
             }
             else -> {
                 Text("${info.count} ${if (info.count == 1) "entry" else "entries"}", style = MaterialTheme.typography.labelMedium)
-                Row(Modifier.weight(1f).fillMaxWidth()) {
+                Row(Modifier.weight(1f).fillMaxWidth().padding(end = railInset)) {
                     LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxHeight().testTag("journal-list").holdAndSwipeUp(chooseScreen)) {
                         items(info.count) { index ->
                             val row = window[index]
@@ -259,23 +270,22 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
                             }
                         }
                     }
-                    if (chosen == null && info.count > 1 && info.bounds != null) {
+                    if (chosen == null && info.count > 1) {
                         val bounds = info.bounds
-                        val latest = YearMonth.from(bounds.second)
-                        val earliest = YearMonth.from(bounds.first)
+                        val latest = YearMonth.from(bounds?.second ?: LocalDate.now(zone))
+                        val earliest = YearMonth.from(bounds?.first ?: LocalDate.now(zone))
                         val months = ChronoUnit.MONTHS.between(earliest, latest).coerceAtLeast(0)
                         val letters = info.sections.keys.sorted()
-                        val marker = when (val j = jump) {
-                            is Jump.Month -> j.value.format(monthFormat)
-                            is Jump.Section -> sectionName(j.value)
-                            else -> first?.let { if (q.sort == JournalSort.TITLE) sectionName(it.section) else YearMonth.from(localDay(it.date, zone)).format(monthFormat) }.orEmpty()
-                        }
+                        // Keep the bubble on the last resolved, populated group while a newer drag is pending.
+                        val marker = first?.let { if (q.sort == JournalSort.TITLE) sectionName(it.section)
+                            else YearMonth.from(localDay(it.date, zone)).format(monthFormat) }.orEmpty()
                         val fraction = if (q.sort == JournalSort.DATE && months > 0 && first != null)
                             ChronoUnit.MONTHS.between(YearMonth.from(localDay(first.date, zone)), latest).toFloat() / months
                         else if (q.sort == JournalSort.TITLE && letters.size > 1) letters.indexOf(first?.section ?: -1).coerceAtLeast(0).toFloat() / letters.lastIndex
                         else list.firstVisibleItemIndex.toFloat() / (info.count - 1)
                         FastRail(marker, fraction, { showPicker(if (q.sort == JournalSort.TITLE) "letters" else "date") }) { f ->
                             if (f >= .999f) go(Jump.End)
+                            else if (q.sort == JournalSort.DATE && months == 0L) go(Jump.Position(((info.count - 1) * f).roundToInt()))
                             else if (q.sort == JournalSort.DATE) go(Jump.Month(latest.minusMonths((months * f.toDouble()).roundToLong())))
                             else if (letters.isNotEmpty()) go(Jump.Section(letters[(letters.lastIndex * f).roundToInt()]))
                         }
@@ -285,7 +295,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
         }
     }
     when (picker) {
-        "date" -> HistoryPicker(controller, q, v.journalVersion, info?.bounds, first?.let { localDay(it.date, zone) },
+        "date" -> HistoryPicker(controller, q, v.journalVersion, first?.let { localDay(it.date, zone) },
             { picker = "" }, { session.day = it; picker = "" }, { session.day = null; monthChoice = it; picker = "" })
         "sort", "letters" -> AlertDialog(onDismissRequest = { picker = "" }, title = { Text(if (picker == "sort") "Sort entries" else "Title index") },
             text = {
