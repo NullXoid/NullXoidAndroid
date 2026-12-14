@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 
+internal val LocalScreenChooser = staticCompositionLocalOf<() -> Unit> { {} }
+
 internal enum class EdgePage(val title: String, val detail: String) {
     JOURNAL("Journal", "Your writing and milestones"),
     DISCUSS("Discuss", "Conversations with NullXoid"),
@@ -41,9 +43,9 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
     fun openChooser() { focus.clearFocus(force=true); keyboard?.hide(); choosing=true }
     BackHandler(enabled=choosing || page!=null) { if(choosing) choosing=false else back() }
     LaunchedEffect(pager, page) { snapshotFlow { pager.currentPage }.drop(1).collect { focus.clearFocus(force=true); keyboard?.hide() } }
+    CompositionLocalProvider(LocalScreenChooser provides { openChooser() }) {
     Scaffold { insets ->
-        Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()
-            .then(if(choosing) Modifier else Modifier.holdAndSwipeUp { openChooser() })) {
+        Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
                 TextButton(onClick={ if(page!=null) back() else openChooser() }, modifier=Modifier.weight(1f)) {
                     Text(if(page!=null) "Back" else "NullXoid", maxLines=1) }
@@ -64,9 +66,10 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
                     }
                 }
             } else if (page!=null) {
-                Column(Modifier.fillMaxSize().semantics { paneTitle=page.title }.verticalScroll(rememberScrollState())
+                Column(Modifier.fillMaxSize().semantics { paneTitle=page.title }
+                    .then(if (page == EdgePage.SEARCH) Modifier else Modifier.verticalScroll(rememberScrollState()))
                     .padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                    Text(page.title,Modifier.semantics { heading() }, style=MaterialTheme.typography.headlineLarge)
+                    if (page != EdgePage.SEARCH) Text(page.title,Modifier.semantics { heading() }, style=MaterialTheme.typography.headlineLarge)
                     pageContent(page)
                 }
             } else {
@@ -75,7 +78,7 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
                     Column(Modifier.fillMaxSize().semantics { paneTitle=dest.title }.padding(horizontal=16.dp)) { pageContent(dest) }
                 }
                 HorizontalDivider()
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                Row(Modifier.fillMaxWidth().holdAndSwipeUp { openChooser() },horizontalArrangement=Arrangement.SpaceEvenly) {
                     for(dest in listOf(EdgePage.JOURNAL,EdgePage.DISCUSS,EdgePage.SETTINGS)) {
                         val active=dest.ordinal==pager.currentPage
                         TextButton(onClick={ navigate(dest) },modifier=Modifier.weight(1f).semantics { selected=active }) {
@@ -88,9 +91,11 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
     }
 }
 
+}
+
 /** Observe the press before a settling pager consumes it. Ordinary drags pass through untouched. */
 @Composable
-private fun Modifier.holdAndSwipeUp(open: () -> Unit): Modifier {
+internal fun Modifier.holdAndSwipeUp(open: () -> Unit): Modifier {
     val onOpen by rememberUpdatedState(open)
     return pointerInput(Unit) {
         val distance = 48.dp.toPx()

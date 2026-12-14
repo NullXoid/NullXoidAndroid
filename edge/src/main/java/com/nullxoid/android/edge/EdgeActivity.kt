@@ -22,6 +22,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.CancellationException
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -69,6 +71,8 @@ class EdgeActivity : ComponentActivity() {
     }
 }
 
+private data class EditRequest(val id: String?, val origin: EdgePage)
+
 @Composable
 private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, closeStalledProcess: () -> Unit) {
     val session by edge.state.collectAsState()
@@ -108,7 +112,13 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     val pager = rememberPagerState { 2 }
     var utility by remember(vault.epoch) { mutableStateOf<EdgePage?>(null) }
     var editor by remember(vault.epoch) { mutableStateOf(false) }
+    val browsing = remember(vault.epoch) { BrowserSession() }
+    var request by remember(vault.epoch) { mutableStateOf<EditRequest?>(null) }
+    var deferred by remember(vault.epoch) { mutableStateOf<EditRequest?>(null) }
+    var returnPage by remember(vault.epoch) { mutableStateOf(EdgePage.JOURNAL) }
+    var openError by remember(vault.epoch) { mutableStateOf(false) }
     fun navigate(dest: EdgePage) {
+        request = null
         if(dest==EdgePage.JOURNAL || dest==EdgePage.DISCUSS) { utility=null; pager.requestScrollToPage(dest.ordinal) }
         else utility=dest
     }
@@ -118,13 +128,40 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     } }
     val openVault = { navigate(EdgePage.SETTINGS) }
     val documents = rememberVaultDocuments(edge.vault, openVault)
-    var sourceRequest by remember(vault.epoch) { mutableStateOf<com.nullxoid.android.edge.vault.VaultEntry?>(null) }
-    fun editEntry(entry: com.nullxoid.android.edge.vault.VaultEntry?) {
-        if(vault.dirty && entry?.id!=vault.draft.id) { sourceRequest=entry; navigate(EdgePage.JOURNAL); editor=false; return }
-        if(!vault.dirty) edge.vault.draft(entry?.id,entry?.body.orEmpty(),entry?.title.orEmpty())
-        sourceRequest=null
-        editor=true; navigate(EdgePage.JOURNAL)
+    fun edit(id: String?, from: EdgePage) {
+        val wanted = EditRequest(id, from)
+        if (vault.dirty && vault.draft.id != id) deferred = wanted else request = wanted
     }
+    fun closeEditor() {
+        editor = false
+        navigate(returnPage)
+        returnPage = EdgePage.JOURNAL
+    }
+    LaunchedEffect(request, vault.epoch) {
+        val target = request ?: return@LaunchedEffect
+        try {
+            val entry = target.id?.let { id -> edge.vault.readForScreen { store, _ -> store.entry(id) } }
+            if (target.id != null && entry == null) openError = true
+            else if (edge.vault.beginEditing(entry)) {
+                returnPage = target.origin
+                editor = true
+                navigate(EdgePage.JOURNAL)
+            } else if (edge.vault.state.value.dirty) deferred = target
+        } catch (stop: CancellationException) { throw stop }
+        catch (_: Exception) { openError = true }
+        request = null
+    }
+    val waiting = deferred
+    if (waiting != null) AlertDialog(onDismissRequest = { deferred = null },
+        title = { Text("Save your open draft?") },
+        text = { Text("You have unfinished writing. Save it to open the selected entry, or return to your draft.") },
+        confirmButton = { TextButton(enabled = !vault.busy && vault.draft.body.isNotBlank(), onClick = {
+            edge.invalidateJournalWork()
+            edge.vault.commitEntry { if (deferred == waiting) { deferred = null; request = waiting } }
+        }) { Text("Save and open") } },
+        dismissButton = { TextButton(onClick = { deferred = null; returnPage = EdgePage.JOURNAL; editor = true; navigate(EdgePage.JOURNAL) }) { Text("Resume draft") } })
+    if (openError) AlertDialog(onDismissRequest = { openError = false },
+        title = { Text("This entry is unavailable") }, confirmButton = { TextButton(onClick = { openError = false }) { Text("Close") } })
     EdgeNavigation(pager,utility,::navigate,{ utility=null },vault.epoch,vault.phase==VaultPhase.OPEN,edge.vault::lock) { page ->
         if (page != EdgePage.SETTINGS) {
             if(!vault.allowsChat()) {
@@ -133,12 +170,13 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                     VaultPanel(activity,edge.vault,vault,documents,false,openVault) {}
                 }
             } else when(page) {
-                EdgePage.JOURNAL -> JournalPage(edge,vault,editor,{ editor=it },::editEntry,
-                    { id -> edge.chat.useEntry(id); navigate(EdgePage.DISCUSS) },
-                    sourceRequest?.let { "A draft is open. Save it before opening another entry." }.orEmpty())
-                EdgePage.DISCUSS -> PrivateChatPanel(edge.chat,edge.vault,state.phase,
-                    { id -> vault.entries.find { it.id==id }?.let(::editEntry) },openVault)
-                EdgePage.SEARCH -> SearchEntries(vault,::editEntry)
+                EdgePage.JOURNAL -> if (editor) JournalEditor(edge, vault, if (returnPage == EdgePage.JOURNAL) "Journal home" else "Back to ${returnPage.title}", ::closeEditor,
+                    { id -> edge.chat.useEntry(id); navigate(EdgePage.DISCUSS) })
+                    else JournalBrowser(edge.vault, vault, browsing, false, { edit(it, EdgePage.JOURNAL) }, {
+                        returnPage = EdgePage.JOURNAL; editor = true
+                    })
+                EdgePage.DISCUSS -> PrivateChatPanel(edge.chat, edge.vault, state.phase, { edit(it, EdgePage.DISCUSS) }, openVault)
+                EdgePage.SEARCH -> JournalBrowser(edge.vault, vault, browsing, true, { edit(it, EdgePage.SEARCH) }, {})
                 else -> Unit
             }
             return@EdgeNavigation

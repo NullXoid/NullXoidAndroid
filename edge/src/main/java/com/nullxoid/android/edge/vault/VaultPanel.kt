@@ -145,49 +145,6 @@ private fun RecoveryView(activity: ComponentActivity, controller: VaultControlle
 }
 
 @Composable
-internal fun JournalEntries(controller: VaultController, view: VaultView) {
-    var pending by remember { mutableStateOf<NoteDraft?>(null) }
-    var delete by remember { mutableStateOf(false) }
-    var shown by remember { mutableIntStateOf(12) }
-    val select: (NoteDraft) -> Unit = { next ->
-        if (view.dirty && view.draft != next) pending = next else controller.draft(next.id, next.body)
-    }
-    PrivateField(if (view.draft.id == null) "New journal entry" else "Edit journal entry", view.draft.body,
-        secret = false, enabled = !view.busy, maxUtf8Bytes = VaultStore.MAX_ENTRY_BYTES) { controller.draft(view.draft.id, it) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(enabled = !view.busy && view.draft.body.isNotBlank(), onClick = controller::commitEntry) { Text("Save entry") }
-        if (view.draft.id != null || view.draft.body.isNotEmpty()) {
-            TextButton(enabled = !view.busy, onClick = { select(NoteDraft()) }) {
-                Text(if (view.draft.id != null) "New entry" else "Discard draft")
-            }
-        }
-    }
-    if (view.draft.id != null) {
-        TextButton(enabled = !view.busy, onClick = { delete = true }) { Text("Delete entry") }
-    }
-    if (view.entries.isNotEmpty()) {
-        Text("Saved entries", style = MaterialTheme.typography.titleMedium)
-        for (entry in view.entries.take(shown)) {
-            val title = entry.body.trimStart().lineSequence().firstOrNull().orEmpty().take(100)
-            OutlinedButton(enabled = !view.busy, onClick = { select(NoteDraft(entry.id, entry.body)) }) { Text(title) }
-        }
-        if (shown < view.entries.size) TextButton(onClick = { shown += 12 }) { Text("Show more entries") }
-    }
-    pending?.let { next ->
-        Confirm("Discard unsaved edits?", "Your saved entries will stay in the vault.", "Discard edits",
-            onCancel = { pending = null }) {
-            pending = null
-            controller.draft(next.id, next.body)
-        }
-    }
-    if (delete) Confirm("Delete this entry?", "Its attachments will also be deleted. Earlier backups may contain a copy.", "Delete entry",
-        onCancel = { delete = false }) {
-        delete = false
-        view.draft.id?.let(controller::deleteEntry)
-    }
-}
-
-@Composable
 private fun VaultOptions(controller: VaultController, view: VaultView, documents: VaultDocuments) {
     var menu by remember { mutableStateOf(false) }
     OutlinedButton(enabled = !view.busy, onClick = documents.export) { Text("Create encrypted backup") }

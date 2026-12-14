@@ -62,6 +62,17 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
         if(s.notice.isNotBlank()) TextButton(onClick=chat::show) { Text("Retry") }
         return
     }
+    val sourceIds = remember(page) { page.messages.flatMap { it.sources }.distinct() }
+    var labels by remember(protection.epoch, protection.journalVersion, sourceIds) { mutableStateOf(emptyMap<String, String>()) }
+    LaunchedEffect(protection.epoch, protection.journalVersion, sourceIds) {
+        if (sourceIds.isNotEmpty()) {
+            try { labels = vault.queryJournal { sourceIds.mapNotNull { id ->
+                summary(id)?.let { row -> id to row.title.ifBlank { row.preview.take(40) } }
+            }.toMap() } }
+            catch (stop: kotlinx.coroutines.CancellationException) { throw stop }
+            catch (_: Exception) { /* The stable source can still be opened and checked by ID. */ }
+        }
+    }
     var choose by remember { mutableStateOf(false) }
     val idle=s.phase==ChatPhase.IDLE
     val controls=idle && s.draftSaved
@@ -110,11 +121,15 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
                     }
                     if(msg.omitted) Text("Earlier messages omitted",style=MaterialTheme.typography.labelSmall)
                     if(msg.limited) Text("Reply reached its limit",style=MaterialTheme.typography.labelSmall)
-                    for(id in msg.sources) protection.entries.find { it.id==id }?.let { e ->
-                        TextButton(onClick={source(id)}) {Text("Journal source · "+e.title.ifBlank { e.body.take(40) })}
+                    for((index, id) in msg.sources.withIndex()) {
+                        TextButton(onClick={source(id)}) { Text("Journal source · " + (labels[id] ?: "Entry ${index+1}")) }
                     }
                     if(!mine) TextButton(enabled=!protection.busy,onClick={
-                        vault.withUnlockedStore({it.saveAnswerAsEntry(page.id,msg)}) {ok -> vault.refreshJournal(if(ok) "✓ Saved locally" else "The source changed. Reopen the reply.") }
+                        var full = false
+                        vault.withUnlockedStore({ try { it.saveAnswerAsEntry(page.id,msg) }
+                            catch (capacity: com.nullxoid.android.edge.vault.JournalFullException) { full = true; throw capacity } }) { ok ->
+                            vault.refreshJournal(if (ok) "✓ Saved locally" else if (full) "Journal capacity reached. This reply is still in Discuss." else "The source changed. Reopen the reply.")
+                        }
                     }) {Text("Save to journal")}
                 }
             }

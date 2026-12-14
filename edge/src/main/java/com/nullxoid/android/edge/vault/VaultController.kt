@@ -16,6 +16,10 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,14 +34,14 @@ internal data class NoteDraft(val id: String? = null, val body: String = "", val
         JSONObject().apply { put("v", 1); put("id", id ?: JSONObject.NULL); put("body", body); put("title",title) }.toString()
 
     companion object {
-        fun decode(encoded: String, entries: List<VaultEntry>): NoteDraft {
+        fun decode(encoded: String): NoteDraft {
             if (encoded.isEmpty()) return NoteDraft()
             // A protected draft written by a client without editor metadata is still an editable note.
             val json = try { JSONObject(encoded) } catch (_: JSONException) { null }
             val envelope = json?.takeIf { it.optInt("v") == 1 && it.has("id") && it.opt("body") is String }
             val body = envelope?.getString("body") ?: encoded
             require(fitsNote(body)) { "Unsupported draft size" }
-            val id = envelope?.optString("id")?.takeIf { candidate -> entries.any { it.id == candidate } }
+            val id = envelope?.opt("id") as? String
             val title = envelope?.optString("title").orEmpty()
             require(title.toByteArray().size <= 512)
             return NoteDraft(id, body, title)
@@ -55,7 +59,8 @@ internal data class VaultView(
     val epoch: Long = 0,
     val exists: Boolean = false,
     val busy: Boolean = false,
-    val entries: List<VaultEntry> = emptyList(),
+    val original: VaultEntry? = null,
+    val journalVersion: Long = 0,
     val draft: NoteDraft = NoteDraft(),
     val preferences: JournalPrefs = JournalPrefs(),
     val draftSaved: Boolean = true,
@@ -66,7 +71,7 @@ internal data class VaultView(
     val message: String = "",
     val timeout: Int = 60,
 ) {
-    val dirty: Boolean get() = entries.firstOrNull { it.id == draft.id }.let { draft.body != it?.body.orEmpty() || draft.title != it?.title.orEmpty() }
+    val dirty: Boolean get() = original?.takeIf { it.id == draft.id }.let { draft.body != it?.body.orEmpty() || draft.title != it?.title.orEmpty() }
 }
 
 /** Main-thread lifecycle and UI commands. SQL/Keystore have one serial worker; provider I/O is separate. */
@@ -98,6 +103,8 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     private var exportSecret: ByteArray? = null
     private var transfer: VaultTransfer? = null
     private val draftSlot = AtomicReference<NoteDraft?>()
+    private var journalVersion = 0L // main thread only
+    private val browseSignals = mutableSetOf<CancellationSignal>()
     private var draftScheduled = false // guarded by draftSlot monitor
 
     private class PendingAuth(val ok: () -> Unit, val discard: () -> Unit) {
@@ -138,6 +145,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     fun background() {
         if (!visible) return
         synchronized(gate) { visible = false; epoch++ }
+        cancelReads()
         store.cancelPendingIO()
         isOpen.value = false
         states.value = emptyView(VaultPhase.HIDDEN)
@@ -188,6 +196,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
 
     private fun lockWithNotice(notice: String) {
         synchronized(gate) { epoch++; authorized = false }
+        cancelReads()
         store.cancelPendingIO()
         main.removeCallbacks(timer)
         deadline = 0L
@@ -307,10 +316,12 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         }
     }
 
-    private fun presentOpen(ticket: Long, step: BackupStep = BackupStep.NONE, notice: String = "") {
+    private fun presentOpen(ticket: Long, step: BackupStep = BackupStep.NONE, notice: String = "", after: () -> Unit = {}) {
         if (!live(ticket)) return
-        val entries = store.entries()
-        val draft = NoteDraft.decode(store.readDraft(), entries)
+        val decoded = NoteDraft.decode(store.readDraft())
+        val original = decoded.id?.let(store::entry)
+        // If a derived entry was revoked, retain the user's unfinished words as a new draft.
+        val draft = if (original == null) decoded.copy(id = null) else decoded
         val preferences = store.readJournal { it.preferences() }
         val needsChoice = !store.recoveryAcknowledged()
         val recoveryStep = if (step == BackupStep.NONE && needsChoice)
@@ -320,10 +331,11 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
                 existing = true
                 authorized = true
                 isOpen.value = true
-                states.value = emptyView(VaultPhase.OPEN).copy(entries = entries, draft = draft, step = recoveryStep,
+                states.value = emptyView(VaultPhase.OPEN).copy(original = original, draft = draft, journalVersion = ++journalVersion, step = recoveryStep,
                     preferences = preferences, needsRecoveryChoice = needsChoice, message = notice)
                 interacted()
                 consumeSelection()
+                after()
             }
         }
     }
@@ -346,11 +358,11 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         states.value = states.value.copy(busy = false, message = text)
     }
 
-    internal fun draft(id: String?, text: String, title: String = states.value.entries.firstOrNull { it.id==id }?.title.orEmpty()) {
+    internal fun draft(id: String?, text: String, title: String = states.value.original?.takeIf { it.id == id }?.title.orEmpty()) {
         if (!isOpen.value || states.value.busy || !NoteDraft.fitsNote(text) || title.toByteArray().size > 512) return
         interacted()
         val value = NoteDraft(id, text, title)
-        states.value = states.value.copy(draft = value, draftSaved = false, message = "")
+        states.value = states.value.copy(original = states.value.original?.takeIf { it.id == id }, draft = value, draftSaved = false, message = "")
         synchronized(draftSlot) {
             draftSlot.set(value)
             if (draftScheduled) return
@@ -369,6 +381,43 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         }
     }
 
+    /** Resolve details before editing. The screen invokes this on the main thread after the read. */
+    internal fun beginEditing(original: VaultEntry?): Boolean {
+        val v = states.value
+        if (!isOpen.value || v.busy || v.dirty && v.draft.id != original?.id) return false
+        if (!v.dirty) {
+            states.value = v.copy(original = original)
+            draft(original?.id, original?.body.orEmpty(), original?.title.orEmpty())
+        }
+        return true
+    }
+
+    private fun cancelReads() {
+        val active = synchronized(browseSignals) { browseSignals.toList() }
+        active.forEach { it.cancel() }
+    }
+
+    /** A dismissed picker, superseded drag or locked vault cancels the SQLite work as well as delivery. */
+    internal suspend fun <T> readForScreen(read: (VaultStore, CancellationSignal) -> T): T =
+        suspendCancellableCoroutine { waiting ->
+            val ticket = epoch
+            val signal = CancellationSignal()
+            synchronized(browseSignals) { browseSignals.add(signal) }
+            waiting.invokeOnCancellation { signal.cancel() }
+            db.execute {
+                val result = runCatching {
+                    if (!live(ticket) || !authorized || !waiting.isActive) throw CancellationException()
+                    signal.throwIfCanceled()
+                    read(store, signal)
+                }
+                synchronized(browseSignals) { browseSignals.remove(signal) }
+                main.post {
+                    if (!waiting.isActive || !live(ticket) || !isOpen.value || signal.isCanceled) waiting.cancel()
+                    else result.fold({ waiting.resume(it) }, { waiting.resumeWithException(it) })
+                }
+            }
+        }
+
     internal fun persistChatDraft(id:String, body:String, done:(Boolean)->Unit) {
         if(!isOpen.value) {done(false);return}
         val ticket=epoch
@@ -379,10 +428,10 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         }
     }
 
-    internal fun commitEntry() {
+    internal fun commitEntry(after: () -> Unit = {}) {
         val value = states.value.draft
         if (value.body.isBlank()) return
-        change("✓ Saved locally") { store.commitEntry(value.id, value.body, value.title) }
+        change("✓ Saved locally", after) { store.commitEntry(value.id, value.body, value.title) }
     }
 
     internal fun deleteEntry(id: String) { change("Entry deleted.") { store.deleteEditedEntry(id) } }
@@ -392,14 +441,15 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     }
     internal fun refreshJournal(notice: String) { change(notice) {} }
 
-    private fun change(notice: String, operation: () -> Unit) {
+    private fun change(notice: String, after: () -> Unit = {}, operation: () -> Unit) {
         if (!isOpen.value || states.value.busy) return
         val ticket = epoch
         states.value = states.value.copy(busy = true, message = "")
         db.execute {
             if (!live(ticket)) return@execute
-            try { operation(); presentOpen(ticket, notice = notice) }
-            catch (_: Exception) { failure(ticket, "The change could not be saved.") }
+            try { operation(); presentOpen(ticket, notice = notice, after = after) }
+            catch (_: JournalFullException) { failure(ticket, "Journal capacity reached. Your draft is still here. Free space in the journal before saving.") }
+            catch (_: Exception) { failure(ticket, "The change could not be saved. Your draft is still available.") }
         }
     }
 

@@ -44,65 +44,9 @@ private fun dateLabel(ms: Long) = date(ms).format(DateTimeFormatter.ofLocalizedD
 @Composable private fun Heading(text: String) = Text(text,Modifier.semantics { heading() },style=MaterialTheme.typography.headlineLarge.copy(fontFamily=FontFamily.Serif))
 
 @Composable
-internal fun JournalPage(edge: EdgeApplication,v: VaultView,editor: Boolean,editing:(Boolean)->Unit,
-    open:(VaultEntry?)->Unit,discuss:(String)->Unit,notice:String) {
-    if(editor) {
-        JournalEditor(edge,v,{editing(false)},discuss)
-        return
-    }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=12.dp),
-        verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Heading("Journal")
-        if(notice.isNotBlank() && v.dirty) Text(notice)
-        if(v.message.isNotBlank()) Text(v.message,color=MaterialTheme.colorScheme.primary)
-        Button(onClick={ if(v.dirty) editing(true) else open(null) },enabled=!v.busy) {
-            Text(if(v.dirty) "Resume draft" else "New entry")
-        }
-        if(v.entries.isEmpty()) Text("Your first entry begins with your own words.")
-        var previous: LocalDate?=null
-        for(entry in v.entries) {
-            val day=date(entry.date)
-            if(day!=previous) {
-                Text(if(day==LocalDate.now()) "Today" else dateLabel(entry.date),
-                    Modifier.padding(top=12.dp),style=MaterialTheme.typography.titleMedium)
-                previous=day
-            }
-            EntryPreview(entry) { open(entry) }
-        }
-    }
-}
-
-@Composable private fun EntryPreview(entry: VaultEntry, open:()->Unit) {
-    Column(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=open).heightIn(min=48.dp)
-        .padding(horizontal=2.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        entry.star?.let { Text("★  "+it.title,style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary) }
-        if(entry.title.isNotBlank()) Text(entry.title,style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.onSurface)
-        Text(entry.body.take(180),maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurface)
-    }
-    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-}
-
-@Composable
-internal fun SearchEntries(v: VaultView, open:(VaultEntry?)->Unit) {
-    var query by remember(v.epoch) { mutableStateOf("") }
-    var stars by remember(v.epoch) { mutableStateOf(false) }
-    var shared by remember(v.epoch) { mutableStateOf(false) }
-    PrivateField("Search your journal",query,false,true,minLines=1) { query=it }
-    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected=stars,onClick={ stars=!stars },label={Text("Milestones")},modifier=Modifier.heightIn(min=48.dp))
-        FilterChip(selected=shared,onClick={ shared=!shared },label={Text("Shared with AI")},modifier=Modifier.heightIn(min=48.dp))
-    }
-    val hits=remember(query,stars,shared,v.entries) { v.entries.filter { e ->
-        (!stars || e.star!=null) && (!shared || e.recall || e.conversations.isNotEmpty()) && listOf(e.title,e.body,e.star?.title.orEmpty(),e.star?.description.orEmpty()).any { it.contains(query.trim(),true) }
-    } }
-    Text("${hits.size} entries",style=MaterialTheme.typography.labelLarge)
-    for(e in hits) EntryPreview(e) { open(e) }
-}
-
-@Composable
-private fun JournalEditor(edge: EdgeApplication,v: VaultView,back:()->Unit,discuss:(String)->Unit) {
+internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,back:()->Unit,discuss:(String)->Unit) {
     val d=v.draft
-    val e=v.entries.firstOrNull { it.id==d.id }
+    val e=v.original
     var awaitingSave by remember { mutableStateOf(false) }
     var dialog by remember(d.id) { mutableStateOf("") }
     val org by edge.organizer.state.collectAsState()
@@ -130,7 +74,7 @@ private fun JournalEditor(edge: EdgeApplication,v: VaultView,back:()->Unit,discu
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=8.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            TextButton(onClick=back) { Text("Journal home") }
+            TextButton(onClick=back) { Text(backLabel) }
             Spacer(Modifier.weight(1f))
             Button(enabled=!v.busy && d.body.isNotBlank(),onClick={edge.invalidateJournalWork(); awaitingSave=true; edge.vault.commitEntry()}) { Text("Save entry") }
         }

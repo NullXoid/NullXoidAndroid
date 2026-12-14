@@ -31,6 +31,7 @@ internal data class ChatView(
 
 /** Only an unlocked, visible vault can read the chat or authorize a transaction or native result. */
 internal class PrivateChat(private val vault: VaultController, private val session: InferenceSession) {
+    private var recallSignal: android.os.CancellationSignal? = null // main thread only
     private val main = Handler(Looper.getMainLooper())
     private val states = MutableStateFlow(ChatView())
     val state = states.asStateFlow()
@@ -51,6 +52,7 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
     }
 
     fun hide() {
+        recallSignal?.cancel(); recallSignal = null
         synchronized(gate) {
             screen++
             turn++
@@ -61,6 +63,7 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
 
     fun cancelTurn() {
         if (states.value.phase !in listOf(ChatPhase.SENDING, ChatPhase.GENERATING, ChatPhase.SAVING)) return
+        recallSignal?.cancel(); recallSignal = null
         synchronized(gate) { turn++; states.value = states.value.copy(stream = "", phase = ChatPhase.IDLE) }
         session.stopPrivate()
         if (vault.unlocked.value) load(0, "Turn stopped.")
@@ -147,12 +150,15 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         var sent: ChatPage? = null
         var refs = emptyList<Passage>()
         var eligible = emptyList<VaultMessage>()
+        val signal = android.os.CancellationSignal()
+        recallSignal = signal
         vault.withUnlockedStore({ db ->
             db.sendChatDraft(page.id, s.draft, fence(ticket, generation))
             sent = db.chatPage()
             eligible = db.modelHistory(page.id)
-            refs = db.readJournal { it.recall(page.id,s.draft) }
+            refs = db.readJournal(signal) { it.recall(page.id,s.draft) }
         }) { ok ->
+            if (recallSignal === signal) recallSignal = null
             if (!live(ticket, generation)) return@withUnlockedStore
             val saved = sent
             if (!ok || saved == null) {
