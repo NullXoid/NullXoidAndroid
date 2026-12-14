@@ -113,7 +113,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             chat.verifyOrganization()
             chat.capture(activity,"journal")
             await("open synthetic source") { rendered.click("A bridge for the garden") }
-            await("open original words") { rendered.visible("Your words") }
+            await("open original words") { rendered.fieldBounds("Your words") != null }
             chat.capture(activity,"editor")
             await("back to journal") { rendered.click("Journal home") }
             rendered.choose("Discuss")
@@ -461,7 +461,7 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     check(screen.showSearchKeyboard())
     await("browse results with keyboard") { screen.searchKeyboardVisible() && screen.visible("Winter trail notebook") }
     screen.submitSearch()
-    await("browse keyboard closed") { !screen.searchKeyboardVisible() }
+    await("browse keyboard closed") { !screen.searchKeyboardVisible() && screen.visible("Jump to date") }
     probe.capture(activity, "search")
     tap("Winter trail notebook")
     visible("Your words")

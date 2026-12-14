@@ -324,6 +324,10 @@ run_ui_check() {
         failures+=("missing-synthetic-$screen")
       fi
     done
+    if [[ -s build/journal-screens/editor.png && -s build/journal-screens/journal.png ]] &&
+       cmp -s build/journal-screens/editor.png build/journal-screens/journal.png; then
+      failures+=("editor-capture-still-shows-journal")
+    fi
   fi
 }
 upgrade_check() {
