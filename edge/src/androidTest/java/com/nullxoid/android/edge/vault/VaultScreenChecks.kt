@@ -97,6 +97,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             controller.state.value.step == BackupStep.NONE && !controller.state.value.busy
         }
         if (chat != null) {
+            instrument.runOnMainSync { controller.setTimeout(300) }
             val seeded = AtomicReference<Boolean?>()
             instrument.runOnMainSync {
                 controller.withUnlockedStore({ db ->
@@ -151,7 +152,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
                 if (rendered.verticalRange().first > 0f) swipe(ui, noteBounds, .55f, .35f, .55f, .86f)
             }
             await("new entry action") { rendered.click("New entry") }
-            await("journal draft editor") { rendered.visible("Your words") }
+            await("journal draft editor") { rendered.fieldBounds("Your words") != null }
             rendered.choose("Search")
             await("off-page draft search") { rendered.typeInto("Search your journal", "Winter trail notebook") }
             await("off-page draft open") { rendered.click("Winter trail notebook") }
@@ -385,6 +386,7 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     fun currentAnchor() = requireNotNull(screen.anchor())
     fun settled() { ui.waitForIdle(180, 1500); SystemClock.sleep(160) }
     val instrument = InstrumentationRegistry.getInstrumentation()
+    await("browse rail loaded") { screen.rail() != null }
     val rail = requireNotNull(screen.rail())
     instrument.sendStatus(2, Bundle().apply { putString("EDGE_BROWSE_METRIC", "font_scale_percent=${(activity.resources.configuration.fontScale * 100).roundToInt()}") })
     val start = SystemClock.elapsedRealtime()

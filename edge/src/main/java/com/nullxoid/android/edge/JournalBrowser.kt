@@ -248,6 +248,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
             info.count == 0 -> {
                 Text(if (chosen != null) "No matches on this day." else if (q.search.isNotEmpty() || q.milestones || q.shared)
                     "No matching entries." else "Your first entry begins with your own words.")
+                if (q.search.isNotEmpty()) TextButton(onClick = { session.search = "" }) { Text("Clear search") }
                 if (q.milestones || q.shared) TextButton(onClick = { session.stars = false; session.shared = false }) { Text("Clear filters") }
                 if (chosen != null) NearbyDates(controller, q, v.journalVersion) { session.day = it }
             }

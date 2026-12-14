@@ -153,11 +153,14 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         request = null
     }
     val waiting = deferred
+    var triedSaving by remember(waiting) { mutableStateOf(false) }
     if (waiting != null) AlertDialog(onDismissRequest = { deferred = null },
         title = { Text("Save your open draft?") },
-        text = { Text("You have unfinished writing. Save it to open the selected entry, or return to your draft.") },
+        text = { Text(if (triedSaving && !vault.busy && vault.message.isNotEmpty()) vault.message
+            else "You have unfinished writing. Save it to open the selected entry, or return to your draft.") },
         confirmButton = { TextButton(enabled = !vault.busy && vault.draft.body.isNotBlank(), onClick = {
             edge.invalidateJournalWork()
+            triedSaving = true
             edge.vault.commitEntry { if (deferred == waiting) { deferred = null; request = waiting } }
         }) { Text("Save and open") } },
         dismissButton = { TextButton(onClick = { deferred = null; returnPage = EdgePage.JOURNAL; editor = true; navigate(EdgePage.JOURNAL) }) { Text("Resume draft") } })
@@ -166,7 +169,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     EdgeNavigation(pager,utility,::navigate,{ utility=null },vault.epoch,vault.phase==VaultPhase.OPEN,edge.vault::lock) { page ->
         if (page != EdgePage.SETTINGS) {
             if(!vault.allowsChat()) {
-                Column(Modifier.fillMaxWidth().then(if(page==EdgePage.SEARCH) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(vertical=12.dp)) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=12.dp)) {
                     Text(page.title,style=MaterialTheme.typography.headlineLarge)
                     VaultPanel(activity,edge.vault,vault,documents,false,openVault) {}
                 }
