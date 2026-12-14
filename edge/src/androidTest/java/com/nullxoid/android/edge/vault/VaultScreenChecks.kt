@@ -133,7 +133,11 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
                 db.browse(android.os.CancellationSignal()) { it.count(BrowseQuery(search = entry)) == 1 }
             }
         }
-        rendered.rail()?.let { swipe(ui, it, .5f, .15f, .5f, 0f) }
+        if (chat != null) {
+            val total = screenRead(controller) { db -> db.browse(android.os.CancellationSignal()) { it.count(BrowseQuery()) } }
+            await("browse refreshed count after save") { rendered.visible("$total entries") && rendered.rail() != null }
+            swipe(ui, requireNotNull(rendered.rail()), .5f, .15f, .5f, 0f)
+        }
         await("the saved entry rendered in the activity") { rendered.visible(entry) }
         if (chat != null) {
             val noteBounds = requireNotNull(rendered.pane("Journal"))
