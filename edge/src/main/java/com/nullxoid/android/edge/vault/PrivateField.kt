@@ -10,10 +10,12 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,7 +74,7 @@ internal fun PrivateField(label: String, value: String, secret: Boolean, enabled
     Column {
         if (value.isNotEmpty() && label != "Message") Text(label, style = MaterialTheme.typography.labelLarge)
         AndroidView(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(if (singleLineSearch) Modifier.heightIn(min = 48.dp) else Modifier),
             factory = { context -> PrivateEdit(context, secret, maxUtf8Bytes).apply {
                 if (singleLineSearch) {
                     setSingleLine(true)

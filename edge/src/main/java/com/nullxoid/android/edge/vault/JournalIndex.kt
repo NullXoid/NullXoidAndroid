@@ -1,5 +1,8 @@
 package com.nullxoid.android.edge.vault
 
+import android.icu.lang.UCharacter
+import android.icu.util.VersionInfo
+import android.os.Build
 import android.os.CancellationSignal
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import java.text.Normalizer
@@ -7,6 +10,7 @@ import java.util.Locale
 
 /** These are vault schema objects. Never place a title, search key or position in preferences. */
 internal val browseSchema = linkedMapOf(
+    "journal_index_format" to "CREATE TABLE journal_index_format(slot INTEGER PRIMARY KEY CHECK(slot=1),format TEXT NOT NULL)",
     "journal_order" to "CREATE TABLE journal_order(entry TEXT PRIMARY KEY NOT NULL REFERENCES journal(entry) ON DELETE CASCADE,section INTEGER NOT NULL CHECK(section BETWEEN 0 AND 28),sort_key TEXT NOT NULL,title_fold TEXT,body_fold TEXT,star_fold TEXT,description_fold TEXT)",
     "journal_created" to "CREATE INDEX journal_created ON journal(created DESC,entry)",
     "journal_alphabet" to "CREATE INDEX journal_alphabet ON journal_order(section,sort_key,entry)",
@@ -19,8 +23,26 @@ internal val browseSchema = linkedMapOf(
 
 internal data class TitleOrder(val section: Int, val key: String)
 
-/** Schema 6 ordering policy. SQLite BINARY compares the normalized UTF-8 key, then stable ID. */
+/** Version-one ordering policy, introduced with the schema 6 browsing indexes. SQLite BINARY compares the normalized UTF-8 key, then stable ID. */
 internal object JournalIndex {
+    // Android supplies the Unicode normalization and casing tables. A device update or
+    // portable restore onto a different version must derive keys using the receiving platform.
+    private val currentFormat = "1/${Build.VERSION.SDK_INT}/${VersionInfo.ICU_VERSION}/${UCharacter.getUnicodeVersion()}"
+    private val knownFormat = Regex("[0-9]{1,6}/[0-9]{1,6}/[0-9.]{1,24}/[0-9.]{1,24}")
+
+    fun recordFormat(db: SQLiteDatabase) {
+        db.execSQL("INSERT OR REPLACE INTO journal_index_format VALUES(1,?)", arrayOf(currentFormat))
+    }
+
+    fun needsRebuild(db: SQLiteDatabase, signal: CancellationSignal): Boolean =
+        db.rawQuery("""SELECT format FROM journal_index_format WHERE slot=1 AND typeof(format)='text'
+            AND length(CAST(format AS BLOB))<=64""", emptyArray<String>(), signal).use { c ->
+            check(c.moveToFirst()) { "Missing journal index format" }
+            val saved = c.getString(0)
+            check(knownFormat.matches(saved)) { "Unknown journal index format" }
+            saved != currentFormat
+        }
+
     fun titleOrder(title: String): TitleOrder {
         val trimmed = title.trim { it.isWhitespace() || Character.isSpaceChar(it) }
         if (trimmed.isEmpty()) return TitleOrder(28, "")
@@ -80,7 +102,7 @@ internal object JournalIndex {
         db.execSQL("""INSERT INTO journal_order(entry,section,sort_key,title_fold,body_fold) VALUES(?,?,?,?,?)
             ON CONFLICT(entry) DO UPDATE SET section=excluded.section,sort_key=excluded.sort_key,
                 title_fold=excluded.title_fold,body_fold=excluded.body_fold""",
-            arrayOf(id, order.section, order.key, unicodeFold(title), unicodeFold(body)))
+            arrayOf<Any?>(id, order.section, order.key, unicodeFold(title), unicodeFold(body)))
     }
 
     fun writeStar(db: SQLiteDatabase, id: String, title: String?, description: String?) {

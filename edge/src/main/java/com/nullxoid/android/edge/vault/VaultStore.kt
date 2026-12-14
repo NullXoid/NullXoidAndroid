@@ -670,7 +670,7 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3, 4, 5, 6 -> Unit
+                3, 4, 5, 6, 7 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -686,16 +686,32 @@ class VaultStore(val root: File) {
             db.version=5
         }
         val prior = SCHEMA + journalSchema + copySchema
-        if (db.version == 5) tx(db) {
-            verifySchema(db, prior)
-            // Bound each input before reading originals for this one-time encrypted index rebuild.
+        if (db.version == 5 || db.version == 6) tx(db) {
+            // The initial v6 development build already carried title/search indexes but did
+            // not identify its platform Unicode tables. Its exact schema is also supported.
+            val initial = browseSchema.filterKeys { it != "journal_index_format" }
+            val fromFive = db.version == 5
+            verifySchema(db, if (fromFive) prior else prior + initial)
             validateRecordLimits(db, signal)
-            browseSchema.values.forEach { db.execSQL(it) }
+            if (fromFive) {
+                browseSchema.values.forEach { db.execSQL(it) }
+            } else {
+                db.execSQL(browseSchema.getValue("journal_index_format"))
+                db.execSQL("DELETE FROM journal_order")
+            }
             JournalIndex.walk(db, signal, rebuild = true)
             signal.throwIfCanceled()
-            db.version = 6
+            JournalIndex.recordFormat(db)
+            db.version = 7
         }
         verifySchema(db, prior + browseSchema)
+        if (JournalIndex.needsRebuild(db, signal)) tx(db) {
+            validateRecordLimits(db, signal)
+            db.execSQL("DELETE FROM journal_order")
+            JournalIndex.walk(db, signal, rebuild = true)
+            signal.throwIfCanceled()
+            JournalIndex.recordFormat(db)
+        }
     }
 
     private fun verifySchema(db: SQLiteDatabase, expected: Map<String, String>) {

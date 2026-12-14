@@ -126,7 +126,7 @@ private fun seedBrowsingJournal(store: VaultStore, key: ByteArray, count: Int) {
     require(count in 1..5000)
     store.chatPage() // keep a selected chat when the fixture adds conversation-only grants
     fixtureDb(store, key) { db ->
-        check(db.version == 6)
+        check(db.version == 7)
         db.beginTransaction()
         try {
             for (i in 0 until count) {
@@ -134,8 +134,8 @@ private fun seedBrowsingJournal(store: VaultStore, key: ByteArray, count: Int) {
                 val title = fixtureTitle(i)
                 val body = fixtureBody(i)
                 val time = noon(fixtureDate(i))
-                db.execSQL("INSERT INTO entries VALUES(?,?,?)", arrayOf(id, body, time))
-                db.execSQL("INSERT INTO journal VALUES(?,?,?,1,?)", arrayOf(id, title, time, if (future(i)) 1 else 0))
+                db.execSQL("INSERT INTO entries VALUES(?,?,?)", arrayOf<Any>(id, body, time))
+                db.execSQL("INSERT INTO journal VALUES(?,?,?,1,?)", arrayOf<Any>(id, title, time, if (future(i)) 1 else 0))
                 JournalIndex.writeEntry(db, id, title, body)
                 if (hasStar(i)) JournalData(db).star(id, "Trail milestone " + digits(i), noon(starDay(i)),
                     if (i == 0) "Première ÉTAPE." else "Completed the marked stretch of trail.")
@@ -441,8 +441,8 @@ class JournalBrowsingChecks {
                 for ((i, value) in times.withIndex()) {
                     val id = "date-boundary-$i"
                     val stamp = Instant.parse(value).toEpochMilli()
-                    db.execSQL("INSERT INTO entries VALUES(?,?,?)", arrayOf(id,"Boundary case",stamp))
-                    db.execSQL("INSERT INTO journal VALUES(?,?,?,1,0)", arrayOf(id,"Date edge",stamp))
+                    db.execSQL("INSERT INTO entries VALUES(?,?,?)", arrayOf<Any>(id,"Boundary case",stamp))
+                    db.execSQL("INSERT INTO journal VALUES(?,?,?,1,0)", arrayOf<Any>(id,"Date edge",stamp))
                     JournalIndex.writeEntry(db,id,"Date edge","Boundary case")
                 }
                 db.setTransactionSuccessful()
@@ -478,6 +478,24 @@ class JournalBrowsingChecks {
             TimeZone.setDefault(TimeZone.getTimeZone(ny))
             check(defaultDay(first).isEmpty() && defaultDay(first.minusDays(1)).single() == row)
         } finally { TimeZone.setDefault(original) }
+
+        store.close()
+        fixtureDb(store,key) { db ->
+            db.execSQL("UPDATE journal_index_format SET format='1/1/1.0/1.0'")
+            // An older valid format can derive a different ordering key for the same title.
+            db.execSQL("UPDATE journal_order SET sort_key='previous ordering' WHERE entry=?", arrayOf(browseFixtureId(42)))
+        }
+        store.open(key)
+        check(store.query { it.summary(browseFixtureId(42))?.sortKey } == "winter trail notebook")
+
+        store.close()
+        fixtureDb(store, key) { db ->
+            db.execSQL("DROP TABLE journal_index_format")
+            db.version = 6
+        }
+        store.open(key)
+        check(store.query { it.summary(browseFixtureId(42))?.sortKey } == "winter trail notebook")
+        fixtureDb(store, key) { check(it.version == 7) }
 
         val signal = CancellationSignal().apply { cancel() }
         rejects { store.browse(signal) { it.page(all,0) } }

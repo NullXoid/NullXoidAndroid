@@ -308,6 +308,18 @@ private class RenderedVault(private val instrument: Instrumentation) {
         field.setText(value)
         field.text.toString() == value
     }
+    fun showSearchKeyboard() = inspect { views, _ ->
+        val field = views.filterIsInstance<EditText>().firstOrNull { it.isShown && it.hint == "Search your journal" } ?: return@inspect false
+        field.requestFocus()
+        field.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(field, 0)
+        true
+    }
+    fun searchKeyboardVisible() = inspect { views, _ ->
+        views.filterIsInstance<EditText>().any { it.hint == "Search your journal" && it.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true }
+    }
+    fun submitSearch() = inspect { views, _ ->
+        views.filterIsInstance<EditText>().first { it.hint == "Search your journal" }.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
+    }
     fun fieldShows(text: String): Boolean = inspect { views, _ ->
         views.filterIsInstance<EditText>().any { it.isShown && it.text.toString() == text }
     }
@@ -384,6 +396,10 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     screen.choose("Search")
     await("browse full collection search") { screen.typeInto("Search your journal", "Winter trail notebook") }
     visible("Winter trail notebook")
+    check(screen.showSearchKeyboard())
+    await("browse results with keyboard") { screen.searchKeyboardVisible() && screen.visible("Winter trail notebook") }
+    screen.submitSearch()
+    await("browse keyboard closed") { !screen.searchKeyboardVisible() }
     probe.capture(activity, "search")
     tap("Winter trail notebook")
     visible("Your words")
@@ -399,6 +415,7 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     screen.choose("Search")
     await("browse search for milestone") { screen.typeInto("Search your journal", "A bridge for the garden") }
     visible("A bridge for the garden")
+    screen.submitSearch()
     tap("Jump to date")
     val year = java.time.LocalDate.now().year
     tap(year.toString())

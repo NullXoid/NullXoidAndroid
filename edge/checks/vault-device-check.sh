@@ -380,6 +380,7 @@ if [[ "$suite" == browsing ]]; then
   exit $?
 fi
 if [[ "$suite" == ui ]]; then
+  if [[ "$stage" == m3 ]]; then ad shell settings put secure show_ime_with_hard_keyboard 1; fi
   if [[ "${EDGE_LARGE_TEXT:-0}" == 1 ]]; then
     ad shell settings put system font_scale 1.45
     [[ "$(ad shell settings get system font_scale | tr -d '\r')" == 1.45 ]]

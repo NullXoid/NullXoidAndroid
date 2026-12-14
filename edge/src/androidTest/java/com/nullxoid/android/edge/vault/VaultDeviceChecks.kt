@@ -160,7 +160,7 @@ class VaultDeviceChecks {
             if (version < 5) check(store.entries().all { !it.recall && it.date>0 })
 
             store.close()
-            check(schemaVersion() == 6 && store.wrappedKey().contentEquals(wrapped))
+            check(schemaVersion() == 7 && store.wrappedKey().contentEquals(wrapped))
             check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
             open(store, ring)
             checkV2Records(store, content)

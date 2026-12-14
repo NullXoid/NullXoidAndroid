@@ -95,7 +95,8 @@ private fun JournalBrowse.window(q: BrowseQuery, index: Int): Window {
     return Window(start, page(q, start, WINDOW))
 }
 private data class Frame(val count: Int, val bounds: Pair<LocalDate, LocalDate>?,
-                         val sections: Map<Int, Int>, val index: Int, val offset: Int, val window: Window)
+                         val sections: Map<Int, Int>)
+private data class InitialPage(val frame: Frame, val index: Int, val offset: Int, val window: Window)
 private sealed interface Jump {
     data class Month(val value: YearMonth) : Jump
     data class Section(val value: Int) : Jump
@@ -108,8 +109,10 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
                            open: (String?) -> Unit, resume: () -> Unit) {
     val zone = localZone()
     val chooseScreen = LocalScreenChooser.current
-    val q = BrowseQuery(session.sort, session.stars, session.shared,
-        if (searchPage) session.search.trim() else "", session.day, zone)
+    val needle = if (searchPage) session.search.trim() else ""
+    val q = remember(session.sort, session.stars, session.shared, needle, session.day, zone) {
+        BrowseQuery(session.sort, session.stars, session.shared, needle, session.day, zone)
+    }
     val list = remember(v.epoch, searchPage) { LazyListState() }
     var menu by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf("") }
@@ -133,13 +136,13 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
             val loaded = controller.queryJournal {
                 val n = count(q)
                 val index = if (n == 0 || anchor == null) 0 else rank(q, anchor.first).coerceIn(0, n - 1)
-                Frame(n, bounds(q), if (q.sort == JournalSort.TITLE) sections(q) else emptyMap(),
+                InitialPage(Frame(n, bounds(q), if (q.sort == JournalSort.TITLE) sections(q) else emptyMap()),
                     index, anchor?.second ?: 0, this.window(q, index))
             }
             window = loaded.window
-            frame = loaded
+            frame = loaded.frame
             // The LazyColumn must have the new item provider before measuring the requested row.
-            if (loaded.count > 0) {
+            if (loaded.frame.count > 0) {
                 withFrameNanos { }
                 list.scrollToItem(loaded.index, loaded.offset)
             }
