@@ -131,6 +131,45 @@ jobs:
           path: verified/
           if-no-files-found: error
 
+  owner-apk-update:
+    name: Install consecutive owner-signed APKs
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Find the delivered 0.4.0 artifact
+        id: old
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          available=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/49173239777/artifacts" --jq 'any(.artifacts[]; .name == "NullXoidEdge-owner-signed" and .expired == false)')
+          echo "available=$available" >> "$GITHUB_OUTPUT"
+          if [[ "$available" != true ]]; then
+            echo "Prior signed artifact unavailable. Exact owner APK installation pending. The separately built encrypted update fixture runs independently." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.old.outputs.available == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: NullXoidEdge-owner-signed
+          run-id: 49173239777
+          github-token: ${{ github.token }}
+          path: old-signed
+      - if: steps.old.outputs.available == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: NullXoidEdge-owner-signed
+          path: new-signed
+      - if: steps.old.outputs.available == 'true'
+        name: Confirm Android accepts the signed update
+        run: bash edge/checks/on-disposable-avd.sh bash edge/checks/owner-apk-update.sh old-signed/NullXoidEdge.apk new-signed/NullXoidEdge.apk
+
   device-build:
     name: Build disposable Android test packages
     runs-on: ubuntu-latest
