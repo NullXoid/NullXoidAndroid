@@ -1,9 +1,15 @@
 # Vault setup and recovery
 
-Journal Edition adds encrypted entry titles, dates and revisions, organized drafts, explicit conversation grants, future-recall permissions, stable milestone IDs, response provenance and preferences. The current database schema is 5. Portable backup includes those records in the existing authenticated archive and still requires the separate recovery key. See [Journal Edition](JOURNAL.md) for the current interface, migration and rehearsal instructions. Earlier sections describe the original vault format.
+Journal Edition adds encrypted entry titles, dates and revisions, organized drafts, explicit conversation grants, future-recall permissions, stable milestone IDs, response provenance and preferences. The 0.4.0 database used schema 5. Functional browsing uses schema 7 with encrypted ordering and search metadata. Portable backup includes those records in the existing authenticated archive and still requires the separate recovery key. See [Journal Edition](JOURNAL.md) for the current interface, migration and rehearsal instructions. Earlier sections describe the original vault format.
 
 
-Install the owner-signed Edge APK using [the installation instructions](SIGNING.md). Set a secure screen-lock PIN, pattern or password on Android. The app also accepts a strong biometric when the device supports it. Open **NullXoid Edge Vault**, tap **Set up vault** and complete the Android authentication prompt. Create a test entry. Save it, lock the vault, unlock and reopen it. The editor stores its draft inside the vault between edits. In Edge 0.3.1, **Notes** holds the editor. Swipe left for **Chat** or tap **Screens → Vault** for backup, restore and the auto-lock timeout. **Lock vault** is in the header on every unlocked screen.
+Install the owner-signed Edge APK using [the installation instructions](SIGNING.md). Set a secure screen-lock PIN, pattern or password on Android. The app also accepts a strong biometric when the device supports it. Open **NullXoid Edge Vault**, tap **Set up vault** and complete the Android authentication prompt. Create a test entry. Save it, lock the vault, unlock and reopen it. The editor stores its draft inside the vault between edits. In Edge 0.4.1, tap **New entry** on Journal to write. Swipe left for **Discuss**, or open **Settings → Vault and recovery** for backup, restore and the auto-lock timeout. **Lock vault** is in the header on unlocked screens.
+
+## Journal browsing and capacity
+
+The vault accepts up to 20,000 entries, subject to a 64 KiB limit per original and a 256 MiB database limit. Outlines, indexes, chat and attachments also consume database space. Normal writing, saving a discussion answer and staged recovery apply the same entry-count limit. A failed save leaves the draft available. The portable archive retains its separate bounded header and envelope.
+
+Ordering, dates, optional Unicode search keys and grant relationships stay in SQLCipher. The migration from 0.4.0 validates the previous schema and builds the encrypted indexes in a transaction. An encrypted format stamp identifies the Unicode and platform rules used to build the keys. A changed format rebuilds them from the originals. An unchanged current-format vault opens without reading all originals. Recovery additionally checks authenticated bytes, canonical schema, foreign keys, record limits and derived index consistency before promotion. The local time zone affects browsing labels and lookup ranges. Canonical entry and milestone timestamps stay intact.
 
 ## Back up
 

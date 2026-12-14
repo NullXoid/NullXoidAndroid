@@ -14,7 +14,7 @@ The checked-in catalog binds each model to its publisher, immutable revision, ex
 
 ## Download the 1B model with your browser
 
-**You can install the file directly in Edge.** In Edge 0.3.1, tap **Screens → Models**. In Edge 0.3.0, scroll to **Models**. Open the following link in the phone browser where your Hugging Face account accepted access to **Gemma3-1B-IT**. Once the download finishes, tap **Import model file** under **Gemma 3 1B · INT4** in Edge. If the Android picker opens on **Recent**, open its menu and select **Downloads**, then choose `gemma3-1b-it-int4.litertlm`. When the row reads **Load on CPU**, the model is installed. [Download the 1B file](https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/6d54daa71cfbffba6b2843c08eeb1a27e7430bf0/gemma3-1b-it-int4.litertlm?download=true)
+**You can install the file directly in Edge.** In Edge 0.4.1, open **Settings** and scroll to **Models**. On the older 0.3.1 screen chooser, tap **Models**. Open the following link in the phone browser where your Hugging Face account accepted access to **Gemma3-1B-IT**. Once the download finishes, tap **Import model file** under **Gemma 3 1B · INT4** in Edge. If the Android picker opens on **Recent**, open its menu and select **Downloads**, then choose `gemma3-1b-it-int4.litertlm`. When the row reads **Load on CPU**, the model is installed. [Download the 1B file](https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/6d54daa71cfbffba6b2843c08eeb1a27e7430bf0/gemma3-1b-it-int4.litertlm?download=true)
 
 **NullXoid Models 0.3.1** includes the browser route for either catalog model. Install the owner-signed Models update over the existing downloader. Keep the installed Edge app and its vault.
 
@@ -31,6 +31,6 @@ The downloader has INTERNET permission. Edge has no INTERNET permission. The dow
 
 ## Try an encrypted conversation
 
-1. Open **NullXoid Edge Vault** and unlock it. Complete the first-backup choice if shown. In Edge 0.3.1, tap **Screens → Models** and tap **Load on CPU** for an installed bundle, then tap **Screens → Chat**. In 0.3.0 these sections share a scrolling page. After installation, you can do this in airplane mode.
-2. In **Chat**, enter a synthetic prompt such as “Name one color in a rainbow.” Tap **Send privately**. The completed reply appears under **Edge**. Enter a second line and leave it as a draft.
-3. Tap **Lock vault** and unlock again. Open the selected chat to see the saved exchange and draft. If you have both bundles installed, load the other one on CPU to continue the same conversation. **New chat** starts a separate transcript, and **Previous chat** returns to the earlier one.
+1. Open **NullXoid Edge Vault** and unlock it. Complete the first-backup choice if shown. Open **Settings**, find **Models** and tap **Load on CPU** for an installed bundle. Once it is ready, open **Discuss**. After installation, you can do this in airplane mode.
+2. In **Discuss**, enter a synthetic prompt such as “Name one color in a rainbow.” Tap **Send** and wait for the local reply. Enter a second line and leave it as a draft.
+3. Tap **Lock vault** and unlock again. Open the selected chat to see the saved exchange and draft. If you have both bundles installed, load the other one on CPU to continue the same conversation. Tap the current conversation name to select an earlier conversation or choose **New conversation**.

@@ -1,6 +1,52 @@
 # Edge vault and model checkpoint evidence
 
-## Journal Edition 0.4.0 · December 13, 2026
+## Functional browsing verification
+
+The owner-signed ARM64 Edge 0.4.1 (7) was built from `5d7382c029bd792943608e7782d3573a2cd583df`. The downloaded GitHub ZIP digest and both internal APK checksums matched. The Edge APK has SHA-256 `785e690d29f19f37d85a22bed81521004882c607c48beae7e6fa53b978cd2bc9`. Independent Android apksig verification of the delivered 0.4.0 and 0.4.1 release files found the same v3 certificate, `67c1a0b4f47e9937a18e687d45b1fbc5d5936f3a50422deb6e7a3d820fcb53ab`. Both declare `com.nullxoid.android.edge`, require API 31 or newer and omit INTERNET. Version code advanced from 6 to 7. Both release APKs have debugging disabled. [Source](https://github.com/NullXoid/NullXoidAndroid/commit/5d7382c029bd792943608e7782d3573a2cd583df) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/artifacts/16763861981)
+
+All 14 workflow jobs passed.
+
+| Check | Observed result |
+| --- | --- |
+| Build and JVM | 38 tests passed with zero failures or errors. Host model import, cancellation, native Stop, switching, teardown and stale callbacks passed. Release packaging, catalog digests and the separate downloader identity passed. [Build and test](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151730881412) |
+| Encrypted storage | Four Android tests exercised 5,000 records across 2018–2024, a 20,000-record capacity boundary, bounded previews, full-collection search, exact ordering and rank, all sort/filter combinations, international titles, DST, a time-zone change, cancellation and permission revocation. Capacity rejection preserved the encrypted draft. [Scale and recovery](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151735458585) |
+| In-place update | Android’s package manager installed the previously delivered owner APK, accepted the actual candidate with an in-place update and retained the application UID. A separate authenticated 0.4.0 fixture kept its UID, original key wrapper, journal, chat, draft and synthetic model-directory bytes through the update. Earlier M2 and 0.3.1 migrations passed. [Owner APK pair](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151732652158) · [0.4.0 encrypted upgrade](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151735458069) · [0.3.1 upgrade](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151735458133) |
+| Portable recovery | An archive written by 0.4.0 restored on a freshly installed 0.4.1 test app and reopened after process death. A 5,000-entry archive restored without the old Keystore wrapper, including off-page originals, draft, source references, permissions, confirmed milestone and preferences. Wrong key, corruption and interruption preserved the existing target. [Previous archive](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151735458069) · [Large archive](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151735458585) |
+| Interface, accessibility and lock | The 5,014-entry UI fixture exercised dated milestone navigation, exact anchor and offset, filter combinations, keyboard search, off-page source, unfinished-draft protection, selection-handle dragging, swipes and screen chooser. Tests exercised lock during selection, search, a held fast scroll and a pending private read. Standard and 145% text passed. Android edge Back ran on the gesture-navigation AVD. Screen images contain synthetic test data. [Standard text](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151735458149) · [Enlarged text](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151735458297) · [Synthetic screens](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/artifacts/16766205518) |
+| App privacy and compatibility | Synthetic canary scans, authenticated lock/recovery regressions, model handoff, wrong-digest rejection and local startup with the downloader removed passed. In a 7,561 ms sample, Edge recorded 0 received and 0 sent bytes. The downloader control recorded 34,692 received and 35,132 sent bytes. [App isolation](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151735458181) · [Vault regression](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151735458210) |
+
+### Emulator measurements
+
+Android 15 (API 35), Google APIs x86_64, Pixel 5 AVD profile, 2 virtual CPUs and 2,048 MiB configured RAM. These are individual observations with a synthetic corpus.
+
+| Operation | Measured |
+| --- | ---: |
+| SQLCipher open, count and first 32 previews | 1,397.389 ms |
+| Distant month rank and its 32 previews | 29.672 ms |
+| Lexical recall across 625 authorized entries | 11.222 ms |
+| Cancel an active recall and observe worker exit | 0.332 ms |
+| Validate and restore the 5,000-entry snapshot | 904.773 ms |
+| Process PSS before opening / after first page | 46,040 / 30,343 KiB |
+| Seeded refresh to first observed UI preview, standard / 145% text | 437 / 614 ms |
+| Injected distant drag to observed target, standard / 145% text | 1,331 / 1,984 ms |
+
+PSS comes from two process samples using `Debug.getPss()`. UI timings include instrumentation polling, and the drag measurement includes the injected gesture. Cold launch, production phone frame times, peak PSS and sustained real-weight inference remain unmeasured. [Storage measurements](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151735458585) · [Standard UI measurements](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151735458149) · [Large-text measurements](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/job/151735458297)
+
+Earlier candidate runs found a Kotlin bind-type compilation error and UI checks that raced initial paging, snapshot refresh or the date list. Reviewing captures also uncovered a Journal image saved under the editor label. The test now waits for the native editor and rejects an identical capture. Rapid pointer input could supersede a request before Compose cancelled its old effect. The browser now checks the request at delivery as well as after repositioning. The Android Back check waits for the keyboard to close and lets the system inject a single timed edge swipe. The results above are for the signed source linked here.
+
+### Changed files
+
+The encrypted database changes are in `JournalBrowse.kt`, `JournalIndex.kt`, `JournalData.kt` and `VaultStore.kt`. `VaultController.kt` manages the unlocked draft, original and query cancellation. The UI changes are in `JournalBrowser.kt`, `HistoryPicker.kt`, `EdgeActivity.kt`, `EdgeNavigation.kt`, `JournalPage.kt`, `PrivateChatPanel.kt`, `PrivateChat.kt`, `PrivateField.kt` and `VaultPanel.kt`.
+
+`edge/build.gradle.kts` supplies the version. `JournalBrowsingChecks.kt`, `VaultScreenChecks.kt`, `VaultDeviceChecks.kt`, `ModelBoundaryChecks.kt`, `checks/vault-device-check.sh`, `checks/owner-apk-update.sh` and the Edge workflow exercise the storage, UI, migration and model boundaries. The repository guides and the owner's master plan and handoff track acceptance separately from this code. [Complete source diff](https://github.com/NullXoid/NullXoidAndroid/compare/c1b66042213260fe21e895026571f7c7d6acb776...5d7382c029bd792943608e7782d3573a2cd583df)
+
+
+The owner confirmed earlier vault and journal operations, local generation and manual model import. There are no new owner measurements for functional browsing. The 5,000-entry corpus contains synthetic field notes, shared and private entries, long originals, organized drafts and confirmed milestones across more than six years. Tests that replace an installation, damage an archive, or remove a device key run only inside a disposable emulator.
+
+The build changes browsing and data access. Phone latency and memory, TalkBack, OEM system gestures, device-specific Keystore behavior and real-weight model quality remain open. [Current release](PROGRESS.md#current-release-and-development-order) · [Phone checklist](JOURNAL.md#browsing-phone-checklist)
+
+
+## Historical verification · Journal Edition 0.4.0 · December 13, 2026
 
 All 10 workflow jobs completed successfully on source `a1c4c42a2a4a5ae074780f390c4cb4e03b6ffa2f`. The owner-signed ARM64 APK is package `com.nullxoid.android.edge`, version code 6, minimum API 31. Its SHA-256 is `488b1a6a5c845ef08ed9de2dc7d3f4fbf283dba0f0a1b55049ec5f1bd5ccc14c`. After downloading the ZIP, its GitHub artifact digest, individual APK hashes and the signing-job hashes were compared. Android apksig independently verified the APK v3 signature and the same public certificate as Edge 0.3.1 (5), `67c1a0b4f47e9937a18e687d45b1fbc5d5936f3a50422deb6e7a3d820fcb53ab`. [Code](https://github.com/NullXoid/NullXoidAndroid/commit/a1c4c42a2a4a5ae074780f390c4cb4e03b6ffa2f) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49173239777) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49173239777/artifacts/16701121685)
 
@@ -43,7 +89,7 @@ All nine jobs passed on the browser-download source commit, including the M2 and
 - The Android 15 emulator tapped the actual 1B controls. It checked the pinned browser destination, the optional one-repository token link and the Android picker intent. The test supplied a one-byte Downloads document as the picker result. Models rejected it and kept the picker available for retry. The existing two-app checks also passed, including Edge’s independent rejection of full-size synthetic data with the wrong digest. The emulator intercepted the external browser intent. An authenticated transfer of the licensed 1B weights and CPU generation on the owner’s phone remain pending. [Android screen and handoff results](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49162673776/job/151236632283)
 - The downloaded Models APK has package `com.nullxoid.android.models`, version code 5, minimum API 31 and a verified v3 signature with the same certificate as Models version code 4. The freshly built Edge APK has the same SHA-256 as the installed-version distribution. [Signing job](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49162673776/job/151236241431) · [Update and APK hashes](PROGRESS.md#current-builds-and-evidence)
 
-## Automated checks
+## Historical automated checks · vault and model foundation
 
 All nine jobs passed in the signed checkpoint workflow and in the final verification run. Each had five independent Android emulator jobs, with separate interface tests of the original M2 app code and current M3 app code. [Signed checkpoint](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49141634112) · [Final verification](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49143759384)
 

@@ -2,7 +2,15 @@
 
 ## Test build and product scope
 
-Edge 0.4.0 (6) is an ARM64 test update on the existing owner-signed installation. M4 puts writing first, followed by Discuss, user-controlled recall, and milestones. Calendar and planning follow acceptance of the first journal release. Companion and the separately installed Models 0.3.1 (5) keep their existing Android identities.
+Edge 0.4.1 (7) is an ARM64 test update on the existing owner-signed installation. M4 puts writing first, followed by Discuss, user-controlled recall, and milestones. Calendar and planning follow acceptance of the first journal release. Companion and the separately installed Models 0.3.1 (5) keep their existing Android identities.
+
+## Browse your journal
+
+**Journal** opens in newest-first order. The right-hand handle moves through months. While dragging, the bubble shows the month and year. **Jump to date** opens the journal history. Tap the year or month heading to change it. Choose **Go to month** to position the chronological list, or tap a specific day to see its entries and confirmed milestones. A separately dated milestone links to its original. **Previous populated day** and **Next populated day** are available on an empty day when matching neighbors exist. **Clear date** returns to the full range.
+
+Tap **Newest first → Alphabetical** for title order. Drag the handle or tap **Jump to letter**. Accented Latin titles group with their base initial where normalization supplies one. Numbers, Other characters and Untitled have dedicated sections. Ties use the stable entry ID. Titles keep their written spelling. The list uses the original journal date for chronological order after edits.
+
+**All entries** opens the Milestones and Shared with AI filters. They can be combined. Choose **All entries** to reset filters and the date. **Search** covers titles, original text and milestone titles/descriptions across the unlocked collection with the displayed filters. Search keeps its own filters and scroll position. Only the explicit sharing controls change recall permissions. Each view keeps its top entry and pixel offset as you visit Discuss, Search, Settings, the chooser or the editor. If the anchor leaves the result set, the next surviving entry in sort order takes its place, or the last entry if it was at the end. Lock clears browsing history and open pickers.
 
 ## Writing, sharing and recovery
 
@@ -33,7 +41,9 @@ Discuss uses the catalog artifact's native chat template through LiteRT-LM 0.20.
 
 Use **Settings → Advanced diagnostics**, unload the model, choose a profile, load the model and run **Run synthetic conversation trial**. Review identity, preservation of the tentative rail idea, recall of cedar, switching to a color, recognition of missing information and completion. The trial uses fixed synthetic prompts and avoids the vault's personal conversations. It reports per-turn input and decode counts, first visible text, wall time and end-of-turn process PSS. First-text time includes trial prefill preparation. End PSS is a point sample. The native runtime may report a different context than requested. Confirm sustained memory behavior separately on the intended phone. The trial does not automatically recommend a model. The pinned Kotlin API and native implementation define the prefill, token count and benchmark fields used here. [Conversation configuration](https://github.com/google-ai-edge/LiteRT-LM/blob/v0.20.1/kotlin/java/com/google/ai/edge/litertlm/Config.kt) · [Native prefill and token counter](https://github.com/google-ai-edge/LiteRT-LM/blob/v0.20.1/runtime/conversation/conversation.cc) · [Benchmark fields](https://github.com/google-ai-edge/LiteRT-LM/blob/v0.20.1/kotlin/java/com/google/ai/edge/litertlm/Benchmark.kt)
 
-| Artifact | Owner observations before 0.4.0 | Qualification |
+Historical model test observations appear below. The [current release table](PROGRESS.md#current-release-and-development-order) holds the current tiers.
+
+| Artifact | Owner observations before 0.4.0 | Qualification at that checkpoint |
 | --- | --- | --- |
 | Gemma 3 270M Q8 | Generated locally, repeated unrelated answers, missed subject changes, sometimes echoed roles | Experimental |
 | Gemma 3 1B INT4 | More conversational, asked answered questions, lost the thread, made unsupported app/storage claims, appeared to stop early, displayed Markdown | Experimental, everyday-use candidate |
@@ -44,9 +54,19 @@ Both artifacts remain pinned by exact revision, byte count and SHA-256. Manual i
 
 The owner installation stays `com.nullxoid.android.edge`. Models stays `com.nullxoid.android.models` and owns network access. Search runs locally over eligible SQLCipher rows without a plaintext index. Private source references, editor drafts, titles, grants, milestone data, organization output, reply flags and preferences live in the encrypted vault. Intermediate organization work is in process memory and cleared on cancellation or lock. Generated text is rendered as styled text. Images, HTML and remote links have no network or execution handlers.
 
-Existing v1–v3 records migrate transactionally through revisioned journal metadata and source tracking to schema 5. Restored archives undergo the same canonical schema, integrity, foreign-key and size checks in staging. Existing entries default to private and the selected conversation, message text, models, association with the device wrapper and package identity are preserved. Newer vaults require the new reader. Install the signed APK over the existing owner-signed app using Android **Update**.
+Existing v1–v3 records migrate transactionally through revisioned journal metadata and source tracking to the encrypted browsing schema. Restored archives undergo the same canonical schema, integrity, foreign-key and size checks in staging. Existing entries default to private and the selected conversation, message text, models, association with the device wrapper and package identity are preserved. Newer vaults require the new reader. Install the signed APK over the existing owner-signed app using Android **Update**.
 
-## Physical-phone acceptance checklist
+## Browsing phone checklist
+
+1. Open the new Edge APK and choose **Update**. Unlock, check an existing entry or draft, and check the installed model in Settings.
+2. Scroll Journal, then drag the right handle immediately and after a hold. Try **Jump to date** and the year/month headings.
+3. Select a milestone dated separately from its entry. Open the original, then try an empty day and **Previous populated day** or **Next populated day**.
+4. Try **Alphabetical → Jump to letter**, including an untitled entry. Toggle Milestones and Shared with AI in Search and Journal. Reset through **All entries**.
+5. Stop halfway through a preview. Visit Discuss, Search, Settings and the editor. Return and check that the same entry and offset remain. From Discuss, open a source while another draft is unfinished.
+6. Type into a synthetic draft or start searching, then lock. Check the picker, previews and counts disappear. Unlock and resume the same draft. Try larger text, TalkBack and your normal Android back gesture.
+7. Export a synthetic backup and verify it on a separate installation with its matching recovery key. Keep the original phone vault in place.
+
+## Earlier Journal Edition phone checks (still open where unreported)
 
 Use synthetic content. Record Android version, model, context profile and outcome separately for each case.
 
@@ -59,6 +79,8 @@ Use synthetic content. Record Android version, model, context profile and outcom
 7. Confirm, edit and undo a milestone. Mark it again, inspect the star in Journal and Search, switch models and verify history, appearance and feedback.
 8. Export a synthetic encrypted backup. On a second installation, try a wrong key and a damaged copy first, then restore the intact archive. Check the original, draft, star and recall settings. Record any actual measurements and exceptions.
 
-## Next releases
+## Longer-term roadmap
+
+The [current release and development order](PROGRESS.md#current-release-and-development-order) places the functional browsing and separate visual checkpoints before planning.
 
 After owner acceptance and model qualification, design calendar and planning with tasks, opt-in reminders, selected-calendar access, custom schedules and overnight activity. Determine local versus external calendar authority during that milestone. Later extensions retain opt-in voice, media and broader automation. Personal Universe begins with the stable private milestone source and star. Future constellations, project planets, chapters, retrospectives, timeline replay and optional cosmetic or companion features remain on the roadmap. Access and earned accomplishments never depend on continued engagement.

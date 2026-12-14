@@ -1,12 +1,26 @@
 # NullXoid Edge development
 
-## Journal Edition test delivery
+## Current release and development order
+
+| Checkpoint | State | Evidence or next decision |
+| --- | --- | --- |
+| Functional journal browsing | Edge 0.4.1 (7), owner test channel | APK SHA-256 `785e690d29f19f37d85a22bed81521004882c607c48beae7e6fa53b978cd2bc9`. [Source](https://github.com/NullXoid/NullXoidAndroid/commit/5d7382c029bd792943608e7782d3573a2cd583df) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/artifacts/16763861981) |
+| Model acquisition | Models 0.3.1 (5) installed separately | Browser download and verified-file handoff remain available. Existing Edge model files stay in place. |
+| Model qualification | Gemma 3 270M experimental. Gemma 3 1B experimental, everyday-use candidate | Real-weight phone quality, latency, PSS and profile qualification remain open. |
+| Next visual checkpoint | Queued separately | Floating dock, black-hole NullXoid Orb, orbital Journal/Discuss/Search/Settings chooser with Lock, and restrained scroll feedback. Retain tap alternatives, privacy redaction and reduced motion. |
+| Calendar and activity planning | After the first journal release is accepted and a model qualifies | Decide scope for tasks, reminders, schedules and optional calendar access then. |
+| Later work | Backlog | Time Warp, expanded Personal Universe and replay, optional progression/cosmetics, voice, media, additional validated runtimes and broader automation. |
+
+The browsing build adds date and title indexes in the encrypted vault, bounded preview pages, a date selector that distinguishes writing from milestones, and stable navigation back to an entry. Private dates, result counts, active picks and list positions live in the unlocked session. The owner's earlier M1–M3 observations are recorded below. Phone acceptance for both the 0.4.0 journal and this browsing update remains open. [Browsing guide and phone checklist](JOURNAL.md) · [Verification and measurements](VERIFICATION.md)
+
+
+## Historical delivery · Journal Edition 0.4.0
 
 The owner-signed Edge 0.4.0 (6) APK comes from `a1c4c42a2a4a5ae074780f390c4cb4e03b6ffa2f` with SHA-256 `488b1a6a5c845ef08ed9de2dc7d3f4fbf283dba0f0a1b55049ec5f1bd5ccc14c`. All 10 workflow jobs passed, including fresh-install recovery, the previous 0.3.1 in-place update and the synthetic Journal, editor and Discuss screens. The next gate is real-weight evaluation and owner acceptance on the phone before calendar/planning begins. [Verification](VERIFICATION.md) · [Physical-phone checklist](JOURNAL.md) · [Build](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49173239777)
 
 
 
-## Current assignment · Journal Edition M4
+## Owner observations · Journal Edition baseline
 
 The owner confirmed vault creation, restoration, locking, unlocking, journal creation, editing, deletion, local generation and manual import on the phone. The previously accepted prototype remains a separate owner-reported result. On 270M the owner observed repeated answers, missed topic changes and role echoes. On 1B the owner saw better conversation as well as repeated questions, topic loss, unsupported app/storage claims, unclear identity, an apparently incomplete answer and raw Markdown. The prior app had no journal retrieval. The owner did not report numerical performance, a complete browser-to-Edge 1B transfer, or a new airplane-mode 1B acceptance result.
 
@@ -42,7 +56,7 @@ The Models 0.3.1 update puts the signed-in browser and a Downloads file picker o
 
 Edge 0.3.1 opens on Notes on a fresh launch. Swipe left to Chat, then Models and Vault. Swipe right to go back one screen. Each screen scrolls independently. Hold an empty area and swipe up, or tap **Screens**, to open the named screen picker. Android Back and **Close** dismiss it. The picker uses static labels. Journal and chat drafts stay with their encrypted controllers. The owner requested this change after testing the single scrolling page. Physical-phone feedback on the new gestures is pending.
 
-## Current builds and evidence
+## Historical builds and evidence · M1–M3
 
 For the swipeable interface, open the Edge 0.3.1 APK and choose **Update** over the installed **NullXoid Edge Vault**. That update keeps the existing vault and model storage under the same Android identity. NullXoid Models has its own package and update path. The original prototype can coexist with both apps. The GitHub Actions artifacts contain individual APKs and their checksums.
 
@@ -56,7 +70,7 @@ For the swipeable interface, open the Edge 0.3.1 APK and choose **Update** over 
 
 Fresh-install recovery on Android 15 restored a synthetic vault after removal of its original app and Keystore key. Wrong recovery codes and corrupted or interrupted imports preserved the existing vault. An in-place M2 to M3 upgrade retained the original data, device wrapper and UID. The separate downloader could neither open the vault's private file nor retrieve its key. On an Android-validated connection, Edge recorded zero bytes received and sent during two local-use samples lasting 13.270 and 11.443 seconds. The downloader control registered traffic in both directions. Both vault versions also passed a repeat check of the system PIN prompt, locking, private rendering and stale-work rejection after correcting the emulator input driver. All nine jobs passed in the final workflow. The evidence report lists the exact checks and the physical-phone and publisher-account gates still open. [Verification report](VERIFICATION.md) · [Final workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49143759384)
 
-## Remaining roadmap
+## Historical roadmap · before the Journal Edition supplement
 
 | Milestone | Deliverable |
 | --- | --- |
