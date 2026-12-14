@@ -162,6 +162,11 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             await("chat draft retained on return") { rendered.fieldShows(chat.draft) }
             rendered.choose("Journal")
             await("note draft retained on return") { rendered.fieldShows(draft) }
+            val selectedWord = rendered.wordPoint("Your words", draft.substringBefore('-'))
+            swipe(ui, selectedWord, .5f, .5f, .5f, .5f, hold = true)
+            await("browse protected selection before background") {
+                rendered.selection("Your words").let { it.first >= 0 && it.second > it.first }
+            }
         }
         instrument.runOnMainSync {
             if (chat == null) controller.draft(null, draft)
@@ -209,6 +214,25 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             await("locked chat and dismissed picker") {
                 controller.state.value.phase == VaultPhase.LOCKED && rendered.pane("Journal") != null &&
                     rendered.lockPanel(entry, draft) && rendered.excludes(chat.draft)
+            }
+            unlock(create = false)
+        }
+
+        if (chat != null) {
+            rendered.choose("Search")
+            val query = "Winter trail notebook"
+            await("browse protected search before lock") { rendered.typeInto("Search your journal", query) }
+            await("browse protected search result") { rendered.visible(query) }
+            await("browse lock from search") { rendered.click("Lock vault") }
+            await("browse search redaction") { hidden() && rendered.lockPanel(entry, draft) && rendered.excludes(query) }
+            unlock(create = false)
+            await("browse months before lock") { rendered.rail() != null }
+            swipe(ui, requireNotNull(rendered.rail()), .5f, .12f, .5f, .99f, hold = true) {
+                await("browse historical month during drag") { rendered.visible("2018") }
+                instrument.runOnMainSync { controller.lock() }
+                await("browse held rail redaction") {
+                    hidden() && rendered.lockPanel(entry, draft) && rendered.rail() == null && rendered.excludes("2018", query)
+                }
             }
             unlock(create = false)
         }
@@ -446,6 +470,20 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     }
     screen.choose("Journal")
     await("browse position after source") { screen.anchor() == anchor }
+
+    val counts = screenRead(controller) { db -> db.browse(android.os.CancellationSignal()) { browse ->
+        browse.count(BrowseQuery(milestones = true)) to browse.count(BrowseQuery(milestones = true, shared = true))
+    } }
+    tap("All entries")
+    tap("Milestones")
+    visible("${counts.first} entries")
+    tap("Milestones")
+    tap("Shared with AI")
+    visible("Milestones + Shared with AI")
+    visible("${counts.second} entries")
+    tap("Milestones + Shared with AI")
+    tap("All entries")
+    await("browse anchor after clearing filters") { screen.anchor() == anchor }
 
     tap("Newest first")
     tap("Alphabetical")
