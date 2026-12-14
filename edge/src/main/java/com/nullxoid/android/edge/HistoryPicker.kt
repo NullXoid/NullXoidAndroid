@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.nullxoid.android.edge.vault.*
@@ -71,7 +72,7 @@ internal fun HistoryPicker(vault: VaultController, q: BrowseQuery, version: Long
                     val size = if (typedYear.isBlank()) newest - oldest + 1 else if (single != null) 1 else 0
                     val state = remember(typedYear) { LazyListState(if (typedYear.isBlank()) (newest - month.year).coerceIn(0, size - 1) else 0) }
                     if (size == 0) Text("No matching year.")
-                    LazyColumn(state = state, modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                    LazyColumn(state = state, modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).testTag("journal-years")) {
                         items(size) { i -> val year = single ?: (newest - i)
                             DateOption(year.toString(), "", year == month.year) { month = month.withYear(year); level = DateLevel.MONTH }
                         }

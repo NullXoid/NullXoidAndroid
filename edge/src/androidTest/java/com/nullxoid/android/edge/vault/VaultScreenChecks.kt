@@ -296,8 +296,9 @@ private class RenderedVault(private val instrument: Instrumentation) {
         nodes.filter { shown(it) && it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("journal-row-") == true }
             .minByOrNull { it.positionInRoot.y }?.let { it.config[SemanticsProperties.TestTag] to it.positionInRoot.y.roundToInt() }
     }
-    fun scrollIndex(index: Int) = inspect { _, nodes -> nodes.any {
-        shown(it) && it.config.getOrNull(SemanticsActions.ScrollToIndex)?.action?.invoke(index) == true
+    fun scrollYears(index: Int) = inspect { _, nodes -> nodes.any {
+        shown(it) && it.config.getOrNull(SemanticsProperties.TestTag) == "journal-years" &&
+            it.config.getOrNull(SemanticsActions.ScrollToIndex)?.action?.invoke(index) == true
     } }
     fun selection(label: String) = inspect { views, _ ->
         val field = views.filterIsInstance<EditText>().first { it.isShown && it.hint == label }
@@ -480,7 +481,7 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     tap("Jump to date")
     val year = java.time.LocalDate.now().year
     tap(year.toString())
-    if (!screen.visible("2017")) check(screen.scrollIndex(year - 2017))
+    await("browse older year in selector") { screen.visible("2017") || screen.scrollYears(year - 2017) }
     tap("2017")
     tap("January")
     visible("★ 1 milestone")
