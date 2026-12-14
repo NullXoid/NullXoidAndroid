@@ -3,6 +3,7 @@ package com.nullxoid.android.edge.vault
 import android.system.Os
 import android.system.OsConstants
 import android.os.CancellationSignal
+import android.database.sqlite.SQLiteFullException
 import net.zetetic.database.DatabaseErrorHandler
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import java.io.File
@@ -17,6 +18,9 @@ import java.nio.file.StandardCopyOption
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicLong
+
+internal class JournalFullException(cause: Throwable? = null) :
+    IllegalStateException("Journal capacity reached", cause)
 
 data class VaultMessage(val role: String, val body: String, val sources: List<String> = emptyList(), val omitted: Boolean = false, val limited: Boolean = false)
 internal data class ChatPage(
@@ -105,8 +109,28 @@ class VaultStore(val root: File) {
         previous?.close()
     }
 
-    @Synchronized fun entries() = JournalData(database()).entries()
-    @Synchronized internal fun <T> readJournal(read: (JournalData) -> T): T = read(JournalData(database()))
+    fun entry(id: String): VaultEntry? = readJournal { it.entry(id) }
+    fun entryExists(id: String): Boolean = readJournal { it.exists(id) }
+
+    @Synchronized internal fun <T> browse(signal: CancellationSignal, read: (JournalBrowse) -> T): T =
+        cancellableRead(signal) { read(JournalBrowse(database(), signal)) }
+
+    @Synchronized internal fun <T> readJournal(signal: CancellationSignal = CancellationSignal(),
+                                                read: (JournalData) -> T): T =
+        cancellableRead(signal) { read(JournalData(database(), signal)) }
+
+    private inline fun <T> cancellableRead(signal: CancellationSignal, read: () -> T): T {
+        val ticket = epoch.get()
+        validations.add(signal)
+        try {
+            signal.throwIfCanceled()
+            checkEpoch(ticket)
+            val value = read()
+            signal.throwIfCanceled()
+            checkEpoch(ticket)
+            return value
+        } finally { validations.remove(signal) }
+    }
     @Synchronized internal fun journalWrite(operation: (JournalData) -> Unit) {
         val db = database()
         tx(db) { operation(JournalData(db)) }
@@ -128,21 +152,28 @@ class VaultStore(val root: File) {
         val now = System.currentTimeMillis()
         tx(db) {
             if (id == null) {
-                check(number(db, "SELECT count(*) FROM entries") < MAX_ENTRIES)
+                if (number(db, "SELECT count(*) FROM entries") >= MAX_ENTRIES) throw JournalFullException()
                 db.execSQL("INSERT INTO entries VALUES(?,?,?)",arrayOf<Any>(record,body,now))
                 db.execSQL("INSERT INTO journal VALUES(?,?,?,1,0)",arrayOf<Any>(record,title.orEmpty(),now))
-            } else if(db.rawQuery("SELECT e.body,j.title FROM entries e JOIN journal j ON j.entry=e.id WHERE e.id=?", arrayOf(id)).use {
-                    check(it.moveToFirst()) { "Entry no longer exists" }
-                    it.getString(0)!=body || title!=null && it.getString(1)!=title
-                }) {
-                JournalData(db).invalidate(id)
-                // Explicit edits create the writer's independent version of a saved reply.
-                db.delete("saved_sources","copy=?",arrayOf(id))
-                db.compileStatement("UPDATE entries SET body=?,modified=? WHERE id=?").use {
-                    it.bindString(1,body); it.bindLong(2,now); it.bindString(3,id)
-                    check(it.executeUpdateDelete()==1)
+                JournalIndex.writeEntry(db, record, title.orEmpty(), body)
+            } else {
+                val oldTitle = db.rawQuery("SELECT e.body,j.title FROM entries e JOIN journal j ON j.entry=e.id WHERE e.id=?",
+                    arrayOf(id)).use { c ->
+                    check(c.moveToFirst()) { "Entry no longer exists" }
+                    val existing = c.getString(1)
+                    if (c.getString(0) == body && (title == null || existing == title)) null else existing
                 }
-                if(title!=null) db.execSQL("UPDATE journal SET title=? WHERE entry=?",arrayOf(title,id))
+                if (oldTitle != null) {
+                    JournalData(db).invalidate(id)
+                    // Explicit edits create the writer's independent version of a saved reply.
+                    db.delete("saved_sources","copy=?",arrayOf(id))
+                    db.compileStatement("UPDATE entries SET body=?,modified=? WHERE id=?").use {
+                        it.bindString(1,body); it.bindLong(2,now); it.bindString(3,id)
+                        check(it.executeUpdateDelete()==1)
+                    }
+                    if (title != null) db.execSQL("UPDATE journal SET title=? WHERE entry=?",arrayOf(title,id))
+                    JournalIndex.writeEntry(db, id, title ?: oldTitle, body)
+                }
             }
             if (clearDraft) db.execSQL("DELETE FROM drafts")
         }
@@ -596,7 +627,10 @@ class VaultStore(val root: File) {
                     check(!it.moveToFirst()) { "Vault authentication failed" }
                 }
             }
-            prepareSchema(db, fresh)
+            val migration = validation ?: CancellationSignal()
+            if (validation == null) validations.add(migration)
+            try { prepareSchema(db, fresh, migration) }
+            finally { if (validation == null) validations.remove(migration) }
             if (validation != null) {
                 db.rawQuery("PRAGMA integrity_check(1)", emptyArray<String>(), validation).use {
                     check(it.moveToFirst() && it.getString(0) == "ok") { "Vault integrity failed" }
@@ -605,6 +639,7 @@ class VaultStore(val root: File) {
                     check(!it.moveToFirst()) { "Invalid vault references" }
                 }
                 validateRecordLimits(db, validation)
+                validateIndexRecords(db, validation)
             }
             return OpenVault(dir, key, db)
         } catch (error: Throwable) {
@@ -613,7 +648,7 @@ class VaultStore(val root: File) {
         }
     }
 
-    private fun prepareSchema(db: SQLiteDatabase, fresh: Boolean) {
+    private fun prepareSchema(db: SQLiteDatabase, fresh: Boolean, signal: CancellationSignal) {
         if (fresh) {
             tx(db) {
                 db.execSQL("PRAGMA application_id=$APPLICATION_ID")
@@ -635,7 +670,7 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3, 4, 5 -> Unit
+                3, 4, 5, 6 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -650,12 +685,22 @@ class VaultStore(val root: File) {
             copySchema.values.forEach { db.execSQL(it) }
             db.version=5
         }
-        verifySchema(db, SCHEMA + journalSchema + copySchema)
+        val prior = SCHEMA + journalSchema + copySchema
+        if (db.version == 5) tx(db) {
+            verifySchema(db, prior)
+            // Bound each input before reading originals for this one-time encrypted index rebuild.
+            validateRecordLimits(db, signal)
+            browseSchema.values.forEach { db.execSQL(it) }
+            JournalIndex.walk(db, signal, rebuild = true)
+            signal.throwIfCanceled()
+            db.version = 6
+        }
+        verifySchema(db, prior + browseSchema)
     }
 
     private fun verifySchema(db: SQLiteDatabase, expected: Map<String, String>) {
         val found = mutableMapOf<String, String>()
-        db.rawQuery("SELECT name,sql FROM sqlite_master WHERE substr(name,1,7) <> 'sqlite_' LIMIT 32",
+        db.rawQuery("SELECT name,sql FROM sqlite_master WHERE substr(name,1,7) <> 'sqlite_' LIMIT ${expected.size + 1}",
             emptyArray<String>()).use { c ->
             while (c.moveToNext()) found[c.getString(0)] = c.getString(1)
         }
@@ -692,6 +737,18 @@ class VaultStore(val root: File) {
         }
     }
 
+    private fun validateIndexRecords(db: SQLiteDatabase, signal: CancellationSignal) {
+        val oversized = """SELECT 1 FROM journal_order WHERE typeof(section)<>'integer' OR
+            typeof(sort_key)<>'text' OR length(CAST(sort_key AS BLOB))>16384 OR
+            (title_fold IS NOT NULL AND (typeof(title_fold)<>'text' OR length(CAST(title_fold AS BLOB))>2048)) OR
+            (body_fold IS NOT NULL AND (typeof(body_fold)<>'text' OR length(CAST(body_fold AS BLOB))>${MAX_ENTRY_BYTES * 4})) OR
+            (star_fold IS NOT NULL AND (typeof(star_fold)<>'text' OR length(CAST(star_fold AS BLOB))>2048)) OR
+            (description_fold IS NOT NULL AND (typeof(description_fold)<>'text' OR length(CAST(description_fold AS BLOB))>16384))
+            LIMIT 1"""
+        db.rawQuery(oversized, emptyArray<String>(), signal).use { check(!it.moveToFirst()) { "Unsupported journal index" } }
+        JournalIndex.walk(db, signal, rebuild = false)
+    }
+
     private fun value(db: SQLiteDatabase, sql: String): String =
         db.rawQuery(sql, emptyArray<String>()).use { c -> check(c.moveToFirst()); c.getString(0) }
 
@@ -699,8 +756,12 @@ class VaultStore(val root: File) {
         db.rawQuery(sql, emptyArray<String>()).use { c -> check(c.moveToFirst()); c.getLong(0) }
 
     private inline fun tx(db: SQLiteDatabase, operation: () -> Unit) {
-        db.beginTransaction()
-        try { operation(); db.setTransactionSuccessful() } finally { db.endTransaction() }
+        try {
+            db.beginTransaction()
+            try { operation(); db.setTransactionSuccessful() } finally { db.endTransaction() }
+        } catch (full: SQLiteFullException) {
+            throw JournalFullException(full)
+        }
     }
 
     private fun fits(text: String, maxBytes: Int): Boolean =
@@ -722,8 +783,8 @@ class VaultStore(val root: File) {
         private const val DATABASE = "vault.db"
         private const val WRAPPER = "device.wrap"
         private const val MAX_WRAPPER_BYTES = 4096L
-        private const val MAX_DB_BYTES = 256L * 1024 * 1024
-        private const val MAX_ENTRIES = 256
+        private const val MAX_DB_BYTES = VaultArchive.MAX_DATABASE_BYTES
+        internal const val MAX_ENTRIES = 20_000
         const val MAX_ENTRY_BYTES = 65536
         const val MAX_DRAFT_BYTES = 6 * (MAX_ENTRY_BYTES + 512) + 1024
         const val MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024

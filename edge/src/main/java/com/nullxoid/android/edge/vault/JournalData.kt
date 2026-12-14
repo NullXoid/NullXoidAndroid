@@ -1,5 +1,6 @@
 package com.nullxoid.android.edge.vault
 
+import android.os.CancellationSignal
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import java.util.UUID
 
@@ -22,20 +23,26 @@ internal val journalSchema = linkedMapOf(
 internal val copySchema = mapOf("saved_sources" to "CREATE TABLE saved_sources(copy TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,source TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,PRIMARY KEY(copy,source),CHECK(copy<>source))",
     "reply_status" to "CREATE TABLE reply_status(message INTEGER PRIMARY KEY REFERENCES messages(sequence) ON DELETE CASCADE,omitted INTEGER NOT NULL CHECK(omitted IN (0,1)),limited INTEGER NOT NULL CHECK(limited IN (0,1)))")
 
-internal class JournalData(private val db: SQLiteDatabase) {
-    fun entries(): List<VaultEntry> = buildList {
-        val shares=mutableMapOf<String,MutableList<Long>>()
-        db.rawQuery("SELECT g.entry,c.number FROM grants g JOIN chats c ON c.conversation_id=g.chat ORDER BY c.number",emptyArray<String>()).use { c ->
-            while(c.moveToNext()) shares.getOrPut(c.getString(0)){mutableListOf()}.add(c.getLong(1))
+internal class JournalData(private val db: SQLiteDatabase, private val signal: CancellationSignal? = null) {
+    fun entry(id: String): VaultEntry? {
+        val sql = """SELECT j.entry,e.body,j.title,j.created,j.revision,j.recall,s.id,s.title,s.day,s.description,
+            o.body,o.covered,o.total,o.accepted FROM journal j JOIN entries e ON e.id=j.entry
+            LEFT JOIN stars s ON s.entry=j.entry LEFT JOIN outlines o ON o.entry=j.entry WHERE j.entry=?"""
+        return db.rawQuery(sql, arrayOf(id), signal).use { c ->
+            if (!c.moveToFirst()) return null
+            val conversations = db.rawQuery("""SELECT c.number FROM grants g JOIN chats c ON c.conversation_id=g.chat
+                WHERE g.entry=? ORDER BY c.number""", arrayOf(id), signal).use { grants ->
+                buildList { while (grants.moveToNext()) { signal?.throwIfCanceled(); add(grants.getLong(0)) } }
+            }
+            VaultEntry(c.getString(0), c.getString(1), c.getString(2), c.getLong(3), c.getLong(4), c.getInt(5)==1,
+                if (c.isNull(6)) null else Star(c.getString(6),c.getString(7),c.getLong(8),c.getString(9)),
+                if (c.isNull(10)) null else Outline(c.getString(10),c.getInt(11),c.getInt(12),c.getInt(13)==1),
+                conversations)
         }
-        db.rawQuery("""SELECT e.id,e.body,j.title,j.created,j.revision,j.recall,s.id,s.title,s.day,s.description,
-            o.body,o.covered,o.total,o.accepted FROM entries e JOIN journal j ON j.entry=e.id
-            LEFT JOIN stars s ON s.entry=e.id LEFT JOIN outlines o ON o.entry=e.id ORDER BY j.created DESC,e.id""",
-            emptyArray<String>()).use { c -> while (c.moveToNext()) add(VaultEntry(c.getString(0), c.getString(1),
-            c.getString(2), c.getLong(3), c.getLong(4), c.getInt(5)==1,
-            if (c.isNull(6)) null else Star(c.getString(6),c.getString(7),c.getLong(8),c.getString(9)),
-            if (c.isNull(10)) null else Outline(c.getString(10),c.getInt(11),c.getInt(12),c.getInt(13)==1), shares[c.getString(0)].orEmpty())) }
     }
+
+    fun exists(id: String): Boolean =
+        db.rawQuery("SELECT 1 FROM journal WHERE entry=?", arrayOf(id), signal).use { it.moveToFirst() }
 
     fun scope(chat: String): String? = db.rawQuery("SELECT entry FROM grants WHERE chat=?",arrayOf(chat)).use {
         if (it.moveToFirst()) it.getString(0) else null
@@ -49,30 +56,59 @@ internal class JournalData(private val db: SQLiteDatabase) {
 
     fun recall(chat: String, query: String): List<Passage> {
         val only = scope(chat)
-        val args = if (only == null) emptyArray() else arrayOf(only)
-        val where = if (only == null) "j.recall=1" else "e.id=?"
         val words = terms(query)
+        if (only == null && words.isEmpty()) return emptyList()
         val best = mutableListOf<Pair<Int, Passage>>()
-        db.rawQuery("SELECT e.id,j.revision,j.title,e.body FROM entries e JOIN journal j ON e.id=j.entry WHERE "+where+
-            " ORDER BY j.created DESC,e.id",args).use { c ->
-            while (c.moveToNext()) {
-                val title = c.getString(2)
-                val body = c.getString(3)
-                val titleWords = terms(title)
-                var score = -1
-                var hit = ""
-                for (piece in passages(body, 240)) {
-                    val tokens = terms(piece)
-                    val weight = words.count { it in tokens } * 2 + words.count { it in titleWords }
-                    if (weight > score) { score = weight; hit = piece }
-                }
-                if (hit.isNotBlank() && (score > 0 || only != null)) {
-                    best += score to Passage(c.getString(0),c.getLong(1),title.ifBlank { body.lineSequence().first().take(48) },hit)
-                    best.sortByDescending { it.first }
-                    if (best.size > 2) best.removeAt(2)
+        val conditions = mutableListOf(if (only == null) "j.recall=1" else "j.entry=?")
+        val params = mutableListOf<String>()
+        if (only != null) params += only
+        // A literal substring is a necessary condition for a token match. Apply it inside
+        // SQLCipher first; invitation-only entries never enter this scan for other chats.
+        val prefilter = only == null && words.size in 1..12
+        if (prefilter) {
+            conditions += words.joinToString(" OR ", prefix="(", postfix=")") {
+                "(instr(COALESCE(k.title_fold,lower(j.title)),?)>0 OR instr(COALESCE(k.body_fold,lower(e.body)),?)>0)"
+            }
+            for (word in words) repeat(2) { params += JournalIndex.searchKey(word) }
+        }
+        val tables = "journal j JOIN entries e ON j.entry=e.id" +
+            (if (prefilter) " JOIN journal_order k ON k.entry=j.entry" else "")
+        var lastId: String? = null
+        var lastDate = 0L
+        do {
+            signal?.throwIfCanceled()
+            val seek = if (lastId == null) "" else " AND j.created<=? AND (j.created<? OR j.entry>?)"
+            val args = if (lastId == null) params else params + listOf(lastDate.toString(), lastDate.toString(), requireNotNull(lastId))
+            val sql = "SELECT j.entry,j.revision,j.title,e.body,j.created FROM " + tables + " WHERE " +
+                conditions.joinToString(" AND ") + seek + " ORDER BY j.created DESC,j.entry LIMIT 24"
+            var seen = 0
+            db.rawQuery(sql, args.toTypedArray(), signal).use { c ->
+                while (c.moveToNext()) {
+                    signal?.throwIfCanceled()
+                    lastId = c.getString(0)
+                    lastDate = c.getLong(4)
+                    seen++
+                    val title = c.getString(2)
+                    val body = c.getString(3)
+                    val titleTokens = terms(title)
+                    val titleScore = words.count { it in titleTokens }
+                    var score = -1
+                    var hit = ""
+                    for (piece in pieces(body, 240)) {
+                        signal?.throwIfCanceled()
+                        val tokens = terms(piece)
+                        val weight = words.count { it in tokens } * 2 + titleScore
+                        if (weight > score) { score = weight; hit = piece }
+                    }
+                    if (hit.isNotBlank() && (score > 0 || only != null)) {
+                        best += score to Passage(c.getString(0), c.getLong(1),
+                            title.ifBlank { body.lineSequence().first().take(48) }, hit)
+                        best.sortByDescending { it.first }
+                        if (best.size > 2) best.removeAt(2)
+                    }
                 }
             }
-        }
+        } while (seen == 24 && only == null)
         return best.map { it.second }
     }
 
@@ -138,8 +174,12 @@ internal class JournalData(private val db: SQLiteDatabase) {
         require(title.isNotBlank() && title.toByteArray().size <= 512 && description.toByteArray().size <= 4096)
         db.execSQL("""INSERT INTO stars VALUES(?,?,?,?,?) ON CONFLICT(entry) DO UPDATE SET
             title=excluded.title,day=excluded.day,description=excluded.description""", arrayOf<Any>(UUID.randomUUID().toString(),entry,title,day,description))
+        JournalIndex.writeStar(db, entry, title, description)
     }
-    fun removeStar(entry: String) { db.delete("stars","entry=?",arrayOf(entry)) }
+    fun removeStar(entry: String) {
+        db.delete("stars","entry=?",arrayOf(entry))
+        JournalIndex.writeStar(db, entry, null, null)
+    }
 
     fun preferences(): JournalPrefs = db.rawQuery("SELECT theme,celebration,motion FROM journal_preferences WHERE slot=1",
         emptyArray<String>()).use { if(it.moveToFirst()) JournalPrefs(it.getString(0),it.getString(1),it.getInt(2)==1) else JournalPrefs() }
@@ -151,7 +191,8 @@ internal class JournalData(private val db: SQLiteDatabase) {
         private val common = setOf("a","an","the","i","me","my","we","is","it","in","on","to","of","at","what","when","was","did","do","you","and","for","with","about","journal","entry","remember","that")
         private fun terms(text: String) = word.findAll(text.lowercase(java.util.Locale.ROOT)).map { it.value }.filter { it !in common }.toSet()
         /** Preserve every non-whitespace character, including surrogate pairs, across bounded passages. */
-        fun passages(text: String, max: Int): List<String> = buildList {
+        fun passages(text: String, max: Int): List<String> = pieces(text, max).toList()
+        private fun pieces(text: String, max: Int): Sequence<String> = sequence {
             var start=0
             while (start < text.length) {
                 var end=minOf(start+max,text.length)
@@ -161,7 +202,7 @@ internal class JournalData(private val db: SQLiteDatabase) {
                     if(split >= start+max/2) end=split+1
                 }
                 val piece=text.substring(start,end).trim()
-                if(piece.isNotEmpty()) add(piece)
+                if(piece.isNotEmpty()) yield(piece)
                 start=end
             }
         }
