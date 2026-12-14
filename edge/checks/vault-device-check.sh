@@ -317,7 +317,7 @@ run_ui_check() {
   independent_check nativePromptAndScreenLock
   if [[ "$stage" == m3 ]]; then
     mkdir -p build/journal-screens
-    for screen in journal editor discuss history titles search milestone-day; do
+    for screen in journal editor discuss history titles search milestone-day fast-scroll; do
       if ad shell run-as "$app" test -s "files/screens/$screen.png"; then
         ad exec-out run-as "$app" cat "files/screens/$screen.png" > "build/journal-screens/$screen.png"
       else
@@ -384,6 +384,12 @@ fi
 if [[ "$suite" == ui ]]; then
   if [[ "$stage" == m3 ]]; then ad shell settings put secure show_ime_with_hard_keyboard 1; fi
   if [[ "${EDGE_LARGE_TEXT:-0}" == 1 ]]; then
+    ad shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
+    for _ in {1..20}; do
+      [[ "$(ad shell settings get secure navigation_mode | tr -d '\r')" == 2 ]] && break
+      sleep .25
+    done
+    [[ "$(ad shell settings get secure navigation_mode | tr -d '\r')" == 2 ]]
     ad shell settings put system font_scale 1.45
     [[ "$(ad shell settings get system font_scale | tr -d '\r')" == 1.45 ]]
   fi

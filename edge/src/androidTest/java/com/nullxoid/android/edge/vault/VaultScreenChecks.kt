@@ -215,9 +215,15 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
 
         // Android delivers ACTION_SCREEN_OFF to the production receiver. The UI must drop its
         // private view even with the normal 60s timeout restored.
+        if (chat != null) {
+            await("browse open calendar before lock") { rendered.click("Jump to date") }
+            await("browse populated calendar before lock") { rendered.visible("Go to month") }
+        }
         instrument.runOnMainSync { controller.setTimeout(60) }
         key(ui, KeyEvent.KEYCODE_SLEEP)
-        await("screen-off lock and redacted view") { guard.isDeviceLocked && hidden() }
+        await("screen-off lock and redacted view") {
+            guard.isDeviceLocked && hidden() && rendered.excludes("Go to month", "Winter trail notebook")
+        }
     } catch (error: Throwable) {
         if (error !is AssertionError && error !is Exception) throw error
         // Only categorical state leaves the process. This never includes field contents or a hierarchy dump.
@@ -393,7 +399,10 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     swipe(ui, rail, .5f, .15f, .5f, .99f)
     await("browse distant drag") { screen.anchor()?.first?.startsWith("journal-row-browse-fixture-0") == true }
     instrument.sendStatus(2, Bundle().apply { putString("EDGE_BROWSE_METRIC", "drag_to_visible_ms=${SystemClock.elapsedRealtime() - start}") })
-    swipe(ui, rail, .5f, .90f, .5f, 0f, hold = true)
+    swipe(ui, rail, .5f, .90f, .5f, 0f, hold = true) {
+        await("browse held rail resolved") { screen.visible("A bridge for the garden") }
+        probe.capture(activity, "fast-scroll")
+    }
     visible("A bridge for the garden")
     check(screen.pane("Choose a screen") == null)
     swipe(ui, rail, .5f, .15f, .5f, .70f)
@@ -426,6 +435,14 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     await("browse moved native selection") { screen.selection("Your words").let { it != selected && it.second > it.first } }
     check(screen.pane("Choose a screen") == null && screen.visible("Your words"))
     tap("Back to Discuss")
+    if (android.provider.Settings.Secure.getInt(activity.contentResolver, "navigation_mode", 0) == 2) {
+        screen.choose("Settings")
+        screen.openChooser()
+        val chooser = requireNotNull(screen.pane("Choose a screen"))
+        swipe(ui, chooser, .001f, .52f, .54f, .53f)
+        await("browse Android edge Back") { screen.pane("Choose a screen") == null && screen.pane("Settings") != null }
+        instrument.sendStatus(2, Bundle().apply { putString("EDGE_BROWSE_METRIC", "system_edge_back=1") })
+    }
     screen.choose("Journal")
     await("browse position after source") { screen.anchor() == anchor }
 
@@ -504,7 +521,7 @@ private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
     rendered.choose("Journal")
 }
 
-private fun swipe(ui: UiAutomation, bounds: Rect, x1: Float, y1: Float, x2: Float, y2: Float, hold: Boolean = false) {
+private fun swipe(ui: UiAutomation, bounds: Rect, x1: Float, y1: Float, x2: Float, y2: Float, hold: Boolean = false, beforeUp: () -> Unit = {}) {
     val down = SystemClock.uptimeMillis()
     fun send(action: Int, t: Float) {
         val x = bounds.left + bounds.width() * (x1 + (x2 - x1) * t)
@@ -519,7 +536,7 @@ private fun swipe(ui: UiAutomation, bounds: Rect, x1: Float, y1: Float, x2: Floa
         SystemClock.sleep(16)
         send(MotionEvent.ACTION_MOVE, step / 12f)
     }
-    send(MotionEvent.ACTION_UP, 1f)
+    try { beforeUp() } finally { send(MotionEvent.ACTION_UP, 1f) }
 }
 
 private fun await(description: String, ready: () -> Boolean) {

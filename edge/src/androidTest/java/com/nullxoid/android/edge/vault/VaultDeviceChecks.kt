@@ -659,7 +659,7 @@ class VaultDeviceChecks {
                 refresh = { (context.applicationContext as EdgeApplication).vault.refreshJournal("") },
                 verifyOrganization = { checkOrganizationWithControlledModel(context.applicationContext as EdgeApplication) },
                 capture = { activity,name ->
-                    check(context.packageName.endsWith(".testbuild") && name in setOf("journal","editor","discuss","history","titles","search","milestone-day"))
+                    check(context.packageName.endsWith(".testbuild") && name in setOf("journal","editor","discuss","history","titles","search","milestone-day","fast-scroll"))
                     val bitmap=java.util.concurrent.atomic.AtomicReference<android.graphics.Bitmap>()
                     androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
                         val view=activity.window.decorView
