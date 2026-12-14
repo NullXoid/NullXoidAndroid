@@ -15,8 +15,8 @@ if [[ "$stage" != m2 && "$stage" != m3 || "$stage" == m2 && $# != 2 ]]; then
   exit 2
 fi
 suite=${EDGE_VAULT_TESTS:-full}
-if [[ "$suite" != full && "$suite" != recovery && "$suite" != ui && "$suite" != upgrade || "$suite" == ui && $# != 2 ]]; then
-  echo "Use EDGE_VAULT_TESTS=full, recovery, or ui. The UI suite takes one pair of test APKs." >&2
+if [[ "$suite" != full && "$suite" != recovery && "$suite" != ui && "$suite" != browsing && "$suite" != upgrade || "$suite" == ui && $# != 2 ]]; then
+  echo "Use EDGE_VAULT_TESTS=full, recovery, ui, browsing, or upgrade. The UI suite takes one pair of test APKs." >&2
   exit 2
 fi
 for apk in "$@"; do [[ -f "$apk" ]] || { echo "Missing test APK" >&2; exit 2; }; done
@@ -261,7 +261,7 @@ run_check() {
   local name=$1
   if [[ "${2:-unlocked}" == locked ]]; then lock_device || return 1; else authenticate || return 1; fi
   local code=0
-  timeout 150 adb -s "$serial" shell am instrument -w -r -e class "$checks#$name" "$runner" \
+  timeout 360 adb -s "$serial" shell am instrument -w -r -e class "$checks#$name" "$runner" \
     > "$scratch/instrument" 2>&1 || code=$?
   # am instrument can exit successfully when JUnit failed. Print only test names, exception
   # classes and source locations, never raw system logs, assertion payloads or test credentials.
@@ -269,6 +269,8 @@ run_check() {
 import pathlib, re, sys
 output = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 passed = sys.argv[3] == "0" and re.search(r"(?m)^OK \(1 test\)\s*$", output)
+for key, value in re.findall(r"EDGE_BROWSE_METRIC[=: ]+([a-z0-9_]+)=(\d{1,12})", output):
+    print("Synthetic Android browse metric", key, value)
 if not passed:
     print("FAILED", sys.argv[2], "instrumentation exit", sys.argv[3])
     print("Exception classes:", sorted(set(re.findall(r"\b[\w.$]+(?:Exception|Error)\b", output)))[:12])
@@ -290,6 +292,8 @@ if not passed:
               "private search ready","return to journal list","new entry action",
               "note draft retained on return", "lock from screen picker", "locked chat and dismissed picker",
               *(f"{action} {page}" for action in ("destination", "screen choice") for page in ("Journal", "Discuss", "Search", "Settings")))
+    for stage in re.findall(r"Timed out waiting for (browse [A-Za-z0-9 ]{1,48}|off-page draft [a-z ]{1,20})", output):
+        print("Synthetic browsing stage:", stage)
     for label in labels:
         if "Timed out waiting for " + label in output: print("UI stage:", label)
     if "infinity maximum height constraints" in output or "infinity maximum width constraints" in output:
@@ -313,7 +317,7 @@ run_ui_check() {
   independent_check nativePromptAndScreenLock
   if [[ "$stage" == m3 ]]; then
     mkdir -p build/journal-screens
-    for screen in journal editor discuss; do
+    for screen in journal editor discuss history titles search milestone-day; do
       if ad shell run-as "$app" test -s "files/screens/$screen.png"; then
         ad exec-out run-as "$app" cat "files/screens/$screen.png" > "build/journal-screens/$screen.png"
       fi
@@ -332,16 +336,33 @@ upgrade_check() {
   original=$(ad shell run-as "$app" sha256sum "$wrapper" | awk '{print $1}') || return 1
   [[ "$original" =~ ^[0-9a-f]{64}$ ]] || return 1
   # The in-place check has no archive to import. The original DB and original device key stay installed.
+  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 5 ]]; then
+    ad exec-out run-as "$app" cat files/ci-transfer/backup > "$scratch/backup" || return 1
+    ad exec-out run-as "$app" cat files/ci-transfer/secret > "$scratch/secret" || return 1
+  fi
   ad shell run-as "$app" rm files/ci-transfer/backup || return 1
   ad install -r -t "$app_apk" >/dev/null || return 1
   ad install -r -t "$test_apk" >/dev/null || return 1
   [[ "$(ad shell run-as "$app" id -u | tr -d '\r')" == "$uid" ]] ||
     { echo "FAILED Android emulator: package UID changed at update"; return 1; }
-  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 3 ]]; then run_check upgradeExistingV3WithoutRestore || return 1
+  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 5 ]]; then run_check upgradeExistingV5WithoutRestore || return 1
+  elif [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 3 ]]; then run_check upgradeExistingV3WithoutRestore || return 1
   else run_check upgradeExistingV2WithoutRestore || return 1; fi
   [[ "$(ad shell run-as "$app" sha256sum "$wrapper" | awk '{print $1}')" == "$original" ]] ||
     { echo "FAILED Android emulator: update replaced the original wrapper"; return 1; }
   echo "PASS Android emulator: same-signer in-place debug APK update retained UID, original wrapper and vault records"
+  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 5 ]]; then
+    uninstall_pair || return 1
+    install_pair || return 1
+    ad shell run-as "$app" mkdir -p files/ci-transfer || return 1
+    for field in backup secret; do
+      ad shell -T "run-as $app sh -c 'umask 077; cat > files/ci-transfer/$field'" < "$scratch/$field" || return 1
+    done
+    run_check recoverAfterFreshInstall || return 1
+    ad shell am force-stop "$app"
+    run_check reopenRestoredAfterProcessDeath || return 1
+    echo "PASS Android emulator: authentic 0.4.0 archive restored into a fresh 0.4.1 installation"
+  fi
 }
 
 echo "Emulator API $(prop ro.build.version.sdk), ABI $(prop ro.product.cpu.abi)"
@@ -349,7 +370,20 @@ if [[ "$suite" == upgrade ]]; then
   [[ $# == 4 ]] && upgrade_check "$3" "$4"
   exit $?
 fi
+if [[ "$suite" == browsing ]]; then
+  install_pair
+  checks=com.nullxoid.android.edge.vault.JournalBrowsingChecks
+  for test in largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
+    independent_check "$test"
+  done
+  [[ ${#failures[@]} == 0 ]]
+  exit $?
+fi
 if [[ "$suite" == ui ]]; then
+  if [[ "${EDGE_LARGE_TEXT:-0}" == 1 ]]; then
+    ad shell settings put system font_scale 1.45
+    [[ "$(ad shell settings get system font_scale | tr -d '\r')" == 1.45 ]]
+  fi
   install_pair
   python3 -c 'import secrets, sys; sys.stdout.buffer.write(secrets.token_bytes(32))' > "$scratch/secret"
   ad shell run-as "$app" mkdir -p files/ci-transfer

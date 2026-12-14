@@ -66,18 +66,30 @@ private class PrivateEdit(context: Context, secret: Boolean, maxUtf8Bytes: Int?)
 }
 
 @Composable
-internal fun PrivateField(label: String, value: String, secret: Boolean, enabled: Boolean, maxUtf8Bytes: Int? = null, minLines: Int = 3, limitHit: ()->Unit = {}, changed: (String) -> Unit) {
+internal fun PrivateField(label: String, value: String, secret: Boolean, enabled: Boolean, maxUtf8Bytes: Int? = null, minLines: Int = 3, limitHit: ()->Unit = {}, singleLineSearch: Boolean = false, changed: (String) -> Unit) {
     val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
     Column {
         if (value.isNotEmpty() && label != "Message") Text(label, style = MaterialTheme.typography.labelLarge)
         AndroidView(
             modifier = Modifier.fillMaxWidth(),
-            factory = { PrivateEdit(it, secret, maxUtf8Bytes) },
+            factory = { context -> PrivateEdit(context, secret, maxUtf8Bytes).apply {
+                if (singleLineSearch) {
+                    setSingleLine(true)
+                    imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_SEARCH
+                    setOnEditorActionListener { _, action, _ ->
+                        if (action != EditorInfo.IME_ACTION_SEARCH) false else {
+                            context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
+                            clearFocus()
+                            true
+                        }
+                    }
+                }
+            } },
             onReset = null,
             onRelease = { input -> input.edited = {}; input.show("") },
             update = { input ->
-                if (!secret) {
+                if (!secret && !singleLineSearch) {
                     input.minLines=minLines
                     input.maxLines=maxOf(minLines, if (minLines==1) 3 else 12)
                 }

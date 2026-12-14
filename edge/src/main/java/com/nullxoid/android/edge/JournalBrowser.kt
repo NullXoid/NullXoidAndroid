@@ -113,6 +113,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
     val list = remember(v.epoch, searchPage) { LazyListState() }
     var menu by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf("") }
+    var monthChoice by remember { mutableStateOf<YearMonth?>(null) }
     var retries by remember { mutableIntStateOf(0) }
     var loadError by remember(q, v.journalVersion) { mutableStateOf(false) }
     var frame by remember(q, v.journalVersion, retries) { mutableStateOf<Frame?>(null) }
@@ -120,7 +121,11 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
     var ready by remember(q, v.journalVersion, retries) { mutableStateOf(false) }
     var jump by remember(q, v.journalVersion) { mutableStateOf<Jump?>(null) }
     var jumpSequence by remember(q, v.journalVersion) { mutableIntStateOf(0) }
-    fun go(target: Jump) { jump = target; jumpSequence++ }
+    fun go(target: Jump) { if (target != jump) { jump = target; jumpSequence++ } }
+    LaunchedEffect(ready, q, monthChoice) {
+        val month = monthChoice
+        if (ready && q.day == null && month != null) { go(Jump.Month(month)); monthChoice = null }
+    }
     LaunchedEffect(q, v.journalVersion, retries) {
         loadError = false
         try {
@@ -189,8 +194,9 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     fun showPicker(which: String) { focus.clearFocus(); keyboard?.hide(); picker = which }
 
+    val enteringSearch = searchPage && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     Column(Modifier.fillMaxSize()) {
-        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        if (!enteringSearch) FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.Center) {
             Text(if (searchPage) "Search" else "Journal", Modifier.semantics { heading() }.padding(vertical = 6.dp),
                 style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif))
@@ -200,13 +206,13 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
         }
         if (searchPage) {
             var tooLong by remember { mutableStateOf(false) }
-            PrivateField("Search your journal", session.search, false, true, JournalBrowse.MAX_SEARCH_BYTES, 1, { tooLong = true }) {
+            PrivateField("Search your journal", session.search, false, true, JournalBrowse.MAX_SEARCH_BYTES, 1, { tooLong = true }, singleLineSearch = true) {
                 tooLong = false; session.search = it
             }
             if (tooLong) Text("This search is too long. Try a shorter phrase.")
         }
         if (v.message.isNotBlank() && !searchPage) Text(v.message, style = MaterialTheme.typography.labelMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (!enteringSearch) FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             Box {
                 TextButton(onClick = { menu = true }) { Text(filters) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -277,7 +283,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
     }
     when (picker) {
         "date" -> HistoryPicker(controller, q, v.journalVersion, info?.bounds, first?.let { localDay(it.date, zone) },
-            { picker = "" }, { session.day = it; picker = "" })
+            { picker = "" }, { session.day = it; picker = "" }, { session.day = null; monthChoice = it; picker = "" })
         "sort", "letters" -> AlertDialog(onDismissRequest = { picker = "" }, title = { Text(if (picker == "sort") "Sort entries" else "Title index") },
             text = {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {

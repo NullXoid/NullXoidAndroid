@@ -239,7 +239,7 @@ class ModelBoundaryChecks {
             await("local vault startup", 15_000) {
                 app.vault.state.value.phase in listOf(VaultPhase.NEW, VaultPhase.LOCKED)
             }
-            check(!app.vault.unlocked.value && app.vault.state.value.entries.isEmpty())
+            check(!app.vault.unlocked.value && app.vault.state.value.original == null && app.vault.state.value.draft.body.isEmpty())
         } finally { instrumentation.runOnMainSync { activity.finishAndRemoveTask() } }
     }
 

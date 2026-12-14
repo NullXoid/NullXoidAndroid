@@ -153,7 +153,7 @@ jobs:
         id: fixtures
         with:
           path: edge/build/emulator-apks/
-          key: edge-x86-tests-af6a056-39f0782-v2-${{ hashFiles('edge/src/**', 'edge/shared/**', 'edge/downloader/src/**', 'edge/**/*.gradle.kts', 'edge/gradle/**', 'edge/gradle.properties', 'app/src/main/java/com/nullxoid/android/ui/theme/**') }}
+          key: edge-x86-tests-af6a056-39f0782-a1c4c42-v3-${{ hashFiles('edge/src/**', 'edge/shared/**', 'edge/downloader/src/**', 'edge/**/*.gradle.kts', 'edge/gradle/**', 'edge/gradle.properties', 'app/src/main/java/com/nullxoid/android/ui/theme/**') }}
       - name: Check out the signed-identity M2 source for an in-place data migration
         if: steps.fixtures.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
@@ -164,12 +164,23 @@ jobs:
       - name: Build separate x86_64 instrumentation packages
         if: steps.fixtures.outputs.cache-hit != 'true'
         run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug :assembleDebugAndroidTest :downloader:assembleDebugAndroidTest
+      - name: Check out the installed Journal Edition 0.4.0 baseline
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: a1c4c42a2a4a5ae074780f390c4cb4e03b6ffa2f
+          path: prior-browse
+          persist-credentials: false
+      - name: Build the 0.4.0 app and its original synthetic archive writer
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        working-directory: prior-browse/edge
+        run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
       - name: Build M2 upgrade fixtures under the same disposable debug signer
         if: steps.fixtures.outputs.cache-hit != 'true'
         working-directory: prior-vault/edge
         run: |
           test_path=src/androidTest/java/com/nullxoid/android/edge/vault/VaultScreenChecks.kt
-          cp "$GITHUB_WORKSPACE/edge/$test_path" "$test_path"
+          cp "$GITHUB_WORKSPACE/prior-browse/edge/$test_path" "$test_path"
           git diff --exit-code -- src/main build.gradle.kts
           bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
       - name: Check out the owner's previous Edge navigation build
@@ -189,6 +200,8 @@ jobs:
           mkdir -p build/emulator-apks
           cp ../prior-vault/edge/build/outputs/apk/debug/*.apk build/emulator-apks/m2.apk
           cp ../prior-vault/edge/build/outputs/apk/androidTest/debug/*.apk build/emulator-apks/m2-tests.apk
+          cp ../prior-browse/edge/build/outputs/apk/debug/*.apk build/emulator-apks/prior-browse.apk
+          cp ../prior-browse/edge/build/outputs/apk/androidTest/debug/*.apk build/emulator-apks/prior-browse-tests.apk
           cp ../prior-journal/edge/build/outputs/apk/debug/*.apk build/emulator-apks/prior-journal.apk
           cp ../prior-journal/edge/build/outputs/apk/androidTest/debug/*.apk build/emulator-apks/prior-journal-tests.apk
           cp build/outputs/apk/debug/*.apk build/emulator-apks/m3.apk
@@ -208,7 +221,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [M2-recovery, M2-interface, M3-upgrade-and-recovery, M3-interface, M4-journal-update, model-boundaries]
+        suite: [M2-recovery, M2-interface, M3-upgrade-and-recovery, M3-interface, M4-journal-update, M4-browsing-update, M4-browsing-scale, M4-large-text, model-boundaries]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     defaults:
@@ -247,6 +260,15 @@ jobs:
               ;;
             M4-journal-update)
               EDGE_VAULT_TESTS=upgrade EDGE_VAULT_BASE_VERSION=3 bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/prior-journal.apk" "$packages/prior-journal-tests.apk"
+              ;;
+            M4-browsing-update)
+              EDGE_VAULT_TESTS=upgrade EDGE_VAULT_BASE_VERSION=5 bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/prior-browse.apk" "$packages/prior-browse-tests.apk"
+              ;;
+            M4-browsing-scale)
+              EDGE_VAULT_TESTS=browsing bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk"
+              ;;
+            M4-large-text)
+              EDGE_LARGE_TEXT=1 EDGE_VAULT_TESTS=ui bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk"
               ;;
             model-boundaries)
               bash checks/on-disposable-avd.sh bash checks/model-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/models.apk" "$packages/models-tests.apk"

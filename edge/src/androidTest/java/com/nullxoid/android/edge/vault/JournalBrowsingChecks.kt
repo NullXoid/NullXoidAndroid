@@ -1,0 +1,559 @@
+package com.nullxoid.android.edge.vault
+
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Debug
+import android.os.OperationCanceledException
+import android.os.SystemClock
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import net.zetetic.database.sqlcipher.SQLiteDatabase
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.io.RandomAccessFile
+import java.security.SecureRandom
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.TimeZone
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+private val disposableContext get() = InstrumentationRegistry.getInstrumentation().targetContext.also {
+    check(it.packageName == "com.nullxoid.android.edge.testbuild") { "Disposable installation required" }
+}
+
+internal fun dropBrowseSchema(db: SQLiteDatabase) {
+    for ((name, sql) in browseSchema.entries.reversed()) {
+        val kind = if (sql.startsWith("CREATE INDEX")) "INDEX" else "TABLE"
+        db.execSQL("DROP $kind $name")
+    }
+}
+
+// Compatibility for small historical instrumentation cases only. Production has no whole-journal API.
+internal fun VaultStore.entries(): List<VaultEntry> = browse(CancellationSignal()) { b ->
+    val q = BrowseQuery()
+    val size = b.count(q)
+    check(size <= 256) { "Use paged assertions for scale fixtures" }
+    buildList {
+        for (start in 0 until size step 32) b.page(q, start).forEach { add(checkNotNull(entry(it.id))) }
+    }
+}
+
+private val baseDate = LocalDate.of(2018, 1, 2)
+private fun digits(i: Int) = i.toString().padStart(4, '0')
+internal fun browseFixtureId(i: Int) = "browse-fixture-" + digits(i)
+private fun fixtureDate(i: Int) = baseDate.plusDays((i / 4) * 2L)
+private fun noon(date: LocalDate) = date.atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+private fun future(i: Int) = i % 8 == 0
+private fun granted(i: Int) = i % 89 == 7
+private fun hasStar(i: Int) = i % 37 == 0 || i == 42
+private fun starDay(i: Int) = fixtureDate(i).plusDays(if ((i / 37) % 3 == 1 && i != 42) 0 else 1)
+private fun hasOutline(i: Int) = i == 31 || i == 2347 || i == 4888
+private fun fixtureTitle(i: Int) = when {
+    i == 42 -> "Winter trail notebook"
+    i == 4999 -> "November field notes"
+    else -> when (i % 24) {
+        0 -> ""
+        1 -> "  Élan"
+        2 -> "ALPHA"
+        3 -> "alpha"
+        4 -> "４２ sketches"
+        5 -> ".Places"
+        6 -> "星の記録"
+        7 -> "🛰 Orbit"
+        8 -> "\u00a0  "
+        9 -> "İzmir"
+        10 -> "Журнал"
+        11 -> "Ίριδα"
+        12 -> "Ångström"
+        13 -> "  Birch trail"
+        14 -> "Cedar footbridge"
+        15 -> "Garden notebook"
+        16 -> "Lake walk"
+        17 -> "Evening sketches"
+        18 -> "Quiet water"
+        19 -> "Autumn observations"
+        20 -> "River crossing"
+        21 -> "West trail"
+        22 -> "Maple leaves"
+        else -> "Zinnia garden"
+    }
+}
+
+private fun fixtureBody(i: Int) = buildString {
+    append("Field observation ").append(digits(i)).append(". The garden path was clear after the rain.")
+    if (hasOutline(i)) {
+        append(" The first marker is north.").append(" A planted row.".repeat(1900))
+        append(" A stone marks the middle.").append(" A shaded path.".repeat(1900)).append(" Last marker east.")
+    }
+    if (i == 41) append(" The label reads 100%_ready. ИНЕЙ.")
+    if (i == 4000) append(" Cinnabar sentinel.")
+}
+
+private fun databaseFile(store: VaultStore): File {
+    val root = store.root.canonicalFile
+    check(root.toPath().startsWith(disposableContext.noBackupFilesDir.canonicalFile.toPath()))
+    val name = File(root, "current").readText()
+    check(Regex("v-[0-9a-f-]{36}").matches(name))
+    return File(File(root, name), "vault.db").also { check(it.isFile) }
+}
+
+private fun <T> fixtureDb(store: VaultStore, key: ByteArray, block: (SQLiteDatabase) -> T): T {
+    val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+    return SQLiteDatabase.openDatabase(databaseFile(store).path, key, null, flags, null, null).use {
+        it.setForeignKeyConstraintsEnabled(true)
+        it.execSQL("PRAGMA temp_store=MEMORY")
+        it.execSQL("PRAGMA trusted_schema=OFF")
+        it.rawQuery("PRAGMA cipher_status", emptyArray<String>()).use { c -> check(c.moveToFirst() && c.getInt(0) == 1) }
+        block(it)
+    }
+}
+
+/** Test-only canonical history. Invoke on the unlocked worker. Keep its open handle, selected chat and device key. */
+internal fun seedBrowsingJournal(store: VaultStore, count: Int = 5000) {
+    val key = DeviceKeyring().unwrap(store.wrappedKey())
+    try { seedBrowsingJournal(store, key, count) } finally { key.fill(0) }
+}
+
+private fun seedBrowsingJournal(store: VaultStore, key: ByteArray, count: Int) {
+    require(count in 1..5000)
+    store.chatPage() // keep a selected chat when the fixture adds conversation-only grants
+    fixtureDb(store, key) { db ->
+        check(db.version == 6)
+        db.beginTransaction()
+        try {
+            for (i in 0 until count) {
+                val id = browseFixtureId(i)
+                val title = fixtureTitle(i)
+                val body = fixtureBody(i)
+                val time = noon(fixtureDate(i))
+                db.execSQL("INSERT INTO entries VALUES(?,?,?)", arrayOf(id, body, time))
+                db.execSQL("INSERT INTO journal VALUES(?,?,?,1,?)", arrayOf(id, title, time, if (future(i)) 1 else 0))
+                JournalIndex.writeEntry(db, id, title, body)
+                if (hasStar(i)) JournalData(db).star(id, "Trail milestone " + digits(i), noon(starDay(i)),
+                    if (i == 0) "Première ÉTAPE." else "Completed the marked stretch of trail.")
+                if (hasOutline(i)) JournalData(db).outline(id, 1,
+                    Outline("First, middle, and final garden markers. ".repeat(160), 12, 12, true))
+                if (granted(i)) {
+                    val chat = "fixture-chat-" + digits(i)
+                    db.execSQL("INSERT INTO chats(conversation_id,draft,selected) VALUES(?,'',0)", arrayOf(chat))
+                    JournalData(db).grant(chat, id)
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class JournalBrowsingChecks {
+    private val utc = ZoneOffset.UTC
+    private val all = BrowseQuery(zone = utc)
+
+    private fun <T> withStore(label: String, block: (VaultStore, ByteArray) -> T): T {
+        val dir = File(disposableContext.noBackupFilesDir, "browse-$label-" + UUID.randomUUID())
+        val store = VaultStore(dir)
+        val key = ByteArray(32).also(SecureRandom()::nextBytes)
+        try {
+            store.create(key, DeviceKeyring().wrapNew(key))
+            return block(store, key)
+        } finally {
+            store.close()
+            key.fill(0)
+            dir.deleteRecursively()
+        }
+    }
+
+    private fun metric(name: String, value: Long) {
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+            putString("stream", "\nEDGE_BROWSE_METRIC $name=$value\n")
+        })
+    }
+
+    private fun micros(start: Long) = (SystemClock.elapsedRealtimeNanos() - start) / 1000
+    private fun <T> VaultStore.query(operation: (JournalBrowse) -> T) = browse(CancellationSignal(), operation)
+
+    private fun rejects(block: () -> Unit) {
+        try { block() } catch (_: Exception) { return }
+        throw AssertionError("Invalid operation was accepted")
+    }
+
+    @Test fun largeEncryptedJournal() = withStore("scale") { store, key ->
+        seedBrowsingJournal(store, key, 5000)
+        store.close()
+
+        val pssBefore = Debug.getPss()
+        val opened = SystemClock.elapsedRealtimeNanos()
+        store.open(key)
+        val (total, first) = store.query { it.count(all) to it.page(all, 0) }
+        metric("open_count_first_page_us", micros(opened))
+        metric("sampled_pss_before_kib", pssBefore)
+        metric("sampled_pss_after_first_page_kib", Debug.getPss())
+        check(total == 5000 && first.size == 32)
+        check(first.first().id == browseFixtureId(4996) && first.all { it.preview.codePointCount(0, it.preview.length) <= 160 })
+        check(store.entry(browseFixtureId(31))!!.body.length > 48000 && store.entry(browseFixtureId(31))!!.outline!!.accepted)
+
+        val oldMonth = YearMonth.of(2018, 2)
+        val jumpTime = SystemClock.elapsedRealtimeNanos()
+        val (offset, jumped) = store.query { b ->
+            val index = b.monthRank(all, oldMonth)
+            index to b.page(all, index)
+        }
+        metric("distant_month_and_page_us", micros(jumpTime))
+        check(offset > 4800 && YearMonth.from(Instant.ofEpochMilli(jumped.first().date).atZone(utc)) == oldMonth)
+        check(store.query { it.summary(browseFixtureId(42)) }?.title == "Winter trail notebook")
+        check(store.entryExists(browseFixtureId(42)) && !store.entryExists("absent-fixture"))
+
+        val sortKeys = (0 until 5000).map { i -> JournalIndex.titleOrder(fixtureTitle(i)) }
+        val knownSections = listOf(28,4,0,0,26,27,27,27,28,8,27,27,0)
+        for (i in knownSections.indices) check(sortKeys[i].section == knownSections[i])
+        check(sortKeys[1].key == "elan" && sortKeys[2] == sortKeys[3] && sortKeys[12].key == "angstrom")
+        val titleOrder = compareBy<Int> { sortKeys[it].section }.thenComparator { a, b ->
+            compareCodePoints(sortKeys[a].key, sortKeys[b].key)
+        }.thenBy { it }
+        val chronology = compareByDescending<Int> { fixtureDate(it) }.thenBy { it }
+
+        for (sort in JournalSort.entries) for (stars in listOf(false,true)) for (shared in listOf(false,true)) {
+            val q = all.copy(sort = sort, milestones = stars, shared = shared)
+            val expected = (0 until 5000).filter { (!stars || hasStar(it)) && (!shared || future(it) || granted(it)) }
+                .sortedWith(if (sort == JournalSort.DATE) chronology else titleOrder)
+            store.query { b ->
+                check(b.count(q) == expected.size)
+                check(b.sections(q) == expected.groupingBy { sortKeys[it].section }.eachCount())
+                for (start in listOf(0, expected.size / 2, (expected.size - 16).coerceAtLeast(0))) {
+                    val rows = b.page(q, start, 16)
+                    check(rows.map { it.id } == expected.drop(start).take(16).map(::browseFixtureId))
+                    check(b.rank(q, rows.first()) == start)
+                }
+                val months = b.months(q, 2018)
+                val expectedMonths = expected.groupBy { YearMonth.from(fixtureDate(it)) }
+                for ((month, stats) in months) {
+                    check(stats.entries == expectedMonths[month].orEmpty().size)
+                    check(stats.milestones == expected.count { hasStar(it) && YearMonth.from(starDay(it)) == month })
+                }
+                check(months.values.sumOf { it.entries } == expected.count { fixtureDate(it).year == 2018 })
+            }
+        }
+        store.query { b ->
+            check(b.bounds(all) == (baseDate to LocalDate.of(2024,11,4)))
+            val days = b.days(all, YearMonth.from(baseDate))
+            check(days[baseDate] == DateCounts(4,0))
+            val starOnly = baseDate.plusDays(1)
+            check(days[starOnly] == DateCounts(0,1))
+            check(b.page(all.copy(day=starOnly), 0).single().id == browseFixtureId(0))
+            val empty = baseDate.plusDays(3)
+            check(empty !in days && b.count(all.copy(day=empty)) == 0)
+            check(b.neighbor(all, empty, false) == empty.minusDays(1) && b.neighbor(all, empty, true) == empty.plusDays(1))
+            val sameDate = b.page(all.copy(day=fixtureDate(37)), 0)
+            check(sameDate.size == 4 && sameDate.count { it.id == browseFixtureId(37) && it.starTitle != null } == 1)
+            check(b.count(all.copy(search="100%_ready")) == 1 && b.page(all.copy(search="иней"),0).single().id == browseFixtureId(41))
+            check(b.page(all.copy(search="étape"), 0).single().id == browseFixtureId(0))
+            check(b.page(all.copy(search="trail milestone 0042", milestones=true), 0).single().id == browseFixtureId(42))
+            check(b.page(all.copy(search="cinnabar", shared=true),0).single().id == browseFixtureId(4000))
+            check(b.count(all.copy(search="100%_ready", shared=true)) == 0)
+            rejects { b.page(all, 0, 97) }
+            rejects { b.page(all, -1) }
+            rejects { b.page(all.copy(search="🌙".repeat(1025)), 0) }
+        }
+
+        val chat = store.chatPage().id
+        val recallTime = SystemClock.elapsedRealtimeNanos()
+        val found = store.readJournal { it.recall(chat, "cinnabar") }
+        metric("recall_among_625_authorized_us", micros(recallTime))
+        check(found.single().id == browseFixtureId(4000))
+        cancelActiveRecall(store, chat)
+        store.journalWrite { it.policy(browseFixtureId(4000), false) }
+        check(store.readJournal { it.recall(chat,"cinnabar") }.isEmpty())
+        check(store.query { it.count(all.copy(search="cinnabar",shared=true)) } == 0)
+        check(store.query { it.count(all.copy(search="cinnabar")) } == 1)
+
+        val old = checkNotNull(store.entry(browseFixtureId(42)))
+        store.saveDraft(NoteDraft(old.id, "Off-page revision", old.title).encode())
+        store.close()
+        store.open(key)
+        val draft = NoteDraft.decode(store.readDraft())
+        check(draft.id == old.id && store.entry(draft.id!!)!!.body != draft.body)
+        check(store.commitEntry(draft.id, draft.body, draft.title) == old.id)
+        check(store.entry(old.id)!!.date == old.date && store.query { it.count(all) } == total)
+
+        val anchor = store.query { it.page(all, 2199, 1).single() }
+        val next = store.query { it.page(all, 2200, 1).single() }
+        store.commitEntry(null, "A normal save above 256.", "New words")
+        check(store.query { it.page(all,it.rank(all,anchor),1).single().id } == anchor.id)
+        store.deleteEntry(anchor.id)
+        check(store.query { it.page(all,it.rank(all,anchor),1).single().id } == next.id)
+        store.saveChatAnswer(chat,"A second normal save from Discuss.") { it() }
+        store.saveAnswerAsEntry(chat,store.chatPage().messages.last())
+        check(store.query { it.count(all) } == total + 1)
+        check(store.query { it.count(all.copy(search="second normal save from Discuss")) } == 1)
+    }
+
+    private fun cancelActiveRecall(store: VaultStore, chat: String) {
+        val signal = CancellationSignal()
+        val worker = Executors.newSingleThreadExecutor()
+        val thread = AtomicReference<Thread>()
+        val entered = CountDownLatch(1)
+        try {
+            val outcome = worker.submit<Boolean> {
+                try {
+                    store.readJournal(signal) { journal ->
+                        thread.set(Thread.currentThread())
+                        entered.countDown()
+                        // Repeat real authorized queries if the first finishes before the observing thread runs.
+                        while (!signal.isCanceled) journal.recall(chat, "field garden path after rain")
+                        signal.throwIfCanceled()
+                    }
+                    false
+                } catch (_: OperationCanceledException) { true }
+            }
+            check(entered.await(5, TimeUnit.SECONDS))
+            val end = SystemClock.elapsedRealtime() + 5000
+            var observed = false
+            while (!observed && SystemClock.elapsedRealtime() < end) {
+                observed = thread.get().stackTrace.any { it.className == JournalData::class.java.name && it.methodName == "recall" }
+                if (!observed) Thread.yield()
+            }
+            check(observed) { "Live recall was not observed" }
+            val start = SystemClock.elapsedRealtimeNanos()
+            signal.cancel()
+            check(outcome.get(5, TimeUnit.SECONDS))
+            metric("active_recall_stop_us", micros(start))
+        } finally { signal.cancel(); worker.shutdownNow() }
+    }
+
+    // UTF-8 BINARY ordering compares Unicode scalar values lexically, including supplementary characters.
+    private fun compareCodePoints(left: String, right: String): Int {
+        var a = 0
+        var b = 0
+        while (a < left.length && b < right.length) {
+            val x = left.codePointAt(a)
+            val y = right.codePointAt(b)
+            if (x != y) return x.compareTo(y)
+            a += Character.charCount(x)
+            b += Character.charCount(y)
+        }
+        return (left.length - a).compareTo(right.length - b)
+    }
+    @Test fun largeJournalRecovery() = withStore("recovery-source") { source, key ->
+        seedBrowsingJournal(source, key, 5000)
+        val ring = DeviceKeyring()
+        val secret = VaultArchive.newSecret()
+        val temp = File(disposableContext.noBackupFilesDir, "browse-transfer-" + UUID.randomUUID()).apply { mkdir() }
+        val archive = File(temp, "valid")
+        try {
+            val id = browseFixtureId(42)
+            val old = checkNotNull(source.entry(id))
+            val draft = NoteDraft(id, "Continuing an old winter trail note.", old.title)
+            val chat = source.chatPage().id
+            source.saveDraft(draft.encode())
+            source.journalWrite { it.grant(chat, id); it.preferences(JournalPrefs("Dark","Quiet",false)) }
+            val refs = source.readJournal { it.recall(chat, "garden") }
+            check(refs.single().id == id)
+            source.saveChatAnswer(chat, "The trail was clear.", refs) { it() }
+            archive.outputStream().use { source.backup(it, secret) }
+            source.close()
+            val data = databaseFile(source)
+            val broken = File(temp, "corrupted")
+            archive.copyTo(broken)
+            RandomAccessFile(broken, "rw").use {
+                it.seek(it.length() - 1); val original = it.read()
+                it.seek(it.length() - 1); it.write(original xor 0x01)
+            }
+            val disagreeing = File(temp, "reindexed")
+            val changed = data.copyTo(File(temp, "changed.cipher"))
+            val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+            SQLiteDatabase.openDatabase(changed.path,key,null,flags,null,null).use {
+                it.execSQL("UPDATE journal_order SET sort_key=? WHERE entry=?", arrayOf("wrong index key", id))
+            }
+            disagreeing.outputStream().use { VaultArchive.write(it, secret, key, changed) }
+            for (file in listOf(archive, data)) {
+                val ciphertext = file.readBytes().toString(Charsets.ISO_8859_1)
+                check(!ciphertext.contains("Continuing an old winter trail note.") &&
+                    !ciphertext.contains("Winter trail notebook") && !ciphertext.contains("winter trail notebook") &&
+                    !ciphertext.contains("browse-fixture-0042"))
+            }
+
+            withStore("recovery-target") { target, _ ->
+                val existing = target.commitEntry(null, "Still present after failure", "Target")
+                val wrapper = target.wrappedKey()
+                val wrong = VaultArchive.newSecret()
+                try { rejects { archive.inputStream().use { target.restore(it, wrong, ring::wrapNew) } } }
+                finally { wrong.fill(0) }
+                fun preserved() {
+                    check(target.wrappedKey().contentEquals(wrapper) && target.entry(existing)?.title == "Target")
+                    check(target.query { it.count(all) } == 1)
+                }
+                preserved()
+                for (file in listOf(broken, disagreeing)) {
+                    rejects { file.inputStream().use { target.restore(it, secret, ring::wrapNew) } }
+                    preserved()
+                }
+                var staged: ByteArray? = null
+                try {
+                    rejects {
+                        archive.inputStream().use { input ->
+                            target.restore(input, secret, { master -> ring.wrapNew(master).also { staged = it } }) { /* interrupted before promotion */ }
+                        }
+                    }
+                } finally { staged?.let(ring::retire) }
+                preserved()
+
+                // Retire only this disposable source's alias after retaining an intact archive.
+                ring.retire(source.wrappedKey())
+                key.fill(0)
+                rejects { ring.unwrap(source.wrappedKey()) }
+                val started = SystemClock.elapsedRealtimeNanos()
+                archive.inputStream().use { target.restore(it, secret, ring::wrapNew) }
+                metric("validate_restore_5000_us", micros(started))
+                check(target.query { it.count(all) } == 5000 && target.entry(existing) == null)
+                check(NoteDraft.decode(target.readDraft()) == draft)
+                check(target.entry(id)?.body == old.body && target.entry(id)?.star == old.star)
+                check(target.entry(browseFixtureId(2347))!!.outline?.accepted == true)
+                check(target.readJournal { it.preferences() } == JournalPrefs("Dark","Quiet",false))
+                check(target.chatPage().messages.last().sources == listOf(id) && target.chatPage().scope == id)
+                check(!target.wrappedKey().contentEquals(wrapper))
+                target.close()
+                val fresh = ring.unwrap(target.wrappedKey())
+                try { target.open(fresh) } finally { fresh.fill(0) }
+                check(target.query { it.page(all.copy(search = "иней"),0).single().id } == browseFixtureId(41))
+            }
+        } finally { secret.fill(0); temp.deleteRecursively() }
+    }
+
+    @Test fun cancellationAndIndexes() = withStore("dates") { store, key ->
+        seedBrowsingJournal(store, key, 160)
+        val times = listOf(
+            "2020-01-01T00:10:00Z",
+            "2024-03-10T04:59:59.999Z", "2024-03-10T05:00:00Z",
+            "2024-03-11T03:59:59.999Z", "2024-03-11T04:00:00Z",
+            "2024-11-03T05:30:00Z", "2024-11-03T06:30:00Z", "2024-11-04T05:00:00Z"
+        )
+        fixtureDb(store, key) { db ->
+            db.beginTransaction()
+            try {
+                for ((i, value) in times.withIndex()) {
+                    val id = "date-boundary-$i"
+                    val stamp = Instant.parse(value).toEpochMilli()
+                    db.execSQL("INSERT INTO entries VALUES(?,?,?)", arrayOf(id,"Boundary case",stamp))
+                    db.execSQL("INSERT INTO journal VALUES(?,?,?,1,0)", arrayOf(id,"Date edge",stamp))
+                    JournalIndex.writeEntry(db,id,"Date edge","Boundary case")
+                }
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+            val select = """SELECT j.entry,j.title,substr(e.body,1,160),j.created,s.title,s.day,o.section,o.sort_key
+                FROM journal j JOIN journal_order o ON o.entry=j.entry LEFT JOIN stars s ON s.entry=j.entry
+                JOIN entries e ON e.id=j.entry """
+            for ((order, index) in listOf("j.created DESC,j.entry" to "journal_created",
+                    "o.section,o.sort_key,o.entry" to "journal_alphabet")) {
+                val plan = db.rawQuery("EXPLAIN QUERY PLAN $select ORDER BY $order LIMIT 32 OFFSET 128", emptyArray<String>()).use { c ->
+                    buildList { while(c.moveToNext()) add(c.getString(3)) }
+                }
+                check(plan.any { index in it } && plan.none { "TEMP B-TREE FOR ORDER BY" in it })
+            }
+        }
+        val ny = ZoneId.of("America/New_York")
+        val q = all.copy(search="Boundary case", zone=ny)
+        val starts = LocalDate.of(2024,3,10)
+        val falls = LocalDate.of(2024,11,3)
+        store.query { b ->
+            check(b.page(q.copy(day=starts),0).map { it.id }.toSet() == setOf("date-boundary-2","date-boundary-3"))
+            check(b.days(q,YearMonth.from(starts))[starts] == DateCounts(2,0))
+            check(b.days(q,YearMonth.from(falls))[falls] == DateCounts(2,0))
+            check(b.page(q.copy(day=falls),0).map { it.id }.toSet() == setOf("date-boundary-5","date-boundary-6"))
+            check(b.neighbor(q, falls, true) == falls.plusDays(1))
+        }
+        val original = TimeZone.getDefault()
+        try {
+            fun defaultDay(day: LocalDate) = store.query { it.page(BrowseQuery(search="Boundary case",day=day),0) }
+            val first = LocalDate.of(2020,1,1)
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            val row = defaultDay(first).single()
+            TimeZone.setDefault(TimeZone.getTimeZone(ny))
+            check(defaultDay(first).isEmpty() && defaultDay(first.minusDays(1)).single() == row)
+        } finally { TimeZone.setDefault(original) }
+
+        val signal = CancellationSignal().apply { cancel() }
+        rejects { store.browse(signal) { it.page(all,0) } }
+        rejects { store.readJournal(signal) { it.recall(store.chatPage().id,"garden") } }
+        val worker = Executors.newSingleThreadExecutor()
+        val ready = CountDownLatch(1)
+        val proceed = CountDownLatch(1)
+        try {
+            val delayed = worker.submit<Boolean> {
+                try {
+                    store.browse(CancellationSignal()) {
+                        val initial = it.page(all,0)
+                        ready.countDown()
+                        check(proceed.await(5,TimeUnit.SECONDS))
+                        initial // even a completely read page may not escape the session after lock
+                    }
+                    false
+                } catch (_: OperationCanceledException) { true }
+            }
+            check(ready.await(5,TimeUnit.SECONDS))
+            store.cancelPendingIO()
+            proceed.countDown()
+            check(delayed.get(5,TimeUnit.SECONDS))
+            store.close()
+            rejects { store.query { it.page(all,0) } }
+            store.open(key)
+            check(store.entry(browseFixtureId(42))?.title == "Winter trail notebook")
+        } finally { proceed.countDown(); worker.shutdownNow() }
+    }
+
+    @Test fun capacityPreservesDraft() = withStore("capacity") { store, key ->
+        fixtureDb(store, key) { db ->
+            db.beginTransaction()
+            try {
+                db.execSQL("""WITH RECURSIVE nums(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM nums WHERE n<?)
+                    INSERT INTO entries SELECT printf('capacity-%05d',n),'Capacity fixture',1700000000000 FROM nums""",
+                    arrayOf(VaultStore.MAX_ENTRIES - 1))
+                db.execSQL("INSERT INTO journal SELECT id,'',modified,1,0 FROM entries")
+                db.execSQL("INSERT INTO journal_order(entry,section,sort_key) SELECT entry,28,'' FROM journal")
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
+        store.commitEntry(null,"Last available slot","Capacity")
+        val writing = NoteDraft(null,"Uncommitted writing survives a full journal.","Still writing")
+        store.saveDraft(writing.encode())
+        fun full(action: () -> Unit) {
+            try { action() } catch (_: JournalFullException) { return }
+            throw AssertionError("Capacity gate was not applied")
+        }
+        full { store.commitEntry(null,writing.body,writing.title) }
+        val chat = store.chatPage().id
+        store.saveChatAnswer(chat,"Saved conversation stays readable.") { it() }
+        val answer = store.chatPage().messages.last()
+        full { store.saveAnswerAsEntry(chat, answer) }
+        check(NoteDraft.decode(store.readDraft()) == writing && store.chatPage().messages.last() == answer)
+        check(store.query { it.count(all) } == VaultStore.MAX_ENTRIES)
+        val secret = VaultArchive.newSecret()
+        val malformed = File(disposableContext.noBackupFilesDir, "excess-journal-" + UUID.randomUUID())
+        try {
+            // Manufacture one excess canonical row only to test authenticated archive rejection.
+            fixtureDb(store, key) { db ->
+                db.beginTransaction()
+                try {
+                    db.execSQL("INSERT INTO entries VALUES('excess-entry','Excess',1700000000000)")
+                    db.execSQL("INSERT INTO journal VALUES('excess-entry','',1700000000000,1,0)")
+                    JournalIndex.writeEntry(db,"excess-entry","","Excess")
+                    db.setTransactionSuccessful()
+                } finally { db.endTransaction() }
+            }
+            store.close()
+            malformed.outputStream().use { VaultArchive.write(it, secret, key, databaseFile(store)) }
+            withStore("capacity-target") { target, _ ->
+                val sentinel = target.saveEntry(null,"Existing source")
+                rejects { malformed.inputStream().use { target.restore(it,secret,DeviceKeyring()::wrapNew) } }
+                check(target.entry(sentinel)?.body == "Existing source" && target.query { it.count(all) } == 1)
+            }
+        } finally { secret.fill(0); malformed.delete() }
+    }
+}

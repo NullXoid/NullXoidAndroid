@@ -34,11 +34,25 @@ import androidx.test.runner.lifecycle.Stage
 import com.nullxoid.android.edge.EdgeActivity
 import com.nullxoid.android.edge.EdgeApplication
 import java.io.File
+import kotlinx.coroutines.*
+import kotlin.math.roundToInt
 import java.nio.CharBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+
+/** Execute a short read on the real serial worker, from the instrumentation thread. */
+internal fun <T> screenRead(controller: VaultController, read: (VaultStore) -> T): T {
+    val result = AtomicReference<T>()
+    val done = CountDownLatch(1)
+    val success = java.util.concurrent.atomic.AtomicBoolean()
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        controller.withUnlockedStore({ result.set(read(it)) }) { success.set(it); done.countDown() }
+    }
+    check(done.await(20, TimeUnit.SECONDS) && success.get())
+    return result.get()
+}
 
 /** Present on M3. The same instrumentation helper can run the original M2 app and its journal. */
 internal class ScreenChatProbe(val empty: () -> Boolean, val ready: () -> Boolean,
@@ -90,8 +104,11 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
                 }, seeded::set)
             }
             await("scroll fixtures saved") { seeded.get() == true }
+            val start = SystemClock.elapsedRealtime()
             instrument.runOnMainSync { chat.refresh() }
             await("sample journal rendered") { rendered.visible("A bridge for the garden") }
+            val firstDraw = SystemClock.elapsedRealtime() - start
+            instrument.sendStatus(2, Bundle().apply { putString("EDGE_BROWSE_METRIC", "first_visible_ms=$firstDraw") })
             chat.verifyOrganization()
             chat.capture(activity,"journal")
             await("open synthetic source") { rendered.click("A bridge for the garden") }
@@ -103,18 +120,24 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             chat.capture(activity,"discuss")
             rendered.choose("Journal")
             checkNavigation(ui, rendered)
+            checkBrowsing(ui, rendered, activity, chat, controller)
         }
         instrument.runOnMainSync {
             controller.setTimeout(0)
             controller.draft(null, entry)
             controller.commitEntry()
         }
-        await("encrypted entry in the visible journal") { controller.state.value.entries.any { it.body == entry } }
+        await("encrypted entry in the visible journal") {
+            !controller.state.value.busy && screenRead(controller) { db ->
+                db.browse(android.os.CancellationSignal()) { it.count(BrowseQuery(search = entry)) == 1 }
+            }
+        }
+        rendered.rail()?.let { swipe(ui, it, .5f, .15f, .5f, 0f) }
         await("the saved entry rendered in the activity") { rendered.visible(entry) }
         if (chat != null) {
             val noteBounds = requireNotNull(rendered.pane("Journal"))
             await("scrollable notes") { rendered.verticalRange().second > 0f }
-            swipe(ui, noteBounds, .95f, .80f, .95f, .32f)
+            swipe(ui, noteBounds, .55f, .80f, .55f, .35f)
             await("vertical note scroll") { rendered.verticalRange().first > 0f && rendered.pane("Journal") != null }
             rendered.choose("Discuss")
             await("protected chat loaded", chat.ready)
@@ -125,10 +148,15 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             rendered.pick("Journal")
             await("return to journal list") { rendered.visible("Journal") }
             repeat(3) {
-                if (rendered.verticalRange().first > 0f) swipe(ui, noteBounds, .95f, .23f, .95f, .86f)
+                if (rendered.verticalRange().first > 0f) swipe(ui, noteBounds, .55f, .35f, .55f, .86f)
             }
             await("new entry action") { rendered.click("New entry") }
-            await("journal draft editor") { rendered.typeInto("Your words", draft) }
+            await("journal draft editor") { rendered.visible("Your words") }
+            rendered.choose("Search")
+            await("off-page draft search") { rendered.typeInto("Search your journal", "Winter trail notebook") }
+            await("off-page draft open") { rendered.click("Winter trail notebook") }
+            await("off-page draft writes") { rendered.typeInto("Your words", draft) }
+            await("off-page draft settled") { controller.state.value.draftSaved && controller.state.value.draft.id == "browse-fixture-0042" }
             rendered.choose("Discuss")
             await("chat draft retained on return") { rendered.fieldShows(chat.draft) }
             rendered.choose("Journal")
@@ -142,15 +170,24 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             }, result::set)
         }
         check(entered.await(10, TimeUnit.SECONDS))
+        val lateBrowse = java.util.concurrent.atomic.AtomicBoolean(false)
+        val browseCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        instrument.runOnMainSync {
+            CoroutineScope(Dispatchers.Main.immediate).launch {
+                try { controller.readForScreen { db, signal -> db.browse(signal) { it.page(BrowseQuery(), 4500) } }; lateBrowse.set(true) }
+                catch (_: CancellationException) { browseCancelled.set(true) }
+            }
+        }
         key(ui, KeyEvent.KEYCODE_HOME)
         await("real Activity.onStop") { controller.state.value.phase == VaultPhase.HIDDEN }
         fun hidden() = !controller.unlocked.value && controller.state.value.let {
-            it.entries.isEmpty() && it.draft.body.isEmpty() && it.revealedKey.isEmpty()
+            it.original == null && it.draft.body.isEmpty() && it.revealedKey.isEmpty()
         } && chat?.empty() != false
         check(hidden())
         finishWork.countDown()
         await("rejection of the late protected completion") { result.get() != null }
-        check(result.get() == false && hidden())
+        await("cancelled browse after lock") { browseCancelled.get() }
+        check(result.get() == false && !lateBrowse.get() && hidden())
 
         // Bring the existing task back from the launcher. No test call synthesizes foreground/lock.
         val component = context.packageName + "/" + EdgeActivity::class.java.name
@@ -160,7 +197,9 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         check(hidden())
         await("rendered lock screen with private text removed") { rendered.lockPanel(entry, draft) }
         unlock(create = false)
-        check(controller.state.value.entries.any { it.body == entry } && controller.state.value.draft.body == draft)
+        check(controller.state.value.draft.body == draft)
+        if (chat != null) check(controller.state.value.original?.id == "browse-fixture-0042" &&
+            controller.state.value.draft.id == "browse-fixture-0042" && controller.state.value.dirty)
         if (chat != null) {
             rendered.choose("Discuss")
             await("protected chat draft restored") { chat.saved() && rendered.fieldShows(chat.draft) }
@@ -199,8 +238,8 @@ private class RenderedVault(private val instrument: Instrumentation) {
                 views += view
                 if (view is ViewGroup) for (i in 0 until view.childCount) collect(view.getChildAt(i))
             }
-            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance<EdgeActivity>().filter { it.hasWindowFocus() }.forEach { collect(it.window.decorView) }
+            // Dialogs and popup menus have separate roots owned by this instrumentation process.
+            android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.isShown && it.hasWindowFocus() }.reversed().forEach(::collect)
             val nodes = mutableListOf<SemanticsNode>()
             fun visit(node: SemanticsNode) { nodes += node; node.children.forEach(::visit) }
             views.filterIsInstance<RootForTest>().forEach { visit(it.semanticsOwner.rootSemanticsNode) }
@@ -235,6 +274,24 @@ private class RenderedVault(private val instrument: Instrumentation) {
         val window = IntArray(2).also(root::getLocationInWindow)
         Rect(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt())
             .apply { offset(screen[0] - window[0], screen[1] - window[1]) }
+    }
+    fun rail(): Rect? = inspect { _, nodes ->
+        nodes.firstOrNull { shown(it) && it.config.getOrNull(SemanticsProperties.TestTag) == "journal-rail" }?.boundsInWindow?.let {
+            Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+        }
+    }
+    fun anchor(): Pair<String, Int>? = inspect { _, nodes ->
+        nodes.filter { shown(it) && it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("journal-row-") == true }
+            .minByOrNull { it.positionInRoot.y }?.let { it.config[SemanticsProperties.TestTag] to it.positionInRoot.y.roundToInt() }
+    }
+    fun scrollIndex(index: Int) = inspect { _, nodes -> nodes.any {
+        shown(it) && it.config.getOrNull(SemanticsActions.ScrollToIndex)?.action?.invoke(index) == true
+    } }
+    fun fieldBounds(label: String) = inspect { views, _ ->
+        views.filterIsInstance<EditText>().firstOrNull { it.isShown && it.hint == label }?.let { field ->
+            val at = IntArray(2).also(field::getLocationOnScreen)
+            Rect(at[0], at[1], at[0] + field.width, at[1] + field.height)
+        }
     }
     fun openChooser() {
         await("screen picker button") { click("Screens") }
@@ -276,6 +333,93 @@ private class RenderedVault(private val instrument: Instrumentation) {
     }
 }
 
+private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: EdgeActivity,
+                          probe: ScreenChatProbe, controller: VaultController) {
+    fun tap(label: String) = await("browse control $label") { screen.click(label) }
+    fun visible(label: String) = await("browse view $label") { screen.visible(label) }
+    fun currentAnchor() = requireNotNull(screen.anchor())
+    fun settled() { ui.waitForIdle(180, 1500); SystemClock.sleep(160) }
+    val instrument = InstrumentationRegistry.getInstrumentation()
+    val rail = requireNotNull(screen.rail())
+    val start = SystemClock.elapsedRealtime()
+    swipe(ui, rail, .5f, .15f, .5f, .99f)
+    await("browse distant drag") { screen.anchor()?.first?.startsWith("journal-row-browse-fixture-0") == true }
+    instrument.sendStatus(2, Bundle().apply { putString("EDGE_BROWSE_METRIC", "drag_to_visible_ms=${SystemClock.elapsedRealtime() - start}") })
+    swipe(ui, rail, .5f, .90f, .5f, 0f, hold = true)
+    visible("A bridge for the garden")
+    check(screen.pane("Choose a screen") == null)
+    swipe(ui, rail, .5f, .15f, .5f, .70f)
+    await("browse middle anchor") { screen.anchor()?.first?.startsWith("journal-row-browse-fixture-") == true }
+    val bounds = requireNotNull(screen.pane("Journal"))
+    swipe(ui, bounds, .53f, .70f, .5f, .57f)
+    settled()
+    val anchor = currentAnchor()
+    for (page in listOf("Discuss", "Search", "Settings")) {
+        screen.choose(page)
+        screen.choose("Journal")
+        await("browse position on return") { screen.anchor() == anchor }
+    }
+    screen.openChooser()
+    key(ui, KeyEvent.KEYCODE_BACK)
+    await("browse position after chooser") { screen.anchor() == anchor }
+    // A source opens by its stable ID while the journal is several years away.
+    screen.choose("Discuss")
+    tap("Journal source · A bridge for the garden")
+    visible("Your words")
+    val field = requireNotNull(screen.fieldBounds("Your words"))
+    swipe(ui, field, .30f, .14f, .38f, .14f, hold = true)
+    check(screen.pane("Choose a screen") == null && screen.visible("Your words"))
+    tap("Back to Discuss")
+    screen.choose("Journal")
+    await("browse position after source") { screen.anchor() == anchor }
+
+    tap("Newest first")
+    tap("Alphabetical")
+    tap("Jump to letter")
+    visible("Title index")
+    probe.capture(activity, "titles")
+    tap("Close")
+    tap("A–Z titles")
+    tap("Newest first")
+    screen.choose("Search")
+    await("browse full collection search") { screen.typeInto("Search your journal", "Winter trail notebook") }
+    visible("Winter trail notebook")
+    probe.capture(activity, "search")
+    tap("Winter trail notebook")
+    visible("Your words")
+    val edited = "I kept the original trail drawing."
+    await("browse edit off page") { screen.typeInto("Your words", edited) }
+    screen.choose("Discuss")
+    tap("Journal source · A bridge for the garden")
+    visible("Save your open draft?")
+    tap("Save and open")
+    await("browse saved draft and opened source") { controller.state.value.original?.title == "A bridge for the garden" && screen.visible("Your words") }
+    check(screenRead(controller) { it.entry("browse-fixture-0042")?.body } == edited)
+    tap("Back to Discuss")
+    screen.choose("Search")
+    await("browse search for milestone") { screen.typeInto("Search your journal", "A bridge for the garden") }
+    visible("A bridge for the garden")
+    tap("Jump to date")
+    val year = java.time.LocalDate.now().year
+    tap(year.toString())
+    if (!screen.visible("2017")) check(screen.scrollIndex(year - 2017))
+    tap("2017")
+    tap("January")
+    visible("★ 1 milestone")
+    probe.capture(activity, "history")
+    tap("Sun, Jan 15")
+    visible("Milestone · source written")
+    probe.capture(activity, "milestone-day")
+    tap("Jump to date")
+    // January 16 is deliberately empty under this exact-title owner search.
+    tap("Mon, Jan 16")
+    visible("No matches on this day.")
+    tap("Previous populated day")
+    visible("Milestone · source written")
+    tap(java.time.LocalDate.of(2017,1,15).format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)) + " · Clear date")
+    screen.choose("Journal")
+}
+
 private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
     fun bounds(page: String): Rect {
         await("destination $page") { rendered.pane(page) != null }
@@ -295,7 +439,7 @@ private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
     key(ui, KeyEvent.KEYCODE_BACK)
     bounds("Settings")
     rendered.choose("Search")
-    await("private search ready") { rendered.visible("Milestones") }
+    await("private search ready") { rendered.visible("All entries") }
     rendered.choose("Journal")
 }
 
@@ -318,7 +462,7 @@ private fun swipe(ui: UiAutomation, bounds: Rect, x1: Float, y1: Float, x2: Floa
 }
 
 private fun await(description: String, ready: () -> Boolean) {
-    val end = SystemClock.elapsedRealtime() + 20_000L
+    val end = SystemClock.elapsedRealtime() + if (description == "scroll fixtures saved") 90_000L else 20_000L
     do {
         if (ready()) return
         SystemClock.sleep(100)

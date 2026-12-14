@@ -127,6 +127,7 @@ class VaultDeviceChecks {
     /** Only runs immediately after the runner replaces the still-installed real M2 APK with M3. */
     @Test fun upgradeExistingV2WithoutRestore() = verifyInstalledUpgrade(2)
     @Test fun upgradeExistingV3WithoutRestore() = verifyInstalledUpgrade(3)
+    @Test fun upgradeExistingV5WithoutRestore() = verifyInstalledUpgrade(5)
     private fun verifyInstalledUpgrade(version:Int) {
         val store = VaultStore(root)
         check(store.exists() && !archive.exists())
@@ -151,15 +152,15 @@ class VaultDeviceChecks {
             rejected("upgraded process opened without authenticating") { store.entries() }
             store.open(master)
             val content = Content(secret)
-            checkV2Records(store, content)
+            if (version == 5) checkRecords(store, content) else checkV2Records(store, content)
             val migrated = store.chatPage()
             if(version==2) check(migrated.id == content.conversation && migrated.draft.isEmpty() &&
                 migrated.messages == listOf(VaultMessage("user", content.message)))
-            else check(migrated.draft==content.draft && migrated.messages==listOf(VaultMessage("user",content.message),VaultMessage("assistant",content.entry)))
-            check(store.entries().all { !it.recall && it.date>0 })
+            else if(version==3) check(migrated.draft==content.draft && migrated.messages==listOf(VaultMessage("user",content.message),VaultMessage("assistant",content.entry)))
+            if (version < 5) check(store.entries().all { !it.recall && it.date>0 })
 
             store.close()
-            check(schemaVersion() == 5 && store.wrappedKey().contentEquals(wrapped))
+            check(schemaVersion() == 6 && store.wrappedKey().contentEquals(wrapped))
             check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
             open(store, ring)
             checkV2Records(store, content)
@@ -384,6 +385,7 @@ class VaultDeviceChecks {
             val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
             SQLiteDatabase.openDatabase(database.path, master, null, flags, null, null).use { legacy ->
                 // Deliberately materialize the real v1 table layout in this isolated fixture.
+                dropBrowseSchema(legacy)
                 (journalSchema + copySchema).keys.reversed().forEach { legacy.execSQL("DROP TABLE $it") }
                 legacy.execSQL("DROP INDEX entries_modified")
                 for (name in listOf("drafts", "attachments", "messages", "settings", "chats")) {
@@ -448,6 +450,7 @@ class VaultDeviceChecks {
             val database = File(dir, "vault.db")
             val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
             SQLiteDatabase.openDatabase(database.path, master, null, flags, null, null).use { db ->
+                dropBrowseSchema(db)
                 (journalSchema + copySchema).keys.reversed().forEach { db.execSQL("DROP TABLE $it") }
                 db.execSQL("DROP TABLE chats")
                 db.execSQL("PRAGMA user_version=2")
@@ -508,6 +511,7 @@ class VaultDeviceChecks {
             store.close()
             val database=File(File(dir,File(dir,"current").readText()),"vault.db")
             SQLiteDatabase.openDatabase(database.path,key,null,SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS,null,null).use { v3 ->
+                dropBrowseSchema(v3)
                 (journalSchema+copySchema).keys.reversed().forEach { v3.execSQL("DROP TABLE $it") }
                 v3.version=3
             }
@@ -516,7 +520,7 @@ class VaultDeviceChecks {
             val e=store.entries().single()
             check(e.id==id && e.body=="Existing encrypted journal text" && e.title.isEmpty() && !e.recall && e.date>0L)
             check(store.chatPage().id==chat && store.messages(chat)==listOf("Old conversation"))
-            check(NoteDraft.decode(store.readDraft(),listOf(e)).body=="Original protected draft")
+            check(NoteDraft.decode(store.readDraft()).body=="Original protected draft")
             check(store.readJournal {it.recall(chat,"encrypted")}.isEmpty())
         } finally {store.close();key.fill(0)}
     }
@@ -582,7 +586,10 @@ class VaultDeviceChecks {
 
     private fun checkOrganizationWithControlledModel(app:EdgeApplication) {
         val instrument=InstrumentationRegistry.getInstrumentation()
-        val source=app.vault.state.value.entries.single {it.title=="A bridge for the garden"}
+        val source = screenRead(app.vault) { store ->
+            val row = store.browse(android.os.CancellationSignal()) { it.page(BrowseQuery(search = "A bridge for the garden"), 0, 1).single() }
+            requireNotNull(store.entry(row.id))
+        }
         val thread=java.util.concurrent.Executors.newSingleThreadExecutor()
         val timer=java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
         val fail=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -608,8 +615,8 @@ class VaultDeviceChecks {
             session.select(File(context.cacheDir,"synthetic-test-double"))
             waitFor {session.view().phase==com.nullxoid.android.edge.InferenceSession.Phase.READY}
             instrument.runOnMainSync {organizer.start(source)}
-            waitFor {app.vault.state.value.entries.first{it.id==source.id}.outline!=null}
-            val actual=app.vault.state.value.entries.first{it.id==source.id}
+            waitFor {screenRead(app.vault) { it.entry(source.id) }?.outline != null}
+            val actual=checkNotNull(screenRead(app.vault) { it.entry(source.id) })
             check(actual.body==source.body)
             val outline=checkNotNull(actual.outline)
             check(outline.total==3 && outline.covered==3 && !outline.accepted)
@@ -617,7 +624,7 @@ class VaultDeviceChecks {
             fail.set(true)
             instrument.runOnMainSync {organizer.start(actual)}
             waitFor {organizer.state.value.notice.contains("Stopped after")}
-            check(app.vault.state.value.entries.first{it.id==source.id}==actual)
+            check(screenRead(app.vault) { it.entry(source.id) } == actual)
         } finally {
             instrument.runOnMainSync {organizer.cancel()}
             session.select(null)
@@ -637,13 +644,14 @@ class VaultDeviceChecks {
                 draft = content.later,
                 saved = { chat.state.value.let { it.draftSaved && it.draft == content.later } },
                 seed = { db ->
+                    seedBrowsingJournal(db)
                     val walks=listOf("A quiet street","Blue hour","Rain on the roof","A new sketch","By the water","The long way home",
                         "Cloud study","An early start","Old tools","Window light","First frost","The path through the trees")
                     for(title in walks) db.commitEntry(null,"I took the time to notice how the light changed on my walk.",title)
                     db.commitEntry(null,"Maybe I should take a shorter route next time. I want to leave more room for sketching.","Along the river")
                     val id=db.commitEntry(null,"I finished the little footbridge today. The cedar boards stayed dry after the rain. Maybe I should add a handrail next spring.","A bridge for the garden")
                     val conversation=db.chatPage()
-                    db.journalWrite { it.star(id,"Finished the garden bridge",System.currentTimeMillis(),"An afternoon in the garden"); it.grant(conversation.id,id) }
+                    db.journalWrite { it.star(id,"Finished the garden bridge",java.time.LocalDate.of(2017,1,15).atTime(12,0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),"An afternoon in the garden"); it.grant(conversation.id,id) }
                     db.appendMessage(conversation.id,"user","Which material did I use for the bridge?")
                     val refs=db.readJournal { it.recall(conversation.id,"material cedar bridge") }
                     db.saveChatAnswer(conversation.id,"Your entry mentions **cedar boards**. The handrail was still an idea.",refs){it()}
@@ -651,12 +659,23 @@ class VaultDeviceChecks {
                 refresh = { (context.applicationContext as EdgeApplication).vault.refreshJournal("") },
                 verifyOrganization = { checkOrganizationWithControlledModel(context.applicationContext as EdgeApplication) },
                 capture = { activity,name ->
-                    check(context.packageName.endsWith(".testbuild") && name in setOf("journal","editor","discuss"))
+                    check(context.packageName.endsWith(".testbuild") && name in setOf("journal","editor","discuss","history","titles","search","milestone-day"))
                     val bitmap=java.util.concurrent.atomic.AtomicReference<android.graphics.Bitmap>()
                     androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
                         val view=activity.window.decorView
                         val picture=android.graphics.Bitmap.createBitmap(view.width,view.height,android.graphics.Bitmap.Config.ARGB_8888)
-                        view.draw(android.graphics.Canvas(picture))
+                        val canvas = android.graphics.Canvas(picture)
+                        val origin = IntArray(2).also(view::getLocationOnScreen)
+                        view.draw(canvas)
+                        // Compose dialogs have their own app window. Capture only our synthetic test activity windows.
+                        for (overlay in android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+                            if (overlay === view || !overlay.isShown || overlay.context.packageName != activity.packageName) continue
+                            val at = IntArray(2).also(overlay::getLocationOnScreen)
+                            canvas.save()
+                            canvas.translate((at[0] - origin[0]).toFloat(), (at[1] - origin[1]).toFloat())
+                            overlay.draw(canvas)
+                            canvas.restore()
+                        }
                         bitmap.set(picture)
                     }
                     val image=bitmap.get()
