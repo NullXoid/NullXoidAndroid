@@ -428,7 +428,7 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     swipe(ui, rail, .5f, .15f, .5f, .99f)
     await("browse distant drag") { screen.anchor()?.first?.startsWith("journal-row-browse-fixture-0") == true }
     instrument.sendStatus(2, Bundle().apply { putString("EDGE_BROWSE_METRIC", "drag_to_visible_ms=${SystemClock.elapsedRealtime() - start}") })
-    swipe(ui, rail, .5f, .90f, .5f, 0f, hold = true) {
+    swipe(ui, requireNotNull(screen.rail()), .5f, .90f, .5f, 0f, hold = true) {
         await("browse held rail resolved") { screen.visible("A bridge for the garden") }
         probe.capture(activity, "fast-scroll")
     }
@@ -467,8 +467,19 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     if (android.provider.Settings.Secure.getInt(activity.contentResolver, "navigation_mode", 0) == 2) {
         screen.choose("Settings")
         screen.openChooser()
-        val chooser = requireNotNull(screen.pane("Choose a screen"))
-        swipe(ui, chooser, .001f, .52f, .54f, .53f)
+        await("browse gesture window and keyboard ready") {
+            val insets = activity.window.decorView.rootWindowInsets
+            activity.hasWindowFocus() && insets != null && !insets.isVisible(android.view.WindowInsets.Type.ime()) &&
+                insets.getInsets(android.view.WindowInsets.Type.systemGestures()).left > 0
+        }
+        ui.waitForIdle(200, 2000)
+        val display = activity.windowManager.currentWindowMetrics.bounds
+        val middle = requireNotNull(screen.pane("Choose a screen")).centerY()
+        val left = display.left + (3 * activity.resources.displayMetrics.density).roundToInt()
+        // Dispatch one timed physical-edge gesture. Per-event instrumentation sync can hold
+        // the finger past SystemUI's gesture timeout on a busy, enlarged-text emulator.
+        val command = "input touchscreen swipe $left $middle ${display.centerX()} $middle 220"
+        ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command)).use { it.readBytes() }
         await("browse Android edge Back") { screen.pane("Choose a screen") == null && screen.pane("Settings") != null }
         instrument.sendStatus(2, Bundle().apply { putString("EDGE_BROWSE_METRIC", "system_edge_back=1") })
     }

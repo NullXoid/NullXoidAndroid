@@ -160,16 +160,22 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
         if (!ready || info == null || info.count == 0) return@LaunchedEffect
         snapshotFlow { list.firstVisibleItemIndex / PAGE }.distinctUntilChanged().collectLatest { block ->
             val index = block * PAGE
-            if (window[index] == null || window[minOf(index + PAGE, info.count - 1)] == null) {
-                try { window = controller.queryJournal { this.window(q, index) } }
-                catch (stop: CancellationException) { throw stop }
-                catch (_: Exception) { loadError = true }
+            if (jump == null && (window[index] == null || window[minOf(index + PAGE, info.count - 1)] == null)) {
+                val requestedAt = jumpSequence
+                try {
+                    val next = controller.queryJournal { this.window(q, index) }
+                    if (requestedAt == jumpSequence && jump == null && list.firstVisibleItemIndex / PAGE == block) window = next
+                } catch (stop: CancellationException) { throw stop }
+                catch (_: Exception) { if (requestedAt == jumpSequence && jump == null) loadError = true }
             }
         }
     }
-    LaunchedEffect(ready, q, v.journalVersion, jumpSequence) {
+    val requestedJump = jumpSequence
+    LaunchedEffect(ready, q, v.journalVersion, requestedJump) {
         val target = jump ?: return@LaunchedEffect
-        if (!ready || info == null || info.count == 0) return@LaunchedEffect
+        // A pointer event can change the request before Compose cancels this effect next frame.
+        fun current() = requestedJump == jumpSequence && jump == target
+        if (!ready || info == null || info.count == 0 || !current()) return@LaunchedEffect
         try {
             val (index, data) = controller.queryJournal {
                 val i = when (target) {
@@ -180,11 +186,12 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
                 }.coerceIn(0, info.count - 1)
                 i to this.window(q, i)
             }
+            if (!current()) return@LaunchedEffect
             window = data
             list.scrollToItem(index)
-            jump = null
+            if (current()) jump = null
         } catch (stop: CancellationException) { throw stop }
-        catch (_: Exception) { jump = null; loadError = true }
+        catch (_: Exception) { if (current()) { jump = null; loadError = true } }
     }
     // Record continuously, also while an ordinary fling is in progress. Each query owns its anchor.
     LaunchedEffect(ready, q, v.journalVersion) {
