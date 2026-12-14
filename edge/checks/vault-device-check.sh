@@ -343,7 +343,7 @@ upgrade_check() {
   original=$(ad shell run-as "$app" sha256sum "$wrapper" | awk '{print $1}') || return 1
   [[ "$original" =~ ^[0-9a-f]{64}$ ]] || return 1
   # The in-place check has no archive to import. The original DB and original device key stay installed.
-  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 5 ]]; then
+  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" -ge 5 ]]; then
     # Exercise Android's private model directory without fabricating a verified catalog model.
     ad shell run-as "$app" mkdir -p no_backup/models || return 1
     printf '%s' 'NullXoid synthetic model storage fixture' |
@@ -358,13 +358,14 @@ upgrade_check() {
   ad install -r -t "$test_apk" >/dev/null || return 1
   [[ "$(ad shell run-as "$app" id -u | tr -d '\r')" == "$uid" ]] ||
     { echo "FAILED Android emulator: package UID changed at update"; return 1; }
-  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 5 ]]; then run_check upgradeExistingV5WithoutRestore || return 1
+  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 7 ]]; then run_check upgradeExistingV7WithoutRestore || return 1
+  elif [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 5 ]]; then run_check upgradeExistingV5WithoutRestore || return 1
   elif [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 3 ]]; then run_check upgradeExistingV3WithoutRestore || return 1
   else run_check upgradeExistingV2WithoutRestore || return 1; fi
   [[ "$(ad shell run-as "$app" sha256sum "$wrapper" | awk '{print $1}')" == "$original" ]] ||
     { echo "FAILED Android emulator: update replaced the original wrapper"; return 1; }
   echo "PASS Android emulator: same-signer in-place debug APK update retained UID, original wrapper and vault records"
-  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 5 ]]; then
+  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" -ge 5 ]]; then
     [[ "$(ad shell run-as "$app" sha256sum "$model_probe" | awk '{print $1}')" == "$model_stamp" ]] ||
       { echo "FAILED Android emulator: model storage fixture changed on update"; return 1; }
     echo "PASS Android emulator: update preserved bytes in the private model directory"
@@ -377,7 +378,7 @@ upgrade_check() {
     run_check recoverAfterFreshInstall || return 1
     ad shell am force-stop "$app"
     run_check reopenRestoredAfterProcessDeath || return 1
-    echo "PASS Android emulator: authentic 0.4.0 archive restored into a fresh 0.4.1 installation"
+    echo "PASS Android emulator: authentic schema ${EDGE_VAULT_BASE_VERSION} archive restored into a fresh installation"
   fi
 }
 

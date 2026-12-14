@@ -9,7 +9,8 @@ data class Outline(val text: String, val covered: Int, val total: Int, val accep
 data class VaultEntry(val id: String, val body: String, val title: String = "", val date: Long = 0,
     val revision: Long = 1, val recall: Boolean = false, val star: Star? = null, val outline: Outline? = null, val conversations:List<Long> = emptyList())
 data class Passage(val id: String, val revision: Long, val title: String, val text: String)
-data class JournalPrefs(val theme: String = "System", val celebration: String = "Gentle", val motion: Boolean = true)
+data class JournalPrefs(val theme: String = "System", val celebration: String = "Gentle", val motion: Boolean = true,
+    val scrollHaptics: Boolean = false)
 
 internal val journalSchema = linkedMapOf(
     "journal" to "CREATE TABLE journal(entry TEXT PRIMARY KEY NOT NULL REFERENCES entries(id) ON DELETE CASCADE,title TEXT NOT NULL,created INTEGER NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),recall INTEGER NOT NULL CHECK(recall IN (0,1)))",
@@ -18,6 +19,10 @@ internal val journalSchema = linkedMapOf(
     "stars" to "CREATE TABLE stars(id TEXT PRIMARY KEY NOT NULL,entry TEXT NOT NULL UNIQUE REFERENCES entries(id) ON DELETE CASCADE,title TEXT NOT NULL,day INTEGER NOT NULL,description TEXT NOT NULL)",
     "sources" to "CREATE TABLE sources(message INTEGER NOT NULL REFERENCES messages(sequence) ON DELETE CASCADE,entry TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,revision INTEGER NOT NULL,PRIMARY KEY(message,entry))",
     "journal_preferences" to "CREATE TABLE journal_preferences(slot INTEGER PRIMARY KEY CHECK(slot=1),theme TEXT NOT NULL CHECK(theme IN ('System','Light','Dark')),celebration TEXT NOT NULL CHECK(celebration IN ('Quiet','Gentle','Celebratory')),motion INTEGER NOT NULL CHECK(motion IN (0,1)))"
+)
+
+internal val scrollSchema = mapOf(
+    "scroll_feedback" to "CREATE TABLE scroll_feedback(slot INTEGER PRIMARY KEY CHECK(slot=1),enabled INTEGER NOT NULL CHECK(enabled IN (0,1)))"
 )
 
 internal val copySchema = mapOf("saved_sources" to "CREATE TABLE saved_sources(copy TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,source TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,PRIMARY KEY(copy,source),CHECK(copy<>source))",
@@ -181,10 +186,20 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
         JournalIndex.writeStar(db, entry, null, null)
     }
 
-    fun preferences(): JournalPrefs = db.rawQuery("SELECT theme,celebration,motion FROM journal_preferences WHERE slot=1",
-        emptyArray<String>()).use { if(it.moveToFirst()) JournalPrefs(it.getString(0),it.getString(1),it.getInt(2)==1) else JournalPrefs() }
-    fun preferences(p: JournalPrefs) { db.execSQL("INSERT OR REPLACE INTO journal_preferences VALUES(1,?,?,?)",
-        arrayOf<Any>(p.theme,p.celebration,if(p.motion)1 else 0)) }
+    fun preferences(): JournalPrefs {
+        val query = """SELECT theme,celebration,motion,coalesce(enabled,0)
+            FROM journal_preferences LEFT JOIN scroll_feedback USING(slot) WHERE slot=1"""
+        return db.rawQuery(query, emptyArray<String>()).use { c ->
+            if (c.moveToFirst()) JournalPrefs(c.getString(0), c.getString(1), c.getInt(2) == 1, c.getInt(3) == 1)
+            else JournalPrefs()
+        }
+    }
+
+    fun preferences(p: JournalPrefs) {
+        db.execSQL("INSERT OR REPLACE INTO journal_preferences VALUES(1,?,?,?)",
+            arrayOf<Any>(p.theme, p.celebration, if (p.motion) 1 else 0))
+        db.execSQL("INSERT OR REPLACE INTO scroll_feedback VALUES(1,?)", arrayOf(if (p.scrollHaptics) 1 else 0))
+    }
 
     companion object {
         private val word = Regex("[\\p{L}\\p{N}]+")

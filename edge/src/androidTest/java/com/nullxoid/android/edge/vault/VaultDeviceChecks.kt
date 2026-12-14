@@ -128,6 +128,7 @@ class VaultDeviceChecks {
     @Test fun upgradeExistingV2WithoutRestore() = verifyInstalledUpgrade(2)
     @Test fun upgradeExistingV3WithoutRestore() = verifyInstalledUpgrade(3)
     @Test fun upgradeExistingV5WithoutRestore() = verifyInstalledUpgrade(5)
+    @Test fun upgradeExistingV7WithoutRestore() = verifyInstalledUpgrade(7)
     private fun verifyInstalledUpgrade(version:Int) {
         val store = VaultStore(root)
         check(store.exists() && !archive.exists())
@@ -152,7 +153,7 @@ class VaultDeviceChecks {
             rejected("upgraded process opened without authenticating") { store.entries() }
             store.open(master)
             val content = Content(secret)
-            if (version == 5) checkRecords(store, content) else checkV2Records(store, content)
+            if (version >= 5) checkRecords(store, content) else checkV2Records(store, content)
             val migrated = store.chatPage()
             if(version==2) check(migrated.id == content.conversation && migrated.draft.isEmpty() &&
                 migrated.messages == listOf(VaultMessage("user", content.message)))
@@ -160,7 +161,7 @@ class VaultDeviceChecks {
             if (version < 5) check(store.entries().all { !it.recall && it.date>0 })
 
             store.close()
-            check(schemaVersion() == 7 && store.wrappedKey().contentEquals(wrapped))
+            check(schemaVersion() == 8 && store.wrappedKey().contentEquals(wrapped))
             check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
             open(store, ring)
             checkV2Records(store, content)

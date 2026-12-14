@@ -30,6 +30,7 @@ private val disposableContext get() = InstrumentationRegistry.getInstrumentation
 }
 
 internal fun dropBrowseSchema(db: SQLiteDatabase) {
+    db.execSQL("DROP TABLE scroll_feedback")
     for ((name, sql) in browseSchema.entries.reversed()) {
         val kind = if (sql.startsWith("CREATE INDEX")) "INDEX" else "TABLE"
         db.execSQL("DROP $kind $name")
@@ -129,7 +130,7 @@ private fun seedBrowsingJournal(store: VaultStore, key: ByteArray, count: Int) {
     require(count in 1..5000)
     store.chatPage() // keep a selected chat when the fixture adds conversation-only grants
     fixtureDb(store, key) { db ->
-        check(db.version == 7)
+        check(db.version == 8)
         db.beginTransaction()
         try {
             for (i in 0 until count) {
@@ -361,7 +362,7 @@ class JournalBrowsingChecks {
             val draft = NoteDraft(id, "Continuing an old winter trail note.", old.title)
             val chat = source.chatPage().id
             source.saveDraft(draft.encode())
-            source.journalWrite { it.grant(chat, id); it.preferences(JournalPrefs("Dark","Quiet",false)) }
+            source.journalWrite { it.grant(chat, id); it.preferences(JournalPrefs("Dark","Quiet",false,true)) }
             val refs = source.readJournal { it.recall(chat, "garden") }
             check(refs.single().id == id)
             source.saveChatAnswer(chat, "The trail was clear.", refs) { it() }
@@ -424,7 +425,7 @@ class JournalBrowsingChecks {
                 check(NoteDraft.decode(target.readDraft()) == draft)
                 check(target.entry(id)?.body == old.body && target.entry(id)?.star == old.star)
                 check(target.entry(browseFixtureId(2347))!!.outline?.accepted == true)
-                check(target.readJournal { it.preferences() } == JournalPrefs("Dark","Quiet",false))
+                check(target.readJournal { it.preferences() } == JournalPrefs("Dark","Quiet",false,true))
                 check(target.chatPage().messages.last().sources == listOf(id) && target.chatPage().scope == id)
                 check(!target.wrappedKey().contentEquals(wrapper))
                 target.close()
@@ -498,12 +499,13 @@ class JournalBrowsingChecks {
 
         store.close()
         fixtureDb(store, key) { db ->
+            db.execSQL("DROP TABLE scroll_feedback")
             db.execSQL("DROP TABLE journal_index_format")
             db.version = 6
         }
         store.open(key)
         check(store.query { it.summary(browseFixtureId(42))?.sortKey } == "winter trail notebook")
-        fixtureDb(store, key) { check(it.version == 7) }
+        fixtureDb(store, key) { check(it.version == 8) }
 
         val signal = CancellationSignal().apply { cancel() }
         rejects { store.browse(signal) { it.page(all,0) } }

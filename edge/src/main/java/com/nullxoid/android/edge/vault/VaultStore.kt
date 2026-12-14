@@ -670,7 +670,7 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3, 4, 5, 6, 7 -> Unit
+                3, 4, 5, 6, 7, 8 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -704,7 +704,13 @@ class VaultStore(val root: File) {
             JournalIndex.recordFormat(db)
             db.version = 7
         }
-        verifySchema(db, prior + browseSchema)
+        if (db.version == 7) tx(db) {
+            verifySchema(db, prior + browseSchema)
+            scrollSchema.values.forEach { db.execSQL(it) }
+            signal.throwIfCanceled()
+            db.version = 8
+        }
+        verifySchema(db, prior + browseSchema + scrollSchema)
         if (JournalIndex.needsRebuild(db, signal)) tx(db) {
             validateRecordLimits(db, signal)
             db.execSQL("DELETE FROM journal_order")
@@ -757,7 +763,8 @@ class VaultStore(val root: File) {
     }
 
     private fun validateIndexRecords(db: SQLiteDatabase, signal: CancellationSignal) {
-        val oversized = """SELECT 1 FROM journal_order WHERE typeof(section)<>'integer' OR
+        val oversized = """SELECT 1 FROM scroll_feedback WHERE slot<>1 OR typeof(enabled)<>'integer' OR enabled NOT IN (0,1)
+            UNION ALL SELECT 1 FROM journal_order WHERE typeof(section)<>'integer' OR
             typeof(sort_key)<>'text' OR length(CAST(sort_key AS BLOB))>16384 OR
             (title_fold IS NOT NULL AND (typeof(title_fold)<>'text' OR length(CAST(title_fold AS BLOB))>2048)) OR
             (body_fold IS NOT NULL AND (typeof(body_fold)<>'text' OR length(CAST(body_fold AS BLOB))>${MAX_ENTRY_BYTES * 4})) OR
