@@ -327,7 +327,8 @@ run_ui_check() {
   fi
 }
 upgrade_check() {
-  local old_app=$1 old_tests=$2 uid generation wrapper original
+  local old_app=$1 old_tests=$2 uid generation wrapper original model_stamp
+  local model_probe=no_backup/models/update-continuity.fixture
   install_pair "$old_app" "$old_tests" || return 1
   echo "Preparing synthetic data on the prior disposable installation"
   run_check prepareArchive || return 1
@@ -339,6 +340,12 @@ upgrade_check() {
   [[ "$original" =~ ^[0-9a-f]{64}$ ]] || return 1
   # The in-place check has no archive to import. The original DB and original device key stay installed.
   if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 5 ]]; then
+    # Exercise Android's private model directory without fabricating a verified catalog model.
+    ad shell run-as "$app" mkdir -p no_backup/models || return 1
+    printf '%s' 'NullXoid synthetic model storage fixture' |
+      ad shell -T "run-as $app sh -c 'cat > $model_probe'" || return 1
+    model_stamp=$(ad shell run-as "$app" sha256sum "$model_probe" | awk '{print $1}') || return 1
+    [[ "$model_stamp" =~ ^[0-9a-f]{64}$ ]] || return 1
     ad exec-out run-as "$app" cat files/ci-transfer/backup > "$scratch/backup" || return 1
     ad exec-out run-as "$app" cat files/ci-transfer/secret > "$scratch/secret" || return 1
   fi
@@ -354,6 +361,9 @@ upgrade_check() {
     { echo "FAILED Android emulator: update replaced the original wrapper"; return 1; }
   echo "PASS Android emulator: same-signer in-place debug APK update retained UID, original wrapper and vault records"
   if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 5 ]]; then
+    [[ "$(ad shell run-as "$app" sha256sum "$model_probe" | awk '{print $1}')" == "$model_stamp" ]] ||
+      { echo "FAILED Android emulator: model storage fixture changed on update"; return 1; }
+    echo "PASS Android emulator: update preserved bytes in the private model directory"
     uninstall_pair || return 1
     install_pair || return 1
     ad shell run-as "$app" mkdir -p files/ci-transfer || return 1
