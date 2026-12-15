@@ -2,7 +2,23 @@
 
 ## Test build and product scope
 
-Edge 0.4.1 (7) is an ARM64 test update on the existing owner-signed installation. M4 puts writing first, followed by Discuss, user-controlled recall, and milestones. Calendar and planning follow acceptance of the first journal release. Companion and the separately installed Models 0.3.1 (5) keep their existing Android identities.
+Edge 0.4.2 (8) is an ARM64 test update on the existing owner-signed installation. M4 puts writing first, followed by Discuss, user-controlled recall, and milestones. Calendar and planning follow acceptance of the first journal release. Companion and the separately installed Models 0.3.1 (5) keep their existing Android identities.
+
+## Visual checkpoint
+
+Use the floating dock to move between **Journal** and **Discuss**, or swipe left for Discuss and right for Journal. Tap the central **Screens** orb for Journal, Discuss, Search, Settings or **Lock vault**. A hold followed by an upward swipe on the Journal list or the bottom dock also opens the chooser. The scroll handle and writing fields keep their own gestures. Back, Close and tapping the surrounding space dismiss the menu.
+
+With the keyboard up or in a short window, **Screens** moves to the header next to the status and Lock action. Save stays at the top of the editor. The chooser uses a scrollable list at larger text sizes, when touch exploration is on or when the orbit would crowd the labels. The locked ring reveals no model activity.
+
+The silver ring indicates an unloaded model. A lavender ring means the local runtime is ready. Loading, active work, stopping, errors and blocked operations have explicit text. Confirming a new milestone can briefly turn the orb gold. Reopening a saved star does not replay it. **Settings → Scroll feedback** is off by default. It adds a short tap when dragging crosses a resolved group, with a minimum 180 ms between taps. Quiet, Reduce motion and disabled system animations suppress taps. Reduced motion retains readable status and a static confirmation. Quiet suppresses the gold effect.
+
+## Visual phone checklist
+
+1. Choose **Update** over your existing Edge installation. Unlock and check one saved entry, an unfinished draft and your installed model list. Keep Models and Companion in place.
+2. Stop midway through a journal row. Use the dock, swipes and the **Screens** menu. Return from Search, Settings and a source and check the same row and offset. Try Back and tapping outside the menu.
+3. With the keyboard open, select text and test Save, Send, Stop and Lock using synthetic writing. Try larger text, landscape, light and dark appearance, and TalkBack focus on open and return.
+4. Try a month drag, then **Alphabetical → Jump to letter** with a filter. Check Quiet, reduced motion and the optional boundary taps. Confirm one new star, leave and reopen it.
+5. Lock mid-drag, from an open menu and during local work. Check that dates, counts, text and feedback disappear, then unlock and verify your saved work. Keep recovery experiments on a separate test installation.
 
 ## Browse your journal
 
@@ -14,7 +30,7 @@ Tap **Newest first → Alphabetical** for title order. Drag the handle or tap **
 
 ## Writing, sharing and recovery
 
-Journal opens after unlock. Tap **New entry**, write immediately, and optionally add a title. The encrypted automatic draft and the saved entry are separate. **Save entry** confirms a local commit. Return to Journal to resume an unfinished draft. The existing store allows 64 KiB per original. Long entries can be written offline with the model unloaded. Journal keeps an entry's original date on subsequent edits. Older entries use the date already present in the vault. Journal and Discuss are adjacent swipe destinations. The Screens button and hold-then-swipe-up gesture open Journal, Discuss, Search and Settings.
+Journal opens after unlock. Tap **New entry**, write immediately, and optionally add a title. The encrypted automatic draft and the saved entry are separate. **Save entry** confirms a local commit. Return to Journal to resume an unfinished draft. The existing store allows 64 KiB per original. Long entries can be written offline with the model unloaded. Journal keeps an entry's original date on subsequent edits. Older entries use the date already present in the vault. Journal and Discuss are adjacent swipe destinations. Tap Screens, or hold and swipe up on the Journal list or bottom dock, to open the chooser.
 
 **Organize** acts on the saved version of the selected entry. It breaks the original into numbered passages and submits bounded batches to the installed local model. The model assigns section labels. Edge arranges the original excerpts under those labels. Unknown labels fall back to Your words. Tentative language and unconfirmed accomplishments are never promoted to completed milestones. The progress counter is the number of passages returned through the model. Acceptance saves a separate editable draft. Interruption preserves the previous completed draft and original.
 
@@ -72,7 +88,7 @@ Use synthetic content. Record Android version, model, context profile and outcom
 
 1. Install the update over the current Edge, unlock, check one prior entry and one installed model. Leave the downloader closed.
 2. In airplane mode with the model unloaded, start a long entry with distinct beginning, middle and ending facts. Lock before saving, reopen, resume the draft, then save. Restart and inspect the entire original.
-3. Swipe left to Discuss and right to Journal. Hold an empty area and swipe up. Open Search and Settings. Try enlarged text, a screen reader and reduced motion.
+3. Swipe left to Discuss and right to Journal. Hold on the Journal list or bottom dock and swipe up. Open Search and Settings. Try enlarged text, a screen reader and reduced motion.
 4. Load the 1B model. Run the synthetic trial, switch topics, then stop a streaming reply. Record any echoed labels, repetition, omitted-history notice or visibly unfinished reply. Repeat the same trial for each profile and model that loads.
 5. Organize the long entry containing “Maybe I should build a rail” and a completed action. Check beginning, middle and end. Edit and accept the separate draft. Cancel a second pass and lock during generation. Verify Your words after unlock.
 6. Save a private entry with a unique detail. Confirm it is absent in a new chat, then discuss that entry and open its source. Allow future recall and try a second chat. Correct, revoke and delete the entry in turn. Recheck sources, saved copies and later replies.
@@ -81,6 +97,6 @@ Use synthetic content. Record Android version, model, context profile and outcom
 
 ## Longer-term roadmap
 
-The [current release and development order](PROGRESS.md#current-release-and-development-order) places the functional browsing and separate visual checkpoints before planning.
+The [current release and development order](PROGRESS.md#current-release-and-development-order) tracks owner acceptance separately from automated checks.
 
 After owner acceptance and model qualification, design calendar and planning with tasks, opt-in reminders, selected-calendar access, custom schedules and overnight activity. Determine local versus external calendar authority during that milestone. Later extensions retain opt-in voice, media and broader automation. Personal Universe begins with the stable private milestone source and star. Future constellations, project planets, chapters, retrospectives, timeline replay and optional cosmetic or companion features remain on the roadmap. Access and earned accomplishments never depend on continued engagement.

@@ -1,6 +1,6 @@
 # Model acquisition and local chat
 
-Journal Edition moves model import, loading and diagnostics into Settings. Both existing Gemma artifacts are experimental. The 1B artifact is the everyday-use candidate. The structured chat change and synthetic trial need real-weight qualification on the target phone. See [model profiles and the phone checklist](JOURNAL.md). Models 0.3.1 still supports a signed-in browser and the downloaded-file picker.
+In Edge 0.4.2, open **Screens → Settings** for model import, loading and diagnostics. An update keeps installed model files in place. The orb shows **Model ready** only after the local runtime loads a model. Both existing Gemma artifacts are experimental. The 1B artifact is the everyday-use candidate. The structured chat change and synthetic trial need real-weight qualification on the target phone. See [model profiles and the phone checklist](JOURNAL.md). Models 0.3.1 still supports a signed-in browser and the downloaded-file picker.
 
 
 Install the owner-signed **NullXoid Edge Vault** APK. Install **NullXoid Models** if you want to download weights from the app. The downloader has its own Android ID and private files. The vault remains usable with the downloader removed.
@@ -14,7 +14,7 @@ The checked-in catalog binds each model to its publisher, immutable revision, ex
 
 ## Download the 1B model with your browser
 
-**You can install the file directly in Edge.** In Edge 0.4.1, open **Settings** and scroll to **Models**. On the older 0.3.1 screen chooser, tap **Models**. Open the following link in the phone browser where your Hugging Face account accepted access to **Gemma3-1B-IT**. Once the download finishes, tap **Import model file** under **Gemma 3 1B · INT4** in Edge. If the Android picker opens on **Recent**, open its menu and select **Downloads**, then choose `gemma3-1b-it-int4.litertlm`. When the row reads **Load on CPU**, the model is installed. [Download the 1B file](https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/6d54daa71cfbffba6b2843c08eeb1a27e7430bf0/gemma3-1b-it-int4.litertlm?download=true)
+**You can install the file directly in Edge.** In Edge 0.4.2, tap **Screens → Settings** and scroll to **Models**. On the older 0.3.1 screen chooser, tap **Models**. Open the following link in the phone browser where your Hugging Face account accepted access to **Gemma3-1B-IT**. Once the download finishes, tap **Import model file** under **Gemma 3 1B · INT4** in Edge. If the Android picker opens on **Recent**, open its menu and select **Downloads**, then choose `gemma3-1b-it-int4.litertlm`. When the row reads **Load on CPU**, the model is installed. [Download the 1B file](https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/6d54daa71cfbffba6b2843c08eeb1a27e7430bf0/gemma3-1b-it-int4.litertlm?download=true)
 
 **NullXoid Models 0.3.1** includes the browser route for either catalog model. Install the owner-signed Models update over the existing downloader. Keep the installed Edge app and its vault.
 

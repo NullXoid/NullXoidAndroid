@@ -1,8 +1,8 @@
 # Android installation identities
 
-For functional journal browsing, install Edge 0.4.1 (7) as an update to the existing owner-signed Edge. Keep the prototype, Models and Companion installed. Android should offer **Update**. If it reports a signing conflict, cancel the installer and check the package and signer using the process below. Keep the current vault and model files in place.
+For the visual checkpoint, install Edge 0.4.2 (8) as an update to the existing owner-signed Edge. Keep the prototype, Models and Companion installed. Android should offer **Update**. If it reports a signing conflict, cancel the installer and check the package and signer using the process below. Keep the current vault and model files in place. Do not uninstall or clear storage. A 0.4.2 vault uses schema 8. Keep a known-good encrypted backup and its matching recovery code separate. Avoid downgrading after migration.
 
-The distribution check compares the public certificate on both release APKs. When the previous owner artifact is available, the workflow also uses a fresh emulator to exercise Android's package installer with the actual release pair. A separate authenticated update fixture checks encrypted records, drafts, the device-key wrapper and private model-directory bytes. [Build-specific results](VERIFICATION.md#functional-browsing-verification)
+The distribution check compares the public certificate on both release APKs. When the previous owner artifact is available, the workflow also uses a fresh emulator to exercise Android's package installer with the actual release pair. A separate authenticated update fixture checks encrypted records, drafts, the device-key wrapper and private model-directory bytes. [Build-specific results](VERIFICATION.md#visual-checkpoint-verification)
 
 The M1 prototype installs as `com.nullxoid.android.edge.prototype`. Its runner-generated Android debug certificate has SHA-256 `04dcb1c413b99c0a90adbf56dd820270f32bca691550a044436f53096bd18d8e`. The original ephemeral runner's private key was not retained by the build. Android requires signing continuity for an in-place update.
 

@@ -4,15 +4,19 @@
 
 | Checkpoint | State | Evidence or next decision |
 | --- | --- | --- |
-| Functional journal browsing | Edge 0.4.1 (7), owner test channel | APK SHA-256 `785e690d29f19f37d85a22bed81521004882c607c48beae7e6fa53b978cd2bc9`. [Source](https://github.com/NullXoid/NullXoidAndroid/commit/5d7382c029bd792943608e7782d3573a2cd583df) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/artifacts/16763861981) |
+| Visual checkpoint | Edge 0.4.2 (8), owner test channel | APK SHA-256 `d461c6d97af17e571e4266c01199df85bc21fbbf81f5241f742f4ae5cfe38aa0`. [Source](https://github.com/NullXoid/NullXoidAndroid/commit/5fc53f396289ae8cdf4067da55549969d984ea59) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49570437766) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49570437766/artifacts/16895642400) |
+| Automated verification | 15 jobs passed | 41 JVM tests, Android update, recovery, isolation, navigation, keyboard and synthetic screen checks. [Results](VERIFICATION.md#visual-checkpoint-verification) · [100% images](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49570437766/artifacts/16894184296) · [145% images](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49570437766/artifacts/16896785941) |
+| Owner testing | Earlier phone checks positive so far | The owner authorized this checkpoint. The cases tested were unspecified. New visual acceptance, TalkBack, actual haptics and unreported phone cases remain open. [Phone checklist](JOURNAL.md#visual-phone-checklist) |
 | Model acquisition | Models 0.3.1 (5) installed separately | Browser download and verified-file handoff remain available. Existing Edge model files stay in place. |
 | Model qualification | Gemma 3 270M experimental. Gemma 3 1B experimental, everyday-use candidate | Real-weight phone quality, latency, PSS and profile qualification remain open. |
-| Next visual checkpoint | Queued separately | Floating dock, black-hole NullXoid Orb, orbital Journal/Discuss/Search/Settings chooser with Lock, and restrained scroll feedback. Retain tap alternatives, privacy redaction and reduced motion. |
 | Calendar and activity planning | After the first journal release is accepted and a model qualifies | Decide scope for tasks, reminders, schedules and optional calendar access then. |
 | Later work | Backlog | Time Warp, expanded Personal Universe and replay, optional progression/cosmetics, voice, media, additional validated runtimes and broader automation. |
 
-The browsing build adds date and title indexes in the encrypted vault, bounded preview pages, a date selector that distinguishes writing from milestones, and stable navigation back to an entry. Private dates, result counts, active picks and list positions live in the unlocked session. The owner's earlier M1–M3 observations are recorded below. Phone acceptance for both the 0.4.0 journal and this browsing update remains open. [Browsing guide and phone checklist](JOURNAL.md) · [Verification and measurements](VERIFICATION.md)
+The floating dock, swipes and Screens chooser share one navigation state. Date and title browsing, full-collection search, bounded previews and stable entry links remain available. The keyboard moves navigation into the header. The model ring follows runtime state, and the locked view hides private feedback. The optional scroll setting lives in the encrypted vault. Keep Edge offline, keep model acquisition separate and leave calendar work deferred until the journal and model gates are met. [Journal guide](JOURNAL.md) · [Vault and recovery](VAULT.md) · [Installer and certificate](SIGNING.md)
 
+## Historical delivery · Functional browsing 0.4.1
+
+Edge 0.4.1 (7), owner test channel · APK SHA-256 `785e690d29f19f37d85a22bed81521004882c607c48beae7e6fa53b978cd2bc9`. [Source](https://github.com/NullXoid/NullXoidAndroid/commit/5d7382c029bd792943608e7782d3573a2cd583df) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49311750090/artifacts/16763861981)
 
 ## Historical delivery · Journal Edition 0.4.0
 
