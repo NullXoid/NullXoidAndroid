@@ -212,10 +212,13 @@ enter_pin() {
       ad shell input keyevent KEYCODE_ENTER
     fi
   else
-    # The PIN widget handles hardware digit keys even on images that conceal accessibility nodes.
-    local events=()
-    for ((index=0; index<${#pin}; index++)); do events+=("KEYCODE_${pin:index:1}"); done
-    ad shell input keyevent "${events[@]}" KEYCODE_ENTER
+    # Hardware delivery can outpace SystemUI on a cold software-rendered AVD.
+    # Keep events separated, and send them only while this test's keyguard is up.
+    [[ "$(lock_state)" == "1 1" ]] || return 1
+    for ((index=0; index<${#pin}; index++)); do
+      ad shell input keyevent "KEYCODE_${pin:index:1}" >/dev/null 2>&1 || return 1
+    done
+    ad shell input keyevent KEYCODE_ENTER
   fi
 }
 lock_device() {
@@ -225,18 +228,35 @@ lock_device() {
 authenticate() {
   lock_device || return 1
   ad shell input keyevent KEYCODE_WAKEUP || return 1
-  sleep 0.5
+  # Wait for SystemUI to own the awake display before requesting its credential view.
+  local mode=touch power attempt
+  for ((attempt=0; attempt<30; attempt++)); do
+    power=$(ad shell dumpsys power | sed -nE 's/^[[:space:]]*mWakefulness=(Awake|Asleep|Dozing|Dreaming).*/\1/p' | head -1)
+    [[ "$power" == Awake && "$(lock_state)" == "1 1" ]] && break
+    sleep .25
+  done
+  if (( attempt == 30 )); then
+    echo "Disposable keyguard did not settle after waking." >&2
+    return 1
+  fi
   ad shell wm dismiss-keyguard >/dev/null || return 1
-  local mode=touch
+  sleep .75
   if ! keypad; then
     show_bouncer || return 1
     if ! keypad; then mode=hardware; fi
   fi
   enter_pin "$mode" || return 1
   if ! await_lock_state 0 5; then
-    # Reach the credential bouncer from a collapsed shade or the full-screen clock.
-    show_bouncer || return 1
-    if keypad; then mode=touch; else mode=hardware; fi
+    # A dropped key can leave a partial entry. Only clear a still-locked AVD.
+    [[ "$(lock_state)" == "1 1" ]] || return 1
+    ad shell wm dismiss-keyguard >/dev/null || return 1
+    sleep .75
+    if ! keypad; then
+      show_bouncer || return 1
+      if keypad; then mode=touch; else mode=hardware; fi
+    else mode=touch; fi
+    [[ "$(lock_state)" == "1 1" ]] || return 1
+    ad shell input keyevent KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL >/dev/null 2>&1 || return 1
     enter_pin "$mode" || return 1
     await_lock_state 0 || { echo "Credential bouncer did not unlock (method=$mode)." >&2; return 1; }
   fi
@@ -260,6 +280,18 @@ uninstall_pair() {
 run_check() {
   local name=$1
   if [[ "${2:-unlocked}" == locked ]]; then lock_device || return 1; else authenticate || return 1; fi
+  if [[ "$name" == nativePromptAndScreenLock && "$stage" == m3 ]]; then
+    # Do not restart SystemUI or change animation timing while authenticating the
+    # disposable Android keyguard. Apply the visual test configuration before launch.
+    ad shell settings put secure show_ime_with_hard_keyboard 1 || return 1
+    if [[ "${EDGE_LARGE_TEXT:-0}" == 1 ]]; then
+      ad shell cmd uimode night yes || return 1
+      ad shell settings put global animator_duration_scale 0 || return 1
+    else
+      ad shell cmd uimode night no || return 1
+    fi
+    await_lock_state 0 || return 1
+  fi
   local code=0
   timeout 480 adb -s "$serial" shell am instrument -w -r -e class "$checks#$name" "$runner" \
     > "$scratch/instrument" 2>&1 || code=$?
@@ -418,15 +450,6 @@ if [[ "$suite" == browsing ]]; then
   exit $?
 fi
 if [[ "$suite" == ui ]]; then
-  if [[ "$stage" == m3 ]]; then
-    ad shell settings put secure show_ime_with_hard_keyboard 1
-    if [[ "${EDGE_LARGE_TEXT:-0}" == 1 ]]; then
-      ad shell cmd uimode night yes
-      ad shell settings put global animator_duration_scale 0
-    else
-      ad shell cmd uimode night no
-    fi
-  fi
   if [[ "${EDGE_LARGE_TEXT:-0}" == 1 ]]; then
     ad shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
     for _ in {1..20}; do

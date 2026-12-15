@@ -1,6 +1,7 @@
 package com.nullxoid.android.edge.vault
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -71,6 +73,11 @@ private class PrivateEdit(context: Context, secret: Boolean, maxUtf8Bytes: Int?)
 internal fun PrivateField(label: String, value: String, secret: Boolean, enabled: Boolean, maxUtf8Bytes: Int? = null, minLines: Int = 3, limitHit: ()->Unit = {}, singleLineSearch: Boolean = false, changed: (String) -> Unit) {
     val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+    val accent = MaterialTheme.colorScheme.primary
+    val line = remember(muted, accent) {
+        ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+            intArrayOf(accent.toArgb(), muted))
+    }
     Column {
         if (value.isNotEmpty() && label != "Message") Text(label, style = MaterialTheme.typography.labelLarge)
         AndroidView(
@@ -97,6 +104,12 @@ internal fun PrivateField(label: String, value: String, secret: Boolean, enabled
                 }
                 input.setTextColor(foreground)
                 input.setHintTextColor(muted)
+                // The native widget otherwise keeps its dark Android theme in a light journal.
+                if (input.backgroundTintList !== line) {
+                    input.backgroundTintList = line
+                    input.textCursorDrawable?.mutate()?.setTint(accent.toArgb())
+                    input.highlightColor = accent.copy(alpha = .27f).toArgb()
+                }
                 input.hint = label
                 input.isEnabled = enabled
                 input.rejected=limitHit

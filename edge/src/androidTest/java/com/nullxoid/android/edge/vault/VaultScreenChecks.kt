@@ -588,8 +588,20 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
                           probe: ScreenChatProbe, controller: VaultController) {
     fun tap(label: String) = await("browse control $label") { screen.click(label) }
     fun visible(label: String) = await("browse view $label") { screen.visible(label) }
-    fun currentAnchor() = requireNotNull(screen.anchor())
-    fun settled() { ui.waitForIdle(180, 1500); SystemClock.sleep(160) }
+    fun settledAnchor(): Pair<String, Int> {
+        var last: Pair<String, Int>? = null
+        var since = 0L
+        await("browse stable row after diagonal drag") {
+            val row = screen.anchor()
+            if (row != last) {
+                last = row
+                since = SystemClock.elapsedRealtime()
+            }
+            row != null && row.first.startsWith("journal-row-browse-fixture-") &&
+                SystemClock.elapsedRealtime() - since >= 350
+        }
+        return checkNotNull(last)
+    }
     val instrument = InstrumentationRegistry.getInstrumentation()
     await("browse rail loaded") { screen.rail() != null }
     val rail = requireNotNull(screen.rail())
@@ -606,10 +618,19 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     check(screen.pane("Choose a screen") == null)
     swipe(ui, rail, .5f, .15f, .5f, .70f)
     await("browse middle anchor") { screen.anchor()?.first?.startsWith("journal-row-browse-fixture-") == true }
-    val bounds = requireNotNull(screen.pane("Journal"))
-    swipe(ui, bounds, .53f, .70f, .5f, .57f)
-    settled()
-    val anchor = currentAnchor()
+    // A short diagonal swipe must cross slop before the hold timeout. Synchronous
+    // per-move injection can take seconds on a loaded host and open the hold chooser.
+    val bounds = requireNotNull(screen.taggedBounds("journal-list"))
+    val before = settledAnchor()
+    val x = bounds.centerX()
+    val y = bounds.centerY()
+    val dx = (bounds.width() * .035f).roundToInt()
+    val dy = (bounds.height() * .17f).roundToInt()
+    val drag = "input touchscreen swipe $x ${y + dy} ${x - dx} $y 270"
+    ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(drag)).use { it.readBytes() }
+    await("browse diagonal drag moved the list") { screen.anchor()?.let { it != before } == true }
+    val anchor = settledAnchor()
+    check(anchor != before && screen.pane("Choose a screen") == null)
     screen.dock("Discuss")
     screen.dock("Journal")
     await("browse position after dock") { screen.anchor() == anchor }
