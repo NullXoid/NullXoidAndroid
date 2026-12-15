@@ -248,12 +248,15 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             unlock(create = false)
         }
 
-        // Android delivers ACTION_SCREEN_OFF to the production receiver. The UI must drop its
-        // private view even with the normal 60s timeout restored.
         if (chat != null) {
+            checkControlledTurns(activity, controller, rendered)
+            await("browse locked after controlled turns") { rendered.lockPanel(entry, draft) && hidden() }
+            unlock(create = false)
             await("browse open calendar before lock") { rendered.click("Jump to date") }
             await("browse populated calendar before lock") { rendered.visible("Go to month") }
         }
+        // Android delivers ACTION_SCREEN_OFF to the production receiver. The UI must drop its
+        // private view even with the normal 60s timeout restored.
         instrument.runOnMainSync { controller.setTimeout(60) }
         key(ui, KeyEvent.KEYCODE_SLEEP)
         await("screen-off lock and redacted view") {
@@ -283,7 +286,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
 }
 
 /** Query the backing Compose view on the main thread as the official Compose test API does. */
-private class RenderedVault(private val instrument: Instrumentation) {
+internal class RenderedVault(private val instrument: Instrumentation) {
     private fun <T> inspect(block: (List<View>, List<SemanticsNode>) -> T): T {
         val result = AtomicReference<T>()
         instrument.runOnMainSync {
@@ -309,6 +312,7 @@ private class RenderedVault(private val instrument: Instrumentation) {
             var button: SemanticsNode? = label
             var pressed = false
             while (button != null && !pressed) {
+                if (button.config.contains(SemanticsProperties.Disabled)) break
                 pressed = button.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true
                 button = button.parent
             }
@@ -405,7 +409,7 @@ private class RenderedVault(private val instrument: Instrumentation) {
         await("screen picker") { pane("Choose a screen") != null }
     }
     fun pick(page: String) {
-        await("screen choice $page") { click(page) }
+        await("screen choice $page") { pane("Choose a screen") != null && click(page) }
         await("destination $page") { pane(page) != null }
     }
     fun choose(page: String) { openChooser(); pick(page) }
@@ -801,8 +805,12 @@ private fun swipe(ui: UiAutomation, bounds: Rect, x1: Float, y1: Float, x2: Floa
     try { beforeUp() } finally { send(MotionEvent.ACTION_UP, 1f) }
 }
 
-private fun await(description: String, ready: () -> Boolean) {
-    val end = SystemClock.elapsedRealtime() + if (description == "scroll fixtures saved") 90_000L else 20_000L
+internal fun await(description: String, ready: () -> Boolean) {
+    val end = SystemClock.elapsedRealtime() + when (description) {
+        "scroll fixtures saved" -> 90_000L
+        "settled native credential editor" -> 40_000L
+        else -> 20_000L
+    }
     do {
         if (ready()) return
         SystemClock.sleep(100)
@@ -833,7 +841,6 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
     private var title = ""
     private var selectedWindow = -1
     private var clickedFallback = false
-    private var focusRequested = false
     private var stable = false
     private var received = false
     private var delivery = "NONE"
@@ -845,6 +852,9 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
     private fun surface(selectFallback: Boolean = false): Surface? {
         observed = "NONE"
         if (guard.isDeviceLocked) { observed = "KEYGUARD"; return null }
+        // A system window can replace the initially visible, unfocused credential editor.
+        // Avoid holding UiAutomation's cached window or child nodes across a transition.
+        if (selectFallback && android.os.Build.VERSION.SDK_INT >= 33) ui.clearCache()
         val windows = ui.windows.filter {
             (it.isFocused || it.isActive) &&
                 (it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM)
@@ -853,10 +863,8 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
             if (selectedWindow != -1 && selectedWindow != window.id) continue
             val root = window.root ?: continue
             val system = root.packageName?.toString() in credentialPackages
-            if (window.isFocused) observed = if (system) "SYSTEM" else "OTHER"
+            if (window.isFocused || observed == "NONE") observed = if (system) "SYSTEM" else "OTHER"
             if (!system) continue
-            // UiAutomation can hold a stale tree through the window-to-credential transition.
-            if (selectFallback && !root.refresh()) continue
             var named = false
             var credentialLayout = false
             var choice: AccessibilityNodeInfo? = null
@@ -881,6 +889,7 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
             }
             val field = editor
             if (field != null && (named || credentialLayout && field.viewIdResourceName.orEmpty().endsWith("/lockPassword"))) {
+                if (!field.refresh() || !field.isVisibleToUser || !field.isEnabled || !field.isEditable) continue
                 val bounds = Rect().also(field::getBoundsInScreen)
                 if (!bounds.isEmpty) {
                     seenEditor = true
@@ -901,27 +910,47 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
         seenEditor = false
         seenFocus = false
         clickedFallback = false
-        focusRequested = false
         stable = false
         received = false
         delivery = "NONE"
         confirmation = "NONE"
         var previous: Pair<Int, Rect>? = null
         var settledAt = 0L
+        var focusedAt = 0L
+        var requested = false
+        var clicked = false
         var ready: Surface? = null
         await("settled native credential editor") {
-            val now = SystemClock.elapsedRealtime()
             val panel = surface(selectFallback = true)
-            if (panel == null || !panel.editor.isFocused) {
-                if (panel != null && !focusRequested) {
-                    focusRequested = panel.editor.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                }
+            val now = SystemClock.elapsedRealtime()
+            if (panel == null) {
                 previous = null
+                focusedAt = 0L
                 return@await false
             }
             val geometry = panel.window to panel.bounds
-            if (geometry != previous) { previous = geometry; settledAt = now }
-            if (now - settledAt < 500) return@await false
+            if (geometry != previous) {
+                previous = geometry
+                settledAt = now
+                focusedAt = 0L
+                requested = false
+                clicked = false
+            }
+            if (!panel.editor.isFocused) {
+                // Let SystemUI finish its entrance animation before asking for input focus.
+                // Target only the verified editor; never tap remembered screen coordinates.
+                focusedAt = 0L
+                if (!requested && now - settledAt >= 750) {
+                    requested = true
+                    panel.editor.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                } else if (requested && !clicked && now - settledAt >= 1500 && panel.editor.isClickable) {
+                    clicked = true
+                    panel.editor.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                }
+                return@await false
+            }
+            if (focusedAt == 0L) focusedAt = now
+            if (now - focusedAt < 500L) return@await false
             ready = panel
             true
         }
