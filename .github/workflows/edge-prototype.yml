@@ -330,10 +330,10 @@ jobs:
               ;;
           esac
       - name: Collect synthetic Journal Edition screens
-        if: always() && matrix.suite == 'M3-interface'
+        if: always() && (matrix.suite == 'M3-interface' || matrix.suite == 'M4-large-text')
         uses: actions/upload-artifact@v4
         with:
-          name: Journal-synthetic-screens
+          name: Journal-synthetic-screens-${{ matrix.suite }}
           path: edge/build/journal-screens/*.png
           if-no-files-found: warn
           retention-days: 14
