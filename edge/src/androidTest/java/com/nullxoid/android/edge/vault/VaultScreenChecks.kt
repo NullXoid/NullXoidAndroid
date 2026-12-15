@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import com.nullxoid.android.edge.EdgeActivity
 import com.nullxoid.android.edge.EdgeApplication
 import java.io.File
@@ -376,6 +375,12 @@ private class RenderedVault(private val instrument: Instrumentation) {
             Rect(at[0], at[1], at[0] + field.width, at[1] + field.height)
         }
     }
+    fun gestureWindowReady() = inspect { views, _ ->
+        // The chooser owns a secure dialog window. The activity behind it has lost focus.
+        val insets = views.firstOrNull()?.rootWindowInsets
+        insets != null && !insets.isVisible(android.view.WindowInsets.Type.ime()) &&
+            insets.getInsets(android.view.WindowInsets.Type.systemGestures()).left > 0
+    }
     fun openChooser() {
         await("screen picker button") { click("Screens") }
         await("screen picker") { pane("Choose a screen") != null }
@@ -482,9 +487,7 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
         screen.choose("Settings")
         screen.openChooser()
         await("browse gesture window and keyboard ready") {
-            val insets = activity.window.decorView.rootWindowInsets
-            activity.hasWindowFocus() && insets != null && !insets.isVisible(android.view.WindowInsets.Type.ime()) &&
-                insets.getInsets(android.view.WindowInsets.Type.systemGestures()).left > 0
+            screen.gestureWindowReady()
         }
         ui.waitForIdle(200, 2000)
         val display = activity.windowManager.currentWindowMetrics.bounds

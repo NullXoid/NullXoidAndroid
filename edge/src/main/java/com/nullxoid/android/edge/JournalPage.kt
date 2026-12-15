@@ -1,7 +1,7 @@
 package com.nullxoid.android.edge
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -156,8 +156,8 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
     Row(verticalAlignment=Alignment.CenterVertically) {
         Text("Reduce motion",Modifier.weight(1f)); Switch(checked=!p.motion,onCheckedChange={save(p.copy(motion=!it))})
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !v.busy, role = Role.Switch) {
-        save(p.copy(scrollHaptics = !p.scrollHaptics))
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(p.scrollHaptics, enabled = !v.busy, role = Role.Switch) {
+        save(p.copy(scrollHaptics = it))
     }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Scroll feedback")

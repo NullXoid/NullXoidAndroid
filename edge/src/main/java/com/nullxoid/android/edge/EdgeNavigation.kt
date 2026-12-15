@@ -1,5 +1,6 @@
 package com.nullxoid.android.edge
 
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -56,8 +57,8 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
     LaunchedEffect(pager, page) {
         snapshotFlow { pager.currentPage }.drop(1).collect { dismissKeyboard() }
     }
-    LaunchedEffect(refocus) {
-        if (refocus) {
+    LaunchedEffect(refocus, choosing) {
+        if (refocus && !choosing) {
             withFrameNanos { }
             opener.requestFocus()
             refocus = false
@@ -71,7 +72,7 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
             Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (page != null) TextButton(onClick = back) { Text("Back") }
+                    if (page != null && !ime) TextButton(onClick = back) { Text("Back") }
                     if (compact) ScreenOpener(status, milestone, opener, true, ::openChooser)
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                         if (!compact && page == null) Text("NullXoid", style = MaterialTheme.typography.titleMedium,
@@ -104,7 +105,7 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
             }
         }
         if (choosing) ScreenMenu(selected, status, milestone, canLock, lock = { choosing = false; lock() },
-            dismiss = ::closeChooser, choose = { choosing = false; go(it) })
+            dismiss = ::closeChooser, choose = { closeChooser(); go(it) })
     }
 }
 
@@ -153,7 +154,7 @@ private fun Destination(page: EdgePage, active: Boolean, modifier: Modifier, doc
     val colors = MaterialTheme.colorScheme
     val ink = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
     val fill = if (active) colors.primaryContainer else if (dock) androidx.compose.ui.graphics.Color.Transparent else colors.surfaceContainer
-    val base = modifier.clip(RoundedCornerShape(28.dp)).background(fill)
+    val base = modifier.testTag("destination-${page.name}").clip(RoundedCornerShape(28.dp)).background(fill)
         .semantics { selected = active }.clickable(role = Role.Button) { navigate(page) }
         .heightIn(min = 52.dp).padding(horizontal = 6.dp, vertical = 4.dp)
     val label: @Composable () -> Unit = {
@@ -170,6 +171,20 @@ private fun Destination(page: EdgePage, active: Boolean, modifier: Modifier, doc
     }
 }
 
+/** Compose's AccessibilityManager exposes timeout policy. Android owns touch exploration. */
+@Composable
+private fun touchExplorationEnabled(): Boolean {
+    val manager = LocalContext.current.getSystemService(AccessibilityManager::class.java)
+    var enabled by remember(manager) { mutableStateOf(manager?.isTouchExplorationEnabled == true) }
+    DisposableEffect(manager) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { enabled = it }
+        manager?.addTouchExplorationStateChangeListener(listener)
+        enabled = manager?.isTouchExplorationEnabled == true
+        onDispose { manager?.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return enabled
+}
+
 @Composable
 private fun ScreenMenu(current: EdgePage, state: OrbState, milestone: Boolean, canLock: Boolean,
     lock: () -> Unit, dismiss: () -> Unit, choose: (EdgePage) -> Unit) {
@@ -179,10 +194,11 @@ private fun ScreenMenu(current: EdgePage, state: OrbState, milestone: Boolean, c
         // A dedicated modal window isolates accessibility traversal and system Back.
         BoxWithConstraints(Modifier.fillMaxSize().semantics { paneTitle = "Choose a screen" },
             contentAlignment = Alignment.Center) {
-            val linear = maxWidth < 360.dp || maxHeight < 510.dp || LocalDensity.current.fontScale > 1.2f ||
-                LocalAccessibilityManager.current?.isTouchExplorationEnabled == true
+            val exploring = touchExplorationEnabled()
+            val linear = maxWidth < 370.dp || maxHeight < 510.dp || LocalDensity.current.fontScale > 1.2f || exploring
             val colors = MaterialTheme.colorScheme
-            Box(Modifier.matchParentSize().pointerInput(dismiss) { detectTapGestures { dismiss() } })
+            Box(Modifier.matchParentSize().background(colors.scrim.copy(alpha = .24f))
+                .pointerInput(Unit) { detectTapGestures { dismiss() } })
             Surface(Modifier.padding(16.dp).widthIn(max = 410.dp).fillMaxWidth(),
                 color = colors.surface, shape = RoundedCornerShape(30.dp), shadowElevation = 8.dp) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -207,7 +223,7 @@ private fun ScreenMenu(current: EdgePage, state: OrbState, milestone: Boolean, c
                                     drawOval(sky.copy(alpha=.24f), Offset(center.x-w/2,center.y-h/2), Size(w,h),style=Stroke(1.dp.toPx()))
                                 }
                             }
-                            NullXoidOrb(state, milestone, 74.dp)
+                            NullXoidOrb(state, milestone, 68.dp)
                             for ((dest, where) in listOf(EdgePage.JOURNAL to Alignment.CenterStart,
                                 EdgePage.DISCUSS to Alignment.CenterEnd, EdgePage.SEARCH to Alignment.TopCenter,
                                 EdgePage.SETTINGS to Alignment.BottomCenter)) {
