@@ -86,7 +86,9 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         await("new vault screen") { controller.state.value.phase == VaultPhase.NEW }
         fun unlock(create: Boolean) {
             val caption = if (create) "Set up vault" else "Unlock vault"
-            await(caption) { rendered.click(caption) }
+            // Wait for the app window to settle after launch or dismissal of a modal.
+            // Dispatch the action once, then wait exclusively for the system prompt.
+            await(caption) { activity.hasWindowFocus() && !controller.state.value.busy && rendered.click(caption) }
             prompt.enter(if (create) "Set up NullXoid vault" else "Unlock NullXoid vault", pin)
             await("visible unlocked vault") { controller.unlocked.value && controller.state.value.phase == VaultPhase.OPEN }
         }
@@ -255,7 +257,19 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
     } catch (error: Throwable) {
         if (error !is AssertionError && error !is Exception) throw error
         // Only categorical state leaves the process. This never includes field contents or a hierarchy dump.
-        throw AssertionError(rendered.diagnostic(controller.state.value.phase.name) + " " + prompt.diagnostic(), error)
+        val view = controller.state.value
+        val auth = when (view.message) {
+            "Device authentication did not finish." -> "CANCELLED"
+            "Device authentication is unavailable." -> "UNAVAILABLE"
+            "Enable a secure screen lock on this phone, then try again." -> "NO_LOCK"
+            else -> if (view.busy) "PENDING" else "IDLE"
+        }
+        val activityState = AtomicReference<String>()
+        instrument.runOnMainSync {
+            activityState.set(ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(activity).name)
+        }
+        val process = "EDGE_WINDOW stage=${activityState.get()} focus=${activity.hasWindowFocus()} auth=$auth"
+        throw AssertionError(rendered.diagnostic(view.phase.name) + " " + process + " " + prompt.diagnostic(), error)
     } finally {
         finishWork.countDown()
         pin.fill(0)
@@ -671,9 +685,13 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
     private var received = false
     private var delivery = "NONE"
     private var confirmation = "NONE"
+    private var observed = "NONE"
+    private var seenEditor = false
+    private var seenFocus = false
 
     private fun surface(selectFallback: Boolean = false): Surface? {
-        if (guard.isDeviceLocked) return null
+        observed = "NONE"
+        if (guard.isDeviceLocked) { observed = "KEYGUARD"; return null }
         val windows = ui.windows.filter {
             (it.isFocused || it.isActive) &&
                 (it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM)
@@ -681,7 +699,11 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
         for (window in windows) {
             if (selectedWindow != -1 && selectedWindow != window.id) continue
             val root = window.root ?: continue
-            if (root.packageName?.toString() !in credentialPackages) continue
+            val system = root.packageName?.toString() in credentialPackages
+            if (window.isFocused) observed = if (system) "SYSTEM" else "OTHER"
+            if (!system) continue
+            // UiAutomation can hold a stale tree through the window-to-credential transition.
+            if (selectFallback && !root.refresh()) continue
             var named = false
             var credentialLayout = false
             var choice: AccessibilityNodeInfo? = null
@@ -707,7 +729,11 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
             val field = editor
             if (field != null && (named || credentialLayout && field.viewIdResourceName.orEmpty().endsWith("/lockPassword"))) {
                 val bounds = Rect().also(field::getBoundsInScreen)
-                if (!bounds.isEmpty) return Surface(window.id, field, bounds)
+                if (!bounds.isEmpty) {
+                    seenEditor = true
+                    if (field.isFocused) seenFocus = true
+                    return Surface(window.id, field, bounds)
+                }
             }
             if (selectFallback && named && !clickedFallback && choice != null) {
                 clickedFallback = click(choice)
@@ -719,6 +745,8 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
     fun enter(expectedTitle: String, pin: ByteArray) {
         title = expectedTitle
         selectedWindow = -1
+        seenEditor = false
+        seenFocus = false
         clickedFallback = false
         focusRequested = false
         stable = false
@@ -805,6 +833,7 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
 
     fun diagnostic(): String {
         val present = title.isNotEmpty() && runCatching { surface() != null }.getOrDefault(false)
-        return "EDGE_CREDENTIAL stable=$stable received=$received method=$delivery confirm=$confirmation visible=$present"
+        return "EDGE_CREDENTIAL stable=$stable received=$received method=$delivery confirm=$confirmation visible=$present " +
+            "EDGE_PROMPT top=$observed editor=$seenEditor focused=$seenFocus fallback=$clickedFallback"
     }
 }

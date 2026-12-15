@@ -278,6 +278,11 @@ if not passed:
         print(state)
     for state in sorted(set(re.findall(r"EDGE_CREDENTIAL stable=(?:true|false) received=(?:true|false) method=(?:NONE|EDITOR|KEYS) confirm=(?:NONE|CLOSED|IME|KEY) visible=(?:true|false)", output))):
         print(state)
+    for state in sorted(set(re.findall(r"EDGE_WINDOW stage=(?:PRE_ON_CREATE|CREATED|STARTED|RESUMED|PAUSED|STOPPED|RESTARTED|DESTROYED) focus=(?:true|false) auth=(?:PENDING|IDLE|CANCELLED|UNAVAILABLE|NO_LOCK)", output))):
+        print(state)
+    for state in sorted(set(re.findall(r"EDGE_PROMPT top=(?:NONE|OTHER|SYSTEM|KEYGUARD) editor=(?:true|false) focused=(?:true|false) fallback=(?:true|false)", output))):
+        print(state)
+    if "Process crashed" in output: print("Android instrumentation reported a process crash")
     labels = ("Set up vault", "Unlock vault", "new vault screen", "native system credential prompt",
               "settled native credential editor", "credential key delivered", "credential field accepted input",
               "native credential window dismissed", "visible unlocked vault", "encrypted recovery acknowledgement", "protected chat loaded",
@@ -302,7 +307,19 @@ if not passed:
         print(frame)
     raise SystemExit(1)
 PY
-  then return 1; fi
+  then
+    # Instrumentation may finish its target process normally. Report crash/ANR evidence separately.
+    if [[ "$name" == nativePromptAndScreenLock ]]; then
+      ad shell dumpsys activity exit-info "$app" > "$scratch/process-exits" 2>/dev/null || true
+      python3 - "$scratch/process-exits" <<'PY'
+import pathlib, re, sys
+exits = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+print("Android exit reasons (disposable test app):", sorted(set(re.findall(
+    r"reason=\d+\s+\((CRASH|CRASH NATIVE|ANR|LOW MEMORY|EXIT SELF|SIGNALED)\)", exits))) or "no matched reason")
+PY
+    fi
+    return 1
+  fi
   echo "PASS Android emulator: $name"
   if [[ "$name" == nativePromptAndScreenLock && "$stage" == m3 ]]; then
     echo "PASS Android emulator: Journal and Discuss swipes, screen picker, Search and Settings navigation, editor drafts and lock redaction"
