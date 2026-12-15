@@ -60,13 +60,14 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
         }
     }
     BackHandler { back() }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=8.dp),
+    // Keep Save above the scrolling writing surface even with an enlarged keyboard.
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(onClick=back, modifier = Modifier.weight(1f, fill = false)) { Text(backLabel) }
+        Button(enabled=!v.busy && d.body.isNotBlank(),onClick={edge.invalidateJournalWork(); awaitingSave=true; edge.vault.commitEntry()}) { Text("Save entry") }
+    }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=8.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            TextButton(onClick=back) { Text(backLabel) }
-            Spacer(Modifier.weight(1f))
-            Button(enabled=!v.busy && d.body.isNotBlank(),onClick={edge.invalidateJournalWork(); awaitingSave=true; edge.vault.commitEntry()}) { Text("Save entry") }
-        }
         Text(if(e==null) dateLabel(System.currentTimeMillis()) else dateLabel(e.date),style=MaterialTheme.typography.labelLarge)
         PrivateField("Title (optional)",d.title,false,!v.busy,512,1) { edge.vault.draft(d.id,d.body,it) }
         var limitHit by remember { mutableStateOf(false) }

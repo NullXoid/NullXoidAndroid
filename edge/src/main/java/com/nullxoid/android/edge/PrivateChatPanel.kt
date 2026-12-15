@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -93,8 +95,10 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
             }
         }
     }
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val compact = keyboard || LocalConfiguration.current.screenHeightDp < 490
     Column(Modifier.fillMaxSize().padding(vertical=4.dp)) {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        if (!compact) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Text("Discuss",Modifier.weight(1f),style=MaterialTheme.typography.headlineMedium)
             TextButton(enabled=controls,onClick={choose=true}) {Text("Chat ${page.number} ▾")}
         }
@@ -104,12 +108,13 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
                 page.next?.let { TextButton(onClick={choose=false;chat.select(it)}) {Text("Next chat")} }
                 TextButton(onClick={choose=false;chat.newChat()}) {Text("New conversation")}
             }},confirmButton={TextButton(onClick={choose=false}){Text("Close")}})
-        if(page.scope!=null) Row(verticalAlignment=Alignment.CenterVertically) {
+        if(page.scope!=null && !compact) Row(verticalAlignment=Alignment.CenterVertically) {
             Text("Using this entry only.",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
             TextButton(enabled=controls,onClick={chat.useEntry(null)}) {Text("End sharing")}
-        } else Text("Only entries allowed for future recall are searchable.",style=MaterialTheme.typography.labelMedium)
+        } else if (!compact) Text("Only entries allowed for future recall are searchable.",style=MaterialTheme.typography.labelMedium)
         LazyColumn(state=list,modifier=Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             item {
+                if (compact && !keyboard) TextButton(enabled=controls,onClick={choose=true}) { Text("Chat ${page.number} ▾") }
                 if((page.page+1)*VaultStore.CHAT_PAGE_SIZE<page.total) TextButton(enabled=controls,onClick={chat.page(page.page+1)}) {Text("Earlier messages")}
             }
             for(msg in page.messages) item {
@@ -135,19 +140,25 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
             }
             item {
                 if(s.stream.isNotEmpty()) {Text("NullXoid",style=MaterialTheme.typography.labelLarge);Text(journalMarkdown(s.stream))}
+                if (compact && s.notice.isNotBlank()) Text(s.notice, style=MaterialTheme.typography.labelMedium)
+                if (compact && protection.message=="✓ Saved locally") Text(protection.message,style=MaterialTheme.typography.labelMedium)
                 if(page.page>0) TextButton(enabled=controls,onClick={chat.page(page.page-1)}) {Text("Later messages")}
             }
         }
-        if(!follow && page.page==0) TextButton(onClick={follow=true},modifier=Modifier.align(Alignment.End)) {Text("Latest messages")}
+        if(!compact && !follow && page.page==0) TextButton(onClick={follow=true},modifier=Modifier.align(Alignment.End)) {Text("Latest messages")}
         HorizontalDivider()
-        if(s.notice.isNotBlank()) Text(s.notice,style=MaterialTheme.typography.labelMedium)
-        if(protection.message=="✓ Saved locally") Text(protection.message,style=MaterialTheme.typography.labelMedium)
+        if(!compact && s.notice.isNotBlank()) Text(s.notice,style=MaterialTheme.typography.labelMedium)
+        if(!compact && protection.message=="✓ Saved locally") Text(protection.message,style=MaterialTheme.typography.labelMedium)
         val full=page.total>VaultStore.CHAT_MAX_MESSAGES-2
         var longMessage by remember { mutableStateOf(false) }
         if(longMessage) Text("This message is too long. Keep longer writing in Journal.")
         PrivateField("Message",s.draft,false,idle && !full,VaultStore.CHAT_INPUT_BYTES,1,{longMessage=true}) { longMessage=false; chat.edit(it) }
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-            if(model!=InferenceSession.Phase.READY && idle) TextButton(onClick=settings) {Text("Load a model")}
+            if (compact && page.scope != null && idle) {
+                TextButton(modifier = Modifier.weight(1f), enabled=controls, onClick={chat.useEntry(null)}) {
+                    Text("Using one entry · End sharing", style=MaterialTheme.typography.labelMedium)
+                }
+            } else if(model!=InferenceSession.Phase.READY && idle) TextButton(onClick=settings) {Text("Load a model")}
             else Text(if(full)"Conversation full" else if(idle)"Ready · local CPU" else "Working locally",style=MaterialTheme.typography.labelMedium)
             if(s.phase in listOf(ChatPhase.SENDING,ChatPhase.GENERATING,ChatPhase.SAVING)) Button(onClick=chat::cancelTurn){Text("Stop")}
             else Button(onClick=chat::send,enabled=controls && !full && s.draft.isNotBlank() && model==InferenceSession.Phase.READY){Text("Send")}

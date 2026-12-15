@@ -659,31 +659,7 @@ class VaultDeviceChecks {
                 },
                 refresh = { (context.applicationContext as EdgeApplication).vault.refreshJournal("") },
                 verifyOrganization = { checkOrganizationWithControlledModel(context.applicationContext as EdgeApplication) },
-                capture = { activity,name ->
-                    check(context.packageName.endsWith(".testbuild") && name in setOf("journal","editor","discuss","history","titles","search","milestone-day","fast-scroll"))
-                    val bitmap=java.util.concurrent.atomic.AtomicReference<android.graphics.Bitmap>()
-                    androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                        val view=activity.window.decorView
-                        val picture=android.graphics.Bitmap.createBitmap(view.width,view.height,android.graphics.Bitmap.Config.ARGB_8888)
-                        val canvas = android.graphics.Canvas(picture)
-                        val origin = IntArray(2).also(view::getLocationOnScreen)
-                        view.draw(canvas)
-                        // Compose dialogs have their own app window. Capture only our synthetic test activity windows.
-                        for (overlay in android.view.inspector.WindowInspector.getGlobalWindowViews()) {
-                            if (overlay === view || !overlay.isShown || overlay.context.packageName != activity.packageName) continue
-                            val at = IntArray(2).also(overlay::getLocationOnScreen)
-                            canvas.save()
-                            canvas.translate((at[0] - origin[0]).toFloat(), (at[1] - origin[1]).toFloat())
-                            overlay.draw(canvas)
-                            canvas.restore()
-                        }
-                        bitmap.set(picture)
-                    }
-                    val image=bitmap.get()
-                    try { File(context.filesDir,"screens").mkdirs()
-                        File(context.filesDir,"screens/"+name+".png").outputStream().use { check(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)) }
-                    } finally { image.recycle() }
-                }
+                capture = ::captureSyntheticScreen
             )
             verifyPromptAndLock(context, credential, content.entry, content.draft, probe)
             scanPrivateFiles(content)

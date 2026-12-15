@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -111,7 +112,7 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
 
 @Composable
 private fun ScreenOpener(state: OrbState, milestone: Boolean, requester: FocusRequester, compact: Boolean, open: () -> Unit) {
-    val mod = Modifier.focusRequester(requester).testTag("screens")
+    val mod = Modifier.focusRequester(requester).focusProperties { canFocus = true }.testTag("screens")
         .clip(RoundedCornerShape(24.dp))
         .semantics { stateDescription = if (milestone) "Milestone saved" else state.label }
         .clickable(role = Role.Button, onClickLabel = "Choose a screen", onClick = open)
@@ -154,7 +155,7 @@ private fun Destination(page: EdgePage, active: Boolean, modifier: Modifier, doc
     val colors = MaterialTheme.colorScheme
     val ink = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
     val fill = if (active) colors.primaryContainer else if (dock) androidx.compose.ui.graphics.Color.Transparent else colors.surfaceContainer
-    val base = modifier.testTag("destination-${page.name}").clip(RoundedCornerShape(28.dp)).background(fill)
+    val base = modifier.focusProperties { canFocus = true }.testTag("destination-${page.name}").clip(RoundedCornerShape(28.dp)).background(fill)
         .semantics { selected = active }.clickable(role = Role.Button) { navigate(page) }
         .heightIn(min = 52.dp).padding(horizontal = 6.dp, vertical = 4.dp)
     val label: @Composable () -> Unit = {
@@ -197,9 +198,12 @@ private fun ScreenMenu(current: EdgePage, state: OrbState, milestone: Boolean, c
             val exploring = touchExplorationEnabled()
             val linear = maxWidth < 370.dp || maxHeight < 510.dp || LocalDensity.current.fontScale > 1.2f || exploring
             val colors = MaterialTheme.colorScheme
-            Box(Modifier.matchParentSize().background(colors.scrim.copy(alpha = .24f))
+            // Hide the private page and its Android text fields without disposing the editor.
+            Box(Modifier.matchParentSize().background(Brush.radialGradient(
+                listOf(colors.primaryContainer, colors.surfaceContainer, colors.background)
+            ))
                 .pointerInput(Unit) { detectTapGestures { dismiss() } })
-            Surface(Modifier.padding(16.dp).widthIn(max = 410.dp).fillMaxWidth(),
+            Surface(Modifier.safeDrawingPadding().padding(16.dp).widthIn(max = 410.dp).fillMaxWidth(),
                 color = colors.surface, shape = RoundedCornerShape(30.dp), shadowElevation = 8.dp) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {

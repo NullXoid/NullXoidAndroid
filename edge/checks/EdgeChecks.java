@@ -160,7 +160,9 @@ public final class EdgeChecks {
             require(!first.closed && h.session.view().text.equals("cyan"), "premature release or stale text");
             first.output.ended(true);
             h.phase(READY);
+            require(h.session.view().stopped, "acknowledged Stop was lost");
             var second = h.run();
+            require(!h.session.view().stopped, "a new turn inherited Stop");
             first.output.ended(false);
             first.output.text("stale");
             second.output.text("green");
@@ -172,6 +174,7 @@ public final class EdgeChecks {
             h.phase(STOPPING);
             second.output.ended(false);
             h.phase(READY);
+            require(!h.session.view().stopped, "model switch reported as a manual Stop");
             require(h.events.indexOf("close first") < h.events.indexOf("open second"), "switch order");
             var third = h.run();
             third.output.text("synthetic");

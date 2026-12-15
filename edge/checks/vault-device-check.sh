@@ -261,7 +261,7 @@ run_check() {
   local name=$1
   if [[ "${2:-unlocked}" == locked ]]; then lock_device || return 1; else authenticate || return 1; fi
   local code=0
-  timeout 360 adb -s "$serial" shell am instrument -w -r -e class "$checks#$name" "$runner" \
+  timeout 480 adb -s "$serial" shell am instrument -w -r -e class "$checks#$name" "$runner" \
     > "$scratch/instrument" 2>&1 || code=$?
   # am instrument can exit successfully when JUnit failed. Print only test names, exception
   # classes and source locations, never raw system logs, assertion payloads or test credentials.
@@ -271,6 +271,8 @@ output = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 passed = sys.argv[3] == "0" and re.search(r"(?m)^OK \(1 test\)\s*$", output)
 for key, value in re.findall(r"EDGE_BROWSE_METRIC[=: ]+([a-z0-9_]+)=(\d{1,12})", output):
     print("Synthetic Android browse metric", key, value)
+for status in re.findall(r"EDGE_VISUAL[=: ]+(chooser=(?:linear|orbital) keyboard=editor,composer themes=both)", output):
+    print("Synthetic visual checks", status)
 if not passed:
     print("FAILED", sys.argv[2], "instrumentation exit", sys.argv[3])
     print("Exception classes:", sorted(set(re.findall(r"\b[\w.$]+(?:Exception|Error)\b", output)))[:12])
@@ -334,7 +336,9 @@ run_ui_check() {
   independent_check nativePromptAndScreenLock
   if [[ "$stage" == m3 ]]; then
     mkdir -p build/journal-screens
-    for screen in journal editor discuss history titles search milestone-day fast-scroll; do
+    for screen in journal menu editor editor-ime discuss composer-ime history titles search milestone-day fast-scroll \
+        alternate-journal alternate-menu alternate-editor alternate-editor-ime alternate-discuss alternate-composer-ime \
+        alternate-fast-scroll locked confirmed; do
       if ad shell run-as "$app" test -s "files/screens/$screen.png"; then
         ad exec-out run-as "$app" cat "files/screens/$screen.png" > "build/journal-screens/$screen.png"
       else
@@ -414,7 +418,15 @@ if [[ "$suite" == browsing ]]; then
   exit $?
 fi
 if [[ "$suite" == ui ]]; then
-  if [[ "$stage" == m3 ]]; then ad shell settings put secure show_ime_with_hard_keyboard 1; fi
+  if [[ "$stage" == m3 ]]; then
+    ad shell settings put secure show_ime_with_hard_keyboard 1
+    if [[ "${EDGE_LARGE_TEXT:-0}" == 1 ]]; then
+      ad shell cmd uimode night yes
+      ad shell settings put global animator_duration_scale 0
+    else
+      ad shell cmd uimode night no
+    fi
+  fi
   if [[ "${EDGE_LARGE_TEXT:-0}" == 1 ]]; then
     ad shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
     for _ in {1..20}; do

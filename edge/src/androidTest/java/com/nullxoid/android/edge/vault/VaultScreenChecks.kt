@@ -112,17 +112,16 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             val firstDraw = SystemClock.elapsedRealtime() - start
             instrument.sendStatus(2, Bundle().apply { putString("EDGE_BROWSE_METRIC", "first_visible_ms=$firstDraw") })
             chat.verifyOrganization()
-            chat.capture(activity,"journal")
-            await("open synthetic source") { rendered.click("A bridge for the garden") }
-            await("open original words") { rendered.fieldBounds("Your words") != null }
-            chat.capture(activity,"editor")
-            await("back to journal") { rendered.click("Journal home") }
-            rendered.choose("Discuss")
-            await("sample chat rendered") { rendered.visible("Which material") }
-            chat.capture(activity,"discuss")
-            rendered.choose("Journal")
+            checkVisualScreens(ui, rendered, activity, chat, controller)
             checkNavigation(ui, rendered)
             checkBrowsing(ui, rendered, activity, chat, controller)
+            checkMilestone(ui, rendered, activity, chat, controller)
+            await("browse locked during feedback") {
+                !controller.unlocked.value && rendered.orbLabel() == "Vault locked" &&
+                    rendered.lockPanel(entry, draft) && rendered.excludes("Milestone saved", "Along the river")
+            }
+            unlock(create = false)
+            await("browse no replay after unlock") { rendered.orbLabel() == "No model loaded" && rendered.rail() != null }
         }
         instrument.runOnMainSync {
             controller.setTimeout(0)
@@ -207,6 +206,13 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         await("locked screen on return") { controller.state.value.phase == VaultPhase.LOCKED }
         check(hidden())
         await("rendered lock screen with private text removed") { rendered.lockPanel(entry, draft) }
+        if (chat != null) {
+            await("browse locked orb") {
+                rendered.orbLabel() == "Vault locked" && rendered.rail() == null &&
+                    rendered.excludes("Choose a screen", "Winter trail notebook", "Milestone saved", " entries")
+            }
+            chat.capture(activity, "locked")
+        }
         unlock(create = false)
         check(controller.state.value.draft.body == draft)
         if (chat != null) check(controller.state.value.original?.id == "browse-fixture-0042" &&
@@ -323,8 +329,21 @@ private class RenderedVault(private val instrument: Instrumentation) {
         Rect(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt())
             .apply { offset(screen[0] - window[0], screen[1] - window[1]) }
     }
-    fun rail(): Rect? = inspect { views, nodes ->
-        nodes.firstOrNull { shown(it) && it.config.getOrNull(SemanticsProperties.TestTag) == "journal-rail" }?.boundsInWindow?.let {
+    fun selected(page: String) = inspect { _, nodes ->
+        nodes.any { shown(it) && it.config.getOrNull(SemanticsProperties.TestTag) == "destination-${page.uppercase()}" &&
+            it.config.getOrNull(SemanticsProperties.Selected) == true }
+    }
+    fun focused(tag: String) = inspect { _, nodes ->
+        nodes.any { shown(it) && it.config.getOrNull(SemanticsProperties.TestTag) == tag &&
+            it.config.getOrNull(SemanticsProperties.Focused) == true }
+    }
+    fun orbLabel() = inspect { _, nodes ->
+        nodes.firstOrNull { shown(it) && it.config.getOrNull(SemanticsProperties.TestTag) == "screens" }
+            ?.config?.getOrNull(SemanticsProperties.StateDescription)
+    }
+    fun rail() = taggedBounds("journal-rail")
+    fun taggedBounds(tag: String): Rect? = inspect { views, nodes ->
+        nodes.firstOrNull { shown(it) && it.config.getOrNull(SemanticsProperties.TestTag) == tag }?.boundsInWindow?.let {
             val root = views.first()
             val screen = IntArray(2).also(root::getLocationOnScreen)
             val window = IntArray(2).also(root::getLocationInWindow)
@@ -390,26 +409,48 @@ private class RenderedVault(private val instrument: Instrumentation) {
         await("destination $page") { pane(page) != null }
     }
     fun choose(page: String) { openChooser(); pick(page) }
+    fun dock(page: String) {
+        await("browse dock $page") { taggedBounds("dock") != null && click(page) }
+        await("browse dock selection $page") { pane(page) != null && selected(page) }
+    }
     fun typeInto(label: String, value: String): Boolean = inspect { views, _ ->
         val field = views.filterIsInstance<EditText>().firstOrNull { it.isShown && it.hint == label } ?: return@inspect false
         field.requestFocus()
         field.setText(value)
         field.text.toString() == value
     }
-    fun showSearchKeyboard() = inspect { views, _ ->
-        val field = views.filterIsInstance<EditText>().firstOrNull { it.isShown && it.hint == "Search your journal" } ?: return@inspect false
+    fun showKeyboard(label: String) = inspect { views, _ ->
+        val field = views.filterIsInstance<EditText>().firstOrNull { it.isShown && it.hint == label } ?: return@inspect false
         field.requestFocus()
         field.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(field, 0)
         true
     }
-    fun searchKeyboardVisible() = inspect { views, _ ->
-        views.filterIsInstance<EditText>().any { it.hint == "Search your journal" && it.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true }
+    fun keyboardVisible() = inspect { views, _ ->
+        views.firstOrNull()?.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+    }
+    fun aboveKeyboard(label: String, action: String) = inspect { views, nodes ->
+        val decor = views.firstOrNull() ?: return@inspect false
+        val insets = decor.rootWindowInsets ?: return@inspect false
+        val bottom = decor.height - insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+        val input = views.filterIsInstance<EditText>().firstOrNull { it.isShown && it.hint == label }
+            ?: return@inspect false
+        val field = Rect()
+        insets.isVisible(android.view.WindowInsets.Type.ime()) && input.hasFocus() &&
+            input.getGlobalVisibleRect(field) && field.top < bottom && field.height() > 0 &&
+            listOf(action, "Lock vault", "Screens").all { expected ->
+                nodes.any { node -> shown(node) && texts(node).any { it.text == expected } &&
+                    node.boundsInWindow.bottom <= bottom + 2 }
+            }
     }
     fun submitSearch() = inspect { views, _ ->
         views.filterIsInstance<EditText>().first { it.hint == "Search your journal" }.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
     }
     fun fieldShows(text: String): Boolean = inspect { views, _ ->
         views.filterIsInstance<EditText>().any { it.isShown && it.text.toString() == text }
+    }
+    fun scrollEditorToEnd() = inspect { _, nodes ->
+        nodes.firstOrNull { shown(it) && it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null }
+            ?.config?.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 10000f) == true
     }
     fun verticalRange(): Pair<Float, Float> = inspect { _, nodes ->
         val range = nodes.filter(::shown).mapNotNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) }
@@ -431,6 +472,112 @@ private class RenderedVault(private val instrument: Instrumentation) {
         val unlock = nodes.any { texts(it).any { s -> s.text == "Unlock vault" } }
         "EDGE_UI_STATE phase=$phase roots=$count setup=$setup unlock=$unlock"
     }
+}
+
+private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity: EdgeActivity,
+                               probe: ScreenChatProbe, controller: VaultController) {
+    val instrument = InstrumentationRegistry.getInstrumentation()
+    val config = activity.resources.configuration
+    val linear = config.fontScale > 1.2f || config.screenWidthDp < 370 || config.screenHeightDp < 510
+    val firstTheme = if (config.isNightModeActive) "Dark" else "Light"
+    val initial = controller.state.value.preferences
+    fun apply(prefs: JournalPrefs) {
+        instrument.runOnMainSync { controller.journalChange("") { it.preferences(prefs) } }
+        await("browse applied appearance") {
+            !controller.state.value.busy && controller.state.value.preferences == prefs &&
+                screen.visible("A bridge for the garden") && screen.rail() != null
+        }
+    }
+    fun settle() { ui.waitForIdle(180, 1800); SystemClock.sleep(220) }
+    fun capture(name: String) { settle(); probe.capture(activity, name) }
+    fun writing(label: String, action: String, name: String) {
+        await("browse keyboard shown $action") {
+            if (!screen.keyboardVisible()) screen.showKeyboard(label)
+            screen.keyboardVisible() && screen.taggedBounds("dock") == null
+        }
+        settle()
+        await("browse writing controls $action") { screen.aboveKeyboard(label, action) }
+        probe.capture(activity, name)
+        key(ui, KeyEvent.KEYCODE_BACK)
+        await("browse keyboard dismissed $action") { !screen.keyboardVisible() && screen.taggedBounds("dock") != null }
+    }
+
+    for (prefix in listOf("", "alternate-")) {
+        if (prefix.isNotEmpty()) {
+            apply(initial.copy(theme = if (firstTheme == "Dark") "Light" else "Dark",
+                motion = false, scrollHaptics = true))
+        }
+        await("browse unloaded orb") { screen.orbLabel() == "No model loaded" && screen.selected("Journal") }
+        capture(prefix + "journal")
+        screen.openChooser()
+        val expected = if (linear) "linear-menu" else "orbital-menu"
+        await("browse layout $expected") { screen.taggedBounds(expected) != null && screen.selected("Journal") }
+        await("browse focus in menu") { screen.focused("destination-JOURNAL") }
+        capture(prefix + "menu")
+        // Tap the visible margin of the full-screen modal, outside the menu card.
+        val panel = requireNotNull(screen.pane("Choose a screen"))
+        // The fixed 16 dp horizontal margin is available even when the menu scrolls.
+        swipe(ui, panel, .018f, .5f, .018f, .5f)
+        await("browse outside dismissal") { screen.pane("Journal") != null && screen.focused("screens") }
+        await("open synthetic source") { screen.click("A bridge for the garden") }
+        await("open original words") { screen.fieldBounds("Your words") != null }
+        capture(prefix + "editor")
+        writing("Your words", "Save entry", prefix + "editor-ime")
+        await("back to journal") { screen.click("Journal home") }
+        screen.dock("Discuss")
+        await("sample chat rendered") { screen.visible("Which material") || screen.visible("cedar boards") }
+        capture(prefix + "discuss")
+        writing("Message", "Send", prefix + "composer-ime")
+        screen.dock("Journal")
+        await("browse return from composer") { screen.visible("A bridge for the garden") && screen.rail() != null }
+        if (prefix.isNotEmpty()) {
+            swipe(ui, requireNotNull(screen.rail()), .5f, .3f, .5f, 0f, hold = true) {
+                await("browse alternate month") { screen.visible("A bridge for the garden") }
+                capture(prefix + "fast-scroll")
+            }
+        }
+    }
+    apply(initial)
+    val dock = requireNotNull(screen.taggedBounds("dock"))
+    swipe(ui, dock, .5f, .6f, .5f, -.5f, hold = true)
+    await("browse dock opens chooser") { screen.pane("Choose a screen") != null }
+    key(ui, KeyEvent.KEYCODE_BACK)
+    await("browse dock focus restored") { screen.focused("screens") && screen.selected("Journal") }
+    instrument.sendStatus(2, Bundle().apply {
+        putString("EDGE_BROWSE_METRIC", "night_mode=${if (firstTheme == "Dark") 1 else 0}")
+        putString("EDGE_VISUAL", "chooser=${if (linear) "linear" else "orbital"} keyboard=editor,composer themes=both")
+    })
+}
+
+private fun checkMilestone(ui: UiAutomation, screen: RenderedVault, activity: EdgeActivity,
+                           probe: ScreenChatProbe, controller: VaultController) {
+    val instrument = InstrumentationRegistry.getInstrumentation()
+    await("browse rail before milestone") { screen.rail() != null }
+    swipe(ui, requireNotNull(screen.rail()), .5f, .22f, .5f, 0f)
+    await("browse milestone original") { screen.click("Along the river") }
+    await("browse milestone editor") { screen.fieldBounds("Your words") != null && controller.state.value.draftSaved }
+    fun prefs(feedback: String) {
+        val prefs = JournalPrefs(celebration = feedback, motion = false, scrollHaptics = true)
+        instrument.runOnMainSync { controller.journalChange("") { it.preferences(prefs) } }
+        await("browse feedback changed") { !controller.state.value.busy && controller.state.value.preferences == prefs }
+    }
+    fun mark() {
+        await("browse scroll milestone") { screen.scrollEditorToEnd() }
+        await("browse mark milestone") { screen.click("Mark as a milestone") }
+        await("browse confirm milestone") { screen.click("Confirm milestone") }
+        await("browse star committed") { controller.state.value.original?.star != null && screen.pane("Journal") != null }
+    }
+    prefs("Quiet")
+    mark()
+    check(screen.orbLabel() == "No model loaded")
+    await("browse scroll to undo") { screen.scrollEditorToEnd() }
+    await("browse undo milestone") { screen.click("Undo milestone") }
+    await("browse undo complete") { !controller.state.value.busy && controller.state.value.original?.star == null }
+    prefs("Celebratory")
+    mark()
+    await("browse confirmed gold") { screen.orbLabel() == "Milestone saved" }
+    probe.capture(activity, "confirmed")
+    await("browse lock during confirmation") { screen.click("Lock vault") }
 }
 
 private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: EdgeActivity,
@@ -459,6 +606,9 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     swipe(ui, bounds, .53f, .70f, .5f, .57f)
     settled()
     val anchor = currentAnchor()
+    screen.dock("Discuss")
+    screen.dock("Journal")
+    await("browse position after dock") { screen.anchor() == anchor }
     for (page in listOf("Discuss", "Search", "Settings")) {
         screen.choose(page)
         screen.choose("Journal")
@@ -526,10 +676,10 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     screen.choose("Search")
     await("browse full collection search") { screen.typeInto("Search your journal", "Winter trail notebook") }
     visible("Winter trail notebook")
-    check(screen.showSearchKeyboard())
-    await("browse results with keyboard") { screen.searchKeyboardVisible() && screen.visible("Winter trail notebook") }
+    check(screen.showKeyboard("Search your journal"))
+    await("browse results with keyboard") { screen.keyboardVisible() && screen.visible("Winter trail notebook") }
     screen.submitSearch()
-    await("browse keyboard closed") { !screen.searchKeyboardVisible() && screen.visible("Jump to date") }
+    await("browse keyboard closed") { !screen.keyboardVisible() && screen.visible("Jump to date") }
     probe.capture(activity, "search")
     tap("Winter trail notebook")
     visible("Your words")
