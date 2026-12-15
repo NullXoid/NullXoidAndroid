@@ -75,11 +75,12 @@ private data class EditRequest(val id: String?, val origin: EdgePage)
 
 @Composable
 private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, closeStalledProcess: () -> Unit) {
+    val vault by edge.vault.state.collectAsState()
     val session by edge.state.collectAsState()
     val models by edge.models.collectAsState()
     val state = session ?: return
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
-    var removing by rememberSaveable { mutableStateOf<String?>(null) }
+    var removing by remember(vault.epoch) { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val model = ModelStore.CATALOG.find { it.sha256 == picking }
         picking = null
@@ -108,7 +109,6 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         )
     }
 
-    val vault by edge.vault.state.collectAsState()
     val pager = rememberPagerState { 2 }
     var utility by remember(vault.epoch) { mutableStateOf<EdgePage?>(null) }
     var editor by remember(vault.epoch) { mutableStateOf(false) }
@@ -166,7 +166,19 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         dismissButton = { TextButton(onClick = { deferred = null; returnPage = EdgePage.JOURNAL; editor = true; navigate(EdgePage.JOURNAL) }) { Text("Resume draft") } })
     if (openError) AlertDialog(onDismissRequest = { openError = false },
         title = { Text("This entry is unavailable") }, confirmButton = { TextButton(onClick = { openError = false }) { Text("Close") } })
-    EdgeNavigation(pager,utility,::navigate,{ utility=null },vault.epoch,vault.phase==VaultPhase.OPEN,edge.vault::lock) { page ->
+    val open = vault.phase == VaultPhase.OPEN
+    val chat = edge.chat.state.collectAsState()
+    val organization = edge.organizer.state.collectAsState()
+    val trial = edge.trial.state.collectAsState()
+    val processing by remember {
+        androidx.compose.runtime.derivedStateOf {
+            chat.value.phase in listOf(ChatPhase.SENDING, ChatPhase.GENERATING, ChatPhase.SAVING) ||
+                organization.value.active || trial.value.running
+        }
+    }
+    val status = orbState(open, state.phase, state.stopped, processing)
+    NavigationFeedback(vault.epoch, open, vault.preferences) { milestone ->
+    EdgeNavigation(pager, utility, ::navigate, { utility = null }, vault.epoch, open, edge.vault::lock, status, milestone) { page ->
         if (page != EdgePage.SETTINGS) {
             if(!vault.allowsChat()) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=12.dp)) {
@@ -227,6 +239,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         if (models.message.isNotEmpty()) Text(models.message)
         HorizontalDivider()
         LocalInference(edge, state, closeStalledProcess)
+    }
     }
 }
 

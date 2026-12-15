@@ -74,7 +74,7 @@ internal fun PrivateField(label: String, value: String, secret: Boolean, enabled
     Column {
         if (value.isNotEmpty() && label != "Message") Text(label, style = MaterialTheme.typography.labelLarge)
         AndroidView(
-            modifier = Modifier.fillMaxWidth().then(if (singleLineSearch) Modifier.heightIn(min = 48.dp) else Modifier),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             factory = { context -> PrivateEdit(context, secret, maxUtf8Bytes).apply {
                 if (singleLineSearch) {
                     setSingleLine(true)

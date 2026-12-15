@@ -324,8 +324,8 @@ private class RenderedVault(private val instrument: Instrumentation) {
         nodes.filter { shown(it) && it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("journal-row-") == true }
             .minByOrNull { it.positionInRoot.y }?.let { it.config[SemanticsProperties.TestTag] to it.positionInRoot.y.roundToInt() }
     }
-    fun scrollYears(index: Int) = inspect { _, nodes -> nodes.any {
-        shown(it) && it.config.getOrNull(SemanticsProperties.TestTag) == "journal-years" &&
+    fun scrollPicker(index: Int, tag: String = "journal-years") = inspect { _, nodes -> nodes.any {
+        shown(it) && it.config.getOrNull(SemanticsProperties.TestTag) == tag &&
             it.config.getOrNull(SemanticsActions.ScrollToIndex)?.action?.invoke(index) == true
     } }
     fun selection(label: String) = inspect { views, _ ->
@@ -502,12 +502,10 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
 
     tap("Newest first")
     tap("Alphabetical")
-    tap("Jump to letter")
-    visible("Title index")
-    probe.capture(activity, "titles")
-    tap("Close")
+    checkTitleIndex(ui, screen, controller) { probe.capture(activity, "titles") }
     tap("A–Z titles")
     tap("Newest first")
+    await("browse restored after title sort") { screen.anchor() == anchor }
     screen.choose("Search")
     await("browse full collection search") { screen.typeInto("Search your journal", "Winter trail notebook") }
     visible("Winter trail notebook")
@@ -534,7 +532,7 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     tap("Jump to date")
     val year = java.time.LocalDate.now().year
     tap(year.toString())
-    await("browse older year in selector") { screen.visible("2017") || screen.scrollYears(year - 2017) }
+    await("browse older year in selector") { screen.visible("2017") || screen.scrollPicker(year - 2017) }
     tap("2017")
     tap("January")
     visible("★ 1 milestone")
@@ -550,6 +548,49 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     visible("Milestone · source written")
     tap(java.time.LocalDate.of(2017,1,15).format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)) + " · Clear date")
     screen.choose("Journal")
+}
+
+private fun checkTitleIndex(ui: UiAutomation, screen: RenderedVault, controller: VaultController, capture: () -> Unit) {
+    fun tap(label: String) = await("browse control $label") { screen.click(label) }
+    fun groups(milestones: Boolean) = screenRead(controller) { db ->
+        db.browse(android.os.CancellationSignal()) {
+            it.sections(BrowseQuery(sort = JournalSort.TITLE, milestones = milestones)).toSortedMap()
+        }
+    }
+    fun reached(label: String, row: Int) {
+        await("browse target $label") {
+            screen.anchor()?.first == "journal-row-" + browseFixtureId(row) && screen.visible(label)
+        }
+    }
+
+    // Derive the displayed counts from the fixture. The destination IDs below are independent
+    // of the SQL used by the UI, including case/width normalization and stable-ID tie breaks.
+    val all = groups(false)
+    fun select(section: Int, label: String, row: Int) {
+        val caption = "$label · ${all.getValue(section)}"
+        tap("Jump to letter")
+        await("browse rendered title list") { screen.visible("Title index") && screen.visible("B ·") }
+        if (section == 1) capture()
+        else await("browse reveal $label") { screen.scrollPicker(all.keys.indexOf(section), "journal-letters") }
+        tap(caption)
+        reached(label, row)
+    }
+    select(1, "B", 13)        // Birch trail
+    select(26, "Numbers", 4)  // Full-width digits
+    select(28, "Untitled", 0)
+
+    val starred = groups(true)
+    tap("All entries")
+    tap("Milestones")
+    await("browse filtered title list") { screen.visible("${starred.values.sum()} entries") && screen.rail() != null }
+    val sections = starred.keys.toList()
+    val cedar = sections.indexOf(2).toFloat() / sections.lastIndex
+    check(cedar in 0f..1f)
+    swipe(ui, requireNotNull(screen.rail()), .5f, .90f, .5f, cedar)
+    reached("C", 518) // First starred Cedar footbridge. The unfiltered one is row 14.
+    tap("Milestones")
+    tap("All entries")
+    reached("Untitled", 0)
 }
 
 private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {

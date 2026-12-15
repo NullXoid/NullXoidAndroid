@@ -436,8 +436,8 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
 
     internal fun deleteEntry(id: String) { change("Entry deleted.") { store.deleteEditedEntry(id) } }
 
-    internal fun journalChange(notice: String, operation: (JournalData) -> Unit) {
-        change(notice) { store.journalWrite(operation) }
+    internal fun journalChange(notice: String, after: () -> Unit = {}, operation: (JournalData) -> Unit) {
+        change(notice, after) { store.journalWrite(operation) }
     }
     internal fun refreshJournal(notice: String) { change(notice) {} }
 

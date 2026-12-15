@@ -1,11 +1,6 @@
 package com.nullxoid.android.edge
 
-import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import android.provider.Settings
-import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -18,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,11 +27,18 @@ import java.time.format.FormatStyle
 @Composable
 internal fun JournalTheme(p: JournalPrefs, content: @Composable () -> Unit) {
     val dark=when(p.theme) { "Dark"->true; "Light"->false; else->isSystemInDarkTheme() }
-    MaterialTheme(colorScheme=if(dark) darkColorScheme(primary=Color(0xffd2b7ff),onPrimary=Color(0xff37185c),
-        secondary=Color(0xffc6bfd1),background=Color(0xff141218),surface=Color(0xff19161e),onSurface=Color(0xfff4eef7),
-        surfaceVariant=Color(0xff342e3c),primaryContainer=Color(0xff47305f)) else lightColorScheme(
-        primary=Color(0xff634489),onPrimary=Color.White,background=Color(0xfffcf9ff),surface=Color(0xfffcf9ff),
-        onSurface=Color(0xff221d28),surfaceVariant=Color(0xffede7f1),primaryContainer=Color(0xffebd9ff)),content=content)
+    MaterialTheme(colorScheme = if (dark) darkColorScheme(
+        primary = Color(0xffd3bbff), onPrimary = Color(0xff30194f), onPrimaryContainer = Color(0xfff3eaff),
+        primaryContainer = Color(0xff4a3469), secondary = Color(0xffc9c5d5),
+        background = Color(0xff111016), surface = Color(0xff17161e), surfaceContainer = Color(0xff24212e),
+        onBackground = Color(0xfff8f6ff), onSurface = Color(0xfff8f6ff), onSurfaceVariant = Color(0xffcfcbdb),
+        surfaceVariant = Color(0xff34303f), outlineVariant = Color(0xff585465)
+    ) else lightColorScheme(
+        primary = Color(0xff624397), onPrimary = Color.White, onPrimaryContainer = Color(0xff3b2061),
+        primaryContainer = Color(0xffe9ddff), background = Color(0xfffaf9fe), surface = Color.White,
+        surfaceContainer = Color(0xfff1eff8), onBackground = Color(0xff201d29), onSurface = Color(0xff201d29),
+        onSurfaceVariant = Color(0xff534f60), surfaceVariant = Color(0xffedeaf4), outlineVariant = Color(0xffcac5d6)
+    ), content = content)
 }
 private fun date(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
 private fun dateLabel(ms: Long) = date(ms).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
@@ -51,23 +52,11 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
     var dialog by remember(d.id) { mutableStateOf("") }
     val org by edge.organizer.state.collectAsState()
     val runtime by edge.state.collectAsState()
-    val view=LocalView.current
-    var acknowledgeStar by remember { mutableStateOf(false) }
-    val pulse=remember { Animatable(1f) }
+    val milestoneSaved = LocalMilestoneSaved.current
     LaunchedEffect(v.busy,v.message) {
         if(!v.busy && awaitingSave) {
             awaitingSave=false
             if(v.message=="✓ Saved locally" || v.message=="Entry deleted.") back()
-        }
-        if(!v.busy && acknowledgeStar && v.message=="★ Milestone saved") {
-            acknowledgeStar=false
-            if(v.preferences.celebration!="Quiet") view.performHapticFeedback(
-                if(v.preferences.celebration=="Celebratory") HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CLOCK_TICK)
-            if(v.preferences.motion && v.preferences.celebration!="Quiet" &&
-                Settings.Global.getFloat(view.context.contentResolver,Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f) {
-                pulse.snapTo(if(v.preferences.celebration=="Celebratory") 1.12f else 1.04f)
-                pulse.animateTo(1f,tween(200))
-            }
         }
     }
     BackHandler { back() }
@@ -119,7 +108,7 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
                 TextButton(enabled=usable,onClick={edge.organizer.cancel();edge.vault.journalChange("Organized draft dismissed.") { it.outline(e.id,e.revision,null) }}) { Text("Dismiss organized draft") }
             }
             HorizontalDivider()
-            e.star?.let { Text("★  "+it.title,Modifier.scale(pulse.value),style=MaterialTheme.typography.titleLarge); Text(dateLabel(it.day)) }
+            e.star?.let { Text("★  "+it.title,style=MaterialTheme.typography.titleLarge); Text(dateLabel(it.day)) }
             OutlinedButton(enabled=usable,onClick={dialog="star"}) { Text(if(e.star==null) "Mark as a milestone" else "Edit milestone") }
             if(e.star!=null) TextButton(enabled=usable,onClick={edge.vault.journalChange("Milestone removed.") { it.removeStar(e.id) }}) { Text("Undo milestone") }
             TextButton(enabled=!v.busy,onClick={dialog="delete"}) { Text("Delete entry") }
@@ -127,8 +116,8 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
     }
     if(e!=null) when(dialog) {
         "star" -> StarDialog(e,{dialog=""}) { title,day,desc ->
-            dialog=""; acknowledgeStar=true
-            edge.vault.journalChange("★ Milestone saved") { it.star(e.id,title,day,desc) }
+            dialog=""
+            edge.vault.journalChange("★ Milestone saved", after = { if (e.star == null) milestoneSaved() }) { it.star(e.id,title,day,desc) }
         }
         "delete","recall" -> {
             val deleting=dialog=="delete"
@@ -167,6 +156,18 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
     Row(verticalAlignment=Alignment.CenterVertically) {
         Text("Reduce motion",Modifier.weight(1f)); Switch(checked=!p.motion,onCheckedChange={save(p.copy(motion=!it))})
     }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !v.busy, role = Role.Switch) {
+        save(p.copy(scrollHaptics = !p.scrollHaptics))
+    }, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Scroll feedback")
+            Text("A light tap when the month or letter changes. Quiet and reduced motion silence taps.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked = p.scrollHaptics, onCheckedChange = null)
+    }
+    Text("To switch screens, tap Screens or hold and swipe up on the Journal list or bottom dock.",
+        style = MaterialTheme.typography.bodyMedium)
     var advanced by remember { mutableStateOf(false) }
     TextButton(onClick={advanced=!advanced}) { Text("Advanced diagnostics") }
     if(advanced) {
@@ -196,8 +197,9 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
             "Process PSS at completion ${m.endPssKiB} KiB") }
     }
 }
+@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun PreferenceChoices(options:List<String>,value:String,change:(String)->Unit) {
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { for(option in options)
+    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { for(option in options)
         TextButton(onClick={change(option)}) { Text((if(value==option) "✓ " else "")+option) }
     }
 }

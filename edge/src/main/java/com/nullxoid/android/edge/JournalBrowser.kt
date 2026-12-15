@@ -4,6 +4,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -11,12 +19,16 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
@@ -34,6 +46,8 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -291,9 +305,10 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
                             ChronoUnit.MONTHS.between(YearMonth.from(localDay(first.date, zone)), latest).toFloat() / months
                         else if (q.sort == JournalSort.TITLE && letters.size > 1) letters.indexOf(first?.section ?: -1).coerceAtLeast(0).toFloat() / letters.lastIndex
                         else list.firstVisibleItemIndex.toFloat() / (info.count - 1)
+                        val oneGroup = if (q.sort == JournalSort.TITLE) letters.size == 1 else months == 0L
                         FastRail(marker, fraction, { showPicker(if (q.sort == JournalSort.TITLE) "letters" else "date") }) { f ->
                             if (f >= .999f) go(Jump.End)
-                            else if (q.sort == JournalSort.DATE && months == 0L) go(Jump.Position(((info.count - 1) * f).roundToInt()))
+                            else if (oneGroup) go(Jump.Position(((info.count - 1) * f).roundToInt()))
                             else if (q.sort == JournalSort.DATE) go(Jump.Month(latest.minusMonths((months * f.toDouble()).roundToLong())))
                             else if (letters.isNotEmpty()) go(Jump.Section(letters[(letters.lastIndex * f).roundToInt()]))
                         }
@@ -307,7 +322,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
             { picker = "" }, { session.day = it; picker = "" }, { session.day = null; monthChoice = it; picker = "" })
         "sort", "letters" -> AlertDialog(onDismissRequest = { picker = "" }, title = { Text(if (picker == "sort") "Sort entries" else "Title index") },
             text = {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp).testTag(if (picker == "letters") "journal-letters" else "journal-sort")) {
                     if (picker == "sort") items(2) { i ->
                         val sort = if (i == 0) JournalSort.DATE else JournalSort.TITLE
                         TextButton(onClick = { session.sort = sort; picker = "" }) { Text(if (i == 0) "Newest first" else "Alphabetical") }
@@ -345,9 +360,26 @@ private fun FastRail(label: String, fraction: Float, choose: () -> Unit, scrub: 
     val current by rememberUpdatedState(scrub)
     var dragging by remember { mutableStateOf(false) }
     val pick by rememberUpdatedState(choose)
+    val motion = LocalMotionAllowed.current
+    val haptics = LocalScrollHaptics.current
+    val view = LocalView.current
+    val resolved by rememberUpdatedState(label)
+    LaunchedEffect(dragging, haptics) {
+        if (!dragging || !haptics) return@LaunchedEffect
+        var lastTick = 0L
+        // Only signal changes to resolved groups. A quick scrub can cross dozens in a second.
+        snapshotFlow { resolved }.filter { it.isNotBlank() }.distinctUntilChanged().drop(1).collect {
+            val now = SystemClock.uptimeMillis()
+            if (dragging && now - lastTick >= 180L) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                lastTick = now
+            }
+        }
+    }
     BoxWithConstraints(Modifier.width(48.dp).fillMaxHeight().testTag("journal-rail").semantics {
         contentDescription = "Journal fast scroll"
         stateDescription = label
+        role = Role.Button
         onClick("Choose a jump destination") { pick(); true }
     }.pointerInput(Unit) {
         awaitEachGesture {
@@ -367,12 +399,38 @@ private fun FastRail(label: String, fraction: Float, choose: () -> Unit, scrub: 
         }
     }) {
         val travel = (maxHeight - 48.dp).coerceAtLeast(0.dp)
-        Box(Modifier.align(Alignment.Center).fillMaxHeight().width(2.dp).background(MaterialTheme.colorScheme.outlineVariant))
-        Box(Modifier.align(Alignment.TopCenter).offset(y = travel * fraction.coerceIn(0f, 1f)).height(48.dp)
-            .width(8.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp)))
-        if (dragging && label.isNotEmpty()) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd) {
-            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
-                Text(label, Modifier.padding(10.dp), style = MaterialTheme.typography.labelLarge)
+        val colors = MaterialTheme.colorScheme
+        Box(Modifier.align(Alignment.Center).fillMaxHeight().width(2.dp).padding(vertical = 24.dp)
+            .background(colors.primary.copy(alpha = .24f)))
+        Box(Modifier.align(Alignment.TopCenter).offset(y = travel * fraction.coerceIn(0f, 1f)).size(48.dp)) {
+            Box(Modifier.align(Alignment.Center).size(24.dp).drawWithCache {
+                val fill = Brush.radialGradient(
+                    listOf(Color(0xFFF7F0FF), Color(0xFFC3A6FF), Color(0xFF9068D9)),
+                    center = Offset(size.width * .38f, size.height * .35f),
+                    radius = size.minDimension * .52f
+                )
+                onDrawBehind {
+                    drawCircle(colors.primary.copy(alpha = .14f))
+                    drawCircle(colors.primary, radius = 8.dp.toPx())
+                    drawCircle(fill, radius = 7.dp.toPx())
+                }
+            })
+            // Keep the bubble in the vault's own view and outside the drag lane.
+            AnimatedVisibility(
+                visible = dragging && label.isNotEmpty(),
+                modifier = Modifier.align(Alignment.CenterEnd).offset(x = (-44).dp)
+                    .wrapContentSize(Alignment.CenterEnd, unbounded = true),
+                enter = if (motion) fadeIn(tween(90)) else EnterTransition.None,
+                exit = if (motion) fadeOut(tween(110)) else ExitTransition.None
+            ) {
+                Surface(
+                    modifier = Modifier.widthIn(max = 216.dp).clearAndSetSemantics { },
+                    color = colors.primaryContainer.copy(alpha = .95f),
+                    contentColor = colors.onPrimaryContainer,
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    Text(label, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
     }

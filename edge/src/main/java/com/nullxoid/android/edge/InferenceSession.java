@@ -51,7 +51,10 @@ public final class InferenceSession {
         public final String text;
         public final String error;
 
-        private View(Phase phase, File selected, String text, String error) {
+        public final boolean stopped;
+
+        private View(Phase phase, File selected, String text, String error, boolean stopped) {
+            this.stopped = stopped;
             this.phase = phase;
             this.selected = selected;
             this.text = text;
@@ -79,6 +82,7 @@ public final class InferenceSession {
     private ScheduledFuture<?> stopTimer;
     private String pendingPrompt;
     private PrivatePrompt context;
+    private boolean stopped;
     private boolean outputClipped;
     private String privateText = "";
     private PrivateOutput privateOutput;
@@ -92,7 +96,7 @@ public final class InferenceSession {
         this.observer = observer;
     }
 
-    public synchronized View view() { return new View(phase, desired, text, error); }
+    public synchronized View view() { return new View(phase, desired, text, error, stopped); }
 
     private void publish(Phase next) {
         phase = next;
@@ -107,9 +111,10 @@ public final class InferenceSession {
             return;
         }
         desired = model;
+        stopped = false;
         error = "";
         if (active != 0) {
-            stop();
+            requestStop();
         } else {
             publish(model == null ? Phase.UNLOADING : Phase.LOADING);
             worker.execute(this::reconcile);
@@ -139,6 +144,7 @@ public final class InferenceSession {
         pendingPrompt = prompt;
         privateOutput = sink;
         outputClipped = false;
+        stopped = false;
         text = "";
         error = "";
         publish(Phase.GENERATING);
@@ -164,6 +170,11 @@ public final class InferenceSession {
     }
 
     public synchronized void stop() {
+        if (phase == Phase.GENERATING) stopped = true;
+        requestStop();
+    }
+
+    private void requestStop() {
         if (active == 0 || phase == Phase.STALLED) return;
         if (phase == Phase.STOPPING) {
             publish(Phase.STOPPING);

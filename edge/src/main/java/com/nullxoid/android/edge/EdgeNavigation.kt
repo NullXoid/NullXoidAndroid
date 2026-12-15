@@ -1,27 +1,32 @@
 package com.nullxoid.android.edge
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.paneTitle
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 
@@ -36,61 +41,191 @@ internal enum class EdgePage(val title: String, val detail: String) {
 
 @Composable
 internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgePage) -> Unit, back: () -> Unit,
-    privacyEpoch: Long, canLock: Boolean, lock: () -> Unit, pageContent: @Composable (EdgePage) -> Unit) {
-    var choosing by remember(privacyEpoch) { mutableStateOf(false) }
+    privacyEpoch: Long, canLock: Boolean, lock: () -> Unit, status: OrbState, milestone: Boolean,
+    pageContent: @Composable (EdgePage) -> Unit) {
+    var choosing by remember(privacyEpoch, canLock) { mutableStateOf(false) }
+    var refocus by remember(privacyEpoch) { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    fun openChooser() { focus.clearFocus(force=true); keyboard?.hide(); choosing=true }
-    BackHandler(enabled=choosing || page!=null) { if(choosing) choosing=false else back() }
-    LaunchedEffect(pager, page) { snapshotFlow { pager.currentPage }.drop(1).collect { focus.clearFocus(force=true); keyboard?.hide() } }
+    val opener = remember { FocusRequester() }
+    fun dismissKeyboard() { focus.clearFocus(force = true); keyboard?.hide() }
+    fun openChooser() { dismissKeyboard(); choosing = true }
+    fun closeChooser() { choosing = false; refocus = true }
+    fun go(dest: EdgePage) { dismissKeyboard(); navigate(dest) }
+    BackHandler(enabled = page != null && !choosing, onBack = back)
+    LaunchedEffect(pager, page) {
+        snapshotFlow { pager.currentPage }.drop(1).collect { dismissKeyboard() }
+    }
+    LaunchedEffect(refocus) {
+        if (refocus) {
+            withFrameNanos { }
+            opener.requestFocus()
+            refocus = false
+        }
+    }
+    val selected = page ?: EdgePage.entries[pager.currentPage]
+    val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val compact = ime || LocalConfiguration.current.screenHeightDp < 490
     CompositionLocalProvider(LocalScreenChooser provides { openChooser() }) {
-    Scaffold { insets ->
-        Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                TextButton(onClick={ if(page!=null) back() else openChooser() }, modifier=Modifier.weight(1f)) {
-                    Text(if(page!=null) "Back" else "NullXoid", maxLines=1) }
-                if(canLock) TextButton(onClick=lock) { Text("Lock vault") }
-                TextButton(onClick={ navigate(EdgePage.SEARCH); choosing=false }) { Text("Search") }
-                TextButton(onClick={ if(choosing) choosing=false else openChooser() }) { Text(if(choosing) "Close" else "Screens") }
+        Scaffold { insets ->
+            Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (page != null) TextButton(onClick = back) { Text("Back") }
+                    if (compact) ScreenOpener(status, milestone, opener, true, ::openChooser)
+                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                        if (!compact && page == null) Text("NullXoid", style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                        Text(status.label, style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
+                    if (canLock) TextButton(onClick = lock) { Text("Lock vault") }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (page != null) {
+                        Column(Modifier.fillMaxSize().semantics { paneTitle = page.title }
+                            .then(if (page == EdgePage.SEARCH) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                            .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (page != EdgePage.SEARCH) Text(page.title, Modifier.semantics { heading() },
+                                style = MaterialTheme.typography.headlineLarge)
+                            pageContent(page)
+                        }
+                    } else {
+                        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { index ->
+                            val dest = EdgePage.entries[index]
+                            Column(Modifier.fillMaxSize().semantics { paneTitle = dest.title }.padding(horizontal = 16.dp)) {
+                                pageContent(dest)
+                            }
+                        }
+                    }
+                }
+                if (!compact) NavigationDock(selected, status, milestone, opener, ::openChooser, ::go)
             }
-            HorizontalDivider()
-            if(choosing) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).semantics { paneTitle="Choose a screen" }
-                    .padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text("Choose a screen",style=MaterialTheme.typography.headlineLarge)
-                    for(dest in EdgePage.entries) TextButton(onClick={ navigate(dest); choosing=false },modifier=Modifier.fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth().padding(vertical=6.dp)) {
-                            Text(dest.title,style=MaterialTheme.typography.titleLarge)
-                            Text(dest.detail,style=MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            } else if (page!=null) {
-                Column(Modifier.fillMaxSize().semantics { paneTitle=page.title }
-                    .then(if (page == EdgePage.SEARCH) Modifier else Modifier.verticalScroll(rememberScrollState()))
-                    .padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                    if (page != EdgePage.SEARCH) Text(page.title,Modifier.semantics { heading() }, style=MaterialTheme.typography.headlineLarge)
-                    pageContent(page)
-                }
-            } else {
-                HorizontalPager(state=pager,modifier=Modifier.weight(1f),verticalAlignment=Alignment.Top) { index ->
-                    val dest=EdgePage.entries[index]
-                    Column(Modifier.fillMaxSize().semantics { paneTitle=dest.title }.padding(horizontal=16.dp)) { pageContent(dest) }
-                }
-                HorizontalDivider()
-                Row(Modifier.fillMaxWidth().holdAndSwipeUp { openChooser() },horizontalArrangement=Arrangement.SpaceEvenly) {
-                    for(dest in listOf(EdgePage.JOURNAL,EdgePage.DISCUSS,EdgePage.SETTINGS)) {
-                        val active=dest.ordinal==pager.currentPage
-                        TextButton(onClick={ navigate(dest) },modifier=Modifier.weight(1f).semantics { selected=active }) {
-                            Text(dest.title,color=if(active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+        }
+        if (choosing) ScreenMenu(selected, status, milestone, canLock, lock = { choosing = false; lock() },
+            dismiss = ::closeChooser, choose = { choosing = false; go(it) })
+    }
+}
+
+@Composable
+private fun ScreenOpener(state: OrbState, milestone: Boolean, requester: FocusRequester, compact: Boolean, open: () -> Unit) {
+    val mod = Modifier.focusRequester(requester).testTag("screens")
+        .clip(RoundedCornerShape(24.dp))
+        .semantics { stateDescription = if (milestone) "Milestone saved" else state.label }
+        .clickable(role = Role.Button, onClickLabel = "Choose a screen", onClick = open)
+        .sizeIn(minHeight = 48.dp, minWidth = 48.dp)
+    if (compact) {
+        Row(mod.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            NullXoidOrb(state, milestone, 30.dp)
+            Text("Screens", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelMedium)
+        }
+    } else {
+        Column(mod.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            NullXoidOrb(state, milestone, 44.dp)
+            Text("Screens", style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun NavigationDock(current: EdgePage, status: OrbState, milestone: Boolean, requester: FocusRequester,
+    open: () -> Unit, navigate: (EdgePage) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().testTag("dock").holdAndSwipeUp(open)
+        .padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Surface(Modifier.widthIn(max = 440.dp).fillMaxWidth(), color = colors.surfaceContainer.copy(alpha = .96f),
+            shape = RoundedCornerShape(36.dp), border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .54f)),
+            shadowElevation = 5.dp) {
+            Row(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (page in listOf(EdgePage.JOURNAL, EdgePage.DISCUSS)) {
+                    if (page == EdgePage.DISCUSS) ScreenOpener(status, milestone, requester, false, open)
+                    Destination(page, page == current, Modifier.weight(1f), true, navigate)
                 }
             }
         }
     }
 }
 
+@Composable
+private fun Destination(page: EdgePage, active: Boolean, modifier: Modifier, dock: Boolean, navigate: (EdgePage) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val ink = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+    val fill = if (active) colors.primaryContainer else if (dock) androidx.compose.ui.graphics.Color.Transparent else colors.surfaceContainer
+    val base = modifier.clip(RoundedCornerShape(28.dp)).background(fill)
+        .semantics { selected = active }.clickable(role = Role.Button) { navigate(page) }
+        .heightIn(min = 52.dp).padding(horizontal = 6.dp, vertical = 4.dp)
+    val label: @Composable () -> Unit = {
+        Text(page.title, color = ink, style = if (dock) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+    }
+    if (dock) Column(base, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        DestinationSymbol(page, ink)
+        label()
+    } else Row(base, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        DestinationSymbol(page, ink)
+        Spacer(Modifier.width(8.dp))
+        label()
+    }
+}
+
+@Composable
+private fun ScreenMenu(current: EdgePage, state: OrbState, milestone: Boolean, canLock: Boolean,
+    lock: () -> Unit, dismiss: () -> Unit, choose: (EdgePage) -> Unit) {
+    val first = remember { FocusRequester() }
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false,
+        securePolicy = SecureFlagPolicy.SecureOn)) {
+        // A dedicated modal window isolates accessibility traversal and system Back.
+        BoxWithConstraints(Modifier.fillMaxSize().semantics { paneTitle = "Choose a screen" },
+            contentAlignment = Alignment.Center) {
+            val linear = maxWidth < 360.dp || maxHeight < 510.dp || LocalDensity.current.fontScale > 1.2f ||
+                LocalAccessibilityManager.current?.isTouchExplorationEnabled == true
+            val colors = MaterialTheme.colorScheme
+            Box(Modifier.matchParentSize().pointerInput(dismiss) { detectTapGestures { dismiss() } })
+            Surface(Modifier.padding(16.dp).widthIn(max = 410.dp).fillMaxWidth(),
+                color = colors.surface, shape = RoundedCornerShape(30.dp), shadowElevation = 8.dp) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Choose a screen", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                    if (linear) {
+                        Column(Modifier.fillMaxWidth().testTag("linear-menu"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            EdgePage.entries.forEach { dest ->
+                                Destination(dest, dest == current,
+                                    Modifier.fillMaxWidth().then(if (dest == EdgePage.JOURNAL) Modifier.focusRequester(first) else Modifier),
+                                    false, choose)
+                            }
+                        }
+                    } else {
+                        Box(Modifier.fillMaxWidth().height(276.dp).testTag("orbital-menu"), contentAlignment = Alignment.Center) {
+                            Canvas(Modifier.matchParentSize()) {
+                                val sky = colors.primary
+                                drawCircle(Brush.radialGradient(listOf(sky.copy(alpha=.2f), sky.copy(alpha=0f))))
+                                for (r in listOf(.54f, .8f)) {
+                                    val w = size.width*r
+                                    val h = size.height*r
+                                    drawOval(sky.copy(alpha=.24f), Offset(center.x-w/2,center.y-h/2), Size(w,h),style=Stroke(1.dp.toPx()))
+                                }
+                            }
+                            NullXoidOrb(state, milestone, 74.dp)
+                            for ((dest, where) in listOf(EdgePage.JOURNAL to Alignment.CenterStart,
+                                EdgePage.DISCUSS to Alignment.CenterEnd, EdgePage.SEARCH to Alignment.TopCenter,
+                                EdgePage.SETTINGS to Alignment.BottomCenter)) {
+                                Destination(dest, current == dest, Modifier.align(where).width(110.dp)
+                                    .then(if (dest == EdgePage.JOURNAL) Modifier.focusRequester(first) else Modifier), false, choose)
+                            }
+                        }
+                    }
+                    Text(state.label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        if (canLock) TextButton(onClick = lock) { Text("Lock vault") }
+                        TextButton(onClick = dismiss) { Text("Close") }
+                    }
+                }
+            }
+            LaunchedEffect(linear) { withFrameNanos { }; first.requestFocus() }
+        }
+    }
 }
 
 /** Observe the press before a settling pager consumes it. Ordinary drags pass through untouched. */
