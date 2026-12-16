@@ -812,32 +812,43 @@ private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
 
 /** Test 09: a pressed indication or a working chooser alone does not prove the dock navigated. */
 private fun checkUtilityDock(ui: UiAutomation, screen: RenderedVault, afterUnlock: Boolean) {
-    for (source in listOf("Settings", "Search")) {
-        // Exercise both returning to the previous page and switching to the opposite page.
-        val targets = if (source == "Settings") listOf("Journal", "Discuss") else listOf("Discuss", "Journal")
-        for (target in targets) {
-            screen.choose(source)
-            if (source == "Settings" && target == "Discuss") {
-                swipe(ui, requireNotNull(screen.pane(source)), .5f, .75f, .5f, .35f)
-            }
-            val tag = "destination-${target.uppercase()}"
-            await("browse dock ready on $source") {
-                screen.pane("Choose a screen") == null && screen.pane(source) != null &&
-                    screen.taggedBounds("dock") != null && screen.taggedBounds(tag) != null
-            }
-            ui.waitForIdle(200, 2500)
-            val button = requireNotNull(screen.taggedBounds(tag))
-            check(requireNotNull(screen.taggedBounds("dock")).contains(button))
-            val tap = "input touchscreen tap ${button.centerX()} ${button.centerY()}"
-            ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(tap)).use { it.readBytes() }
-            await("browse dock $source to $target") {
-                screen.pane(source) == null && screen.pane(target) != null && screen.selected(target) &&
-                    (if (target == "Journal") screen.rail() != null else screen.fieldBounds("Message") != null)
-            }
+    fun route(source: String, target: String, theme: String? = null) {
+        screen.choose(source)
+        if (theme != null) {
+            await("browse appearance $theme") { screen.click(theme) }
+            await("browse selected $theme") { screen.visible("✓ $theme") }
+        } else if (source == "Settings" && target == "Discuss") {
+            swipe(ui, requireNotNull(screen.pane(source)), .5f, .75f, .5f, .35f)
+        }
+        val tag = "destination-${target.uppercase()}"
+        await("browse dock ready on $source") {
+            screen.pane("Choose a screen") == null && screen.pane(source) != null &&
+                screen.taggedBounds("dock") != null && screen.taggedBounds(tag) != null
+        }
+        ui.waitForIdle(200, 2500)
+        val button = requireNotNull(screen.taggedBounds(tag))
+        check(requireNotNull(screen.taggedBounds("dock")).contains(button))
+        val tap = "input touchscreen tap ${button.centerX()} ${button.centerY()}"
+        ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(tap)).use { it.readBytes() }
+        await("browse dock $source to $target") {
+            screen.pane(source) == null && screen.pane(target) != null && screen.selected(target) &&
+                (if (target == "Journal") screen.rail() != null else screen.fieldBounds("Message") != null)
         }
     }
+
+    // Return to the previous page, then switch to the opposite page from the same utility.
+    route("Settings", "Journal")
+    route("Settings", "Discuss")
+    route("Search", "Discuss")
+    route("Search", "Journal")
+    if (afterUnlock) {
+        // The milestone fixture uses System. Exercise in-place theme changes and restore it.
+        route("Settings", "Discuss", "Dark")
+        route("Settings", "Journal", "Light")
+        route("Settings", "Journal", "System")
+    }
     InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
-        putString("EDGE_BROWSE_METRIC", if (afterUnlock) "dock_routes_after_unlock=4" else "dock_routes=4")
+        putString("EDGE_BROWSE_METRIC", if (afterUnlock) "dock_routes_after_unlock=7" else "dock_routes=4")
     })
 }
 

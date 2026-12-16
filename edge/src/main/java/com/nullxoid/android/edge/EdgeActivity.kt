@@ -118,10 +118,19 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     var deferred by remember(vault.epoch) { mutableStateOf<EditRequest?>(null) }
     var returnPage by remember(vault.epoch) { mutableStateOf(EdgePage.JOURNAL) }
     var openError by remember(vault.epoch) { mutableStateOf(false) }
-    fun navigate(dest: EdgePage) {
-        request = null
-        if(dest==EdgePage.JOURNAL || dest==EdgePage.DISCUSS) { utility=null; pager.requestScrollToPage(dest.ordinal) }
-        else utility=dest
+    // These state holders are replaced on lock. Give the dock and chooser a new callback
+    // with the same lifetime, even when the pager and the visible page haven't changed.
+    val navigate: (EdgePage) -> Unit = remember(vault.epoch, pager) {
+        { dest: EdgePage ->
+            request = null
+            when (dest) {
+                EdgePage.JOURNAL, EdgePage.DISCUSS -> {
+                    utility = null
+                    pager.requestScrollToPage(dest.ordinal)
+                }
+                EdgePage.SEARCH, EdgePage.SETTINGS -> utility = dest
+            }
+        }
     }
     LaunchedEffect(vault.epoch,vault.phase) { if(vault.phase==VaultPhase.LOCKED || vault.phase==VaultPhase.NEW) {
         editor=false
@@ -178,7 +187,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     }
     val status = orbState(open, state.phase, state.stopped, processing)
     NavigationFeedback(vault.epoch, open, vault.preferences) { milestone ->
-    EdgeNavigation(pager, utility, ::navigate, { utility = null }, vault.epoch, open, edge.vault::lock, status, milestone) { page ->
+    EdgeNavigation(pager, utility, navigate, { utility = null }, vault.epoch, open, edge.vault::lock, status, milestone) { page ->
         if (page != EdgePage.SETTINGS) {
             if(!vault.allowsChat()) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=12.dp)) {

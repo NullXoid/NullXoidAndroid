@@ -51,9 +51,11 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
     val keyboard = LocalSoftwareKeyboardController.current
     val opener = remember { FocusRequester() }
     fun dismissKeyboard() { focus.clearFocus(force = true); keyboard?.hide() }
-    fun openChooser() { dismissKeyboard(); choosing = true }
-    fun closeChooser() { choosing = false; refocus = true }
-    fun go(dest: EdgePage) { dismissKeyboard(); navigate(dest) }
+    val openChooser: () -> Unit = { dismissKeyboard(); choosing = true }
+    val closeChooser: () -> Unit = { choosing = false; refocus = true }
+    // Pass the same action to both controls. Local callable references can compare
+    // equal across sessions even when they capture different navigation callbacks.
+    val go: (EdgePage) -> Unit = { dest -> dismissKeyboard(); navigate(dest) }
     BackHandler(enabled = page != null && !choosing, onBack = back)
     LaunchedEffect(pager, page) {
         snapshotFlow { pager.currentPage }.drop(1).collect { dismissKeyboard() }
@@ -68,13 +70,13 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
     val selected = page ?: EdgePage.entries[pager.currentPage]
     val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val compact = ime || LocalConfiguration.current.screenHeightDp < 490
-    CompositionLocalProvider(LocalScreenChooser provides { openChooser() }) {
+    CompositionLocalProvider(LocalScreenChooser provides openChooser) {
         Scaffold { insets ->
             Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (page != null && !ime) TextButton(onClick = back) { Text("Back") }
-                    if (compact) ScreenOpener(status, milestone, opener, true, ::openChooser)
+                    if (compact) ScreenOpener(status, milestone, opener, true, openChooser)
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                         if (!compact && page == null) Text("NullXoid", style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
@@ -102,11 +104,11 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
                         }
                     }
                 }
-                if (!compact) NavigationDock(selected, status, milestone, opener, ::openChooser, ::go)
+                if (!compact) NavigationDock(selected, status, milestone, opener, openChooser, go)
             }
         }
         if (choosing) ScreenMenu(selected, status, milestone, canLock, lock = { choosing = false; lock() },
-            dismiss = ::closeChooser, choose = { closeChooser(); go(it) })
+            dismiss = closeChooser, choose = { closeChooser(); go(it) })
     }
 }
 
