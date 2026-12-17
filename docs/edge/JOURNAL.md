@@ -2,7 +2,7 @@
 
 ## Test build and product scope
 
-Edge 0.4.2 (8) is an ARM64 test update on the existing owner-signed installation. M4 puts writing first, followed by Discuss, user-controlled recall, and milestones. Calendar and planning follow acceptance of the first journal release. Companion and the separately installed Models 0.3.1 (5) keep their existing Android identities.
+Edge 0.4.3 (9) is an ARM64 test update on the existing owner-signed installation. M4 puts writing first, followed by Discuss, user-controlled recall, and milestones. Calendar and planning follow acceptance of the first journal release. Companion and the separately installed Models 0.3.1 (5) keep their existing Android identities.
 
 ## Visual checkpoint
 
@@ -19,6 +19,16 @@ The silver ring indicates an unloaded model. A lavender ring means the local run
 3. With the keyboard open, select text and test Save, Send, Stop and Lock using synthetic writing. Try larger text, landscape, light and dark appearance, and TalkBack focus on open and return.
 4. Try a month drag, then **Alphabetical → Jump to letter** with a filter. Check Quiet, reduced motion and the optional boundary taps. Confirm one new star, leave and reopen it.
 5. Lock mid-drag, from an open menu and during local work. Check that dates, counts, text and feedback disappear, then unlock and verify your saved work. Keep recovery experiments on a separate test installation.
+
+### Test 09 retest
+
+On 0.4.2, the owner saw both outer buttons animate without leaving Settings. The center **Screens** menu opened normally. Keep this case **Partial** until the owner retests it.
+
+1. Update in place and unlock. Leave the keyboard closed and use portrait orientation so the bottom dock is visible.
+2. From Journal, open **Screens → Settings**. Tap **Journal** once. Settings should close and Journal should be selected.
+3. Reopen **Screens → Settings**, scroll to **Appearance**, and change the theme. Tap **Discuss** once. Look for the **Message** field and the selected Discuss button. A model can stay unloaded.
+4. Check the center menu, then repeat both side taps after locking and unlocking. Try **Light**, **Dark** and **System** and repeat with enlarged text. Restore the original settings.
+5. Record the build, starting screen, theme, text size and the first failed step. A ripple alone is insufficient. Keep any unchecked keyboard, rotation and readability steps open. Check TalkBack separately under Test 10.
 
 ## Browse your journal
 

@@ -1,5 +1,31 @@
 # Edge vault and model checkpoint evidence
 
+## Test 09 navigation update
+
+[Edge 0.4.3 (9)](https://github.com/NullXoid/NullXoidAndroid/commit/75cf25fb0110370b738612ec5ce0d8149d06d51c) · [Verification](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523) · [Owner APK bundle](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/artifacts/17063887702) · [100% images](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/artifacts/17063504474) · [145% images](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/artifacts/17064548108)
+
+On 0.4.2, the owner marked Tests 01–08 and 11 as passed. In Settings, Journal and Discuss animated without changing screens. The center Screens menu opened normally. Test 09 remains partial pending a phone retest. Test 10 (TalkBack), 12–32 and all eight real-model and context combinations remain unconfirmed. [Retest steps](JOURNAL.md#test-09-retest).
+
+The previous UI check left Settings through the chooser. The [test-only change](https://github.com/NullXoid/NullXoidAndroid/commit/501e42b4033a9b475337d87fd4e91e84cb39d661) injects one touch at the center of each rendered button, checks that the utility closes, verifies the selected destination and waits for its Journal rail or Discuss composer. On the unchanged 0.4.2 production source, both [standard](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49936133272/job/153914908729) and [145%](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49936133272/job/153914908700) emulators completed four side-button taps before lock and four after unlock. The reported phone symptom did not reproduce in those sequences. The large-text run later timed out opening the center menu after a separate unlock. A separate old-version upgrade check stopped during setup. The precise phone trigger remains unknown.
+
+The [implementation](https://github.com/NullXoid/NullXoidAndroid/compare/f707c7d3ce0090aaffef96d8058d39577af2de1d...75cf25fb0110370b738612ec5ce0d8149d06d51c) gives each vault session its own navigation callback. The dock and chooser share the same destination action. The UI checks cover Settings and Search, same-page and cross-page returns, vault relock, and appearance changes. The lock timeout, encrypted schema 8, file formats, permission boundary, model paths and signing identity are unchanged.
+
+In the [first 0.4.3 run](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49936623160), one worker could not fetch the Compose compiler. A retry with the verified dependency cache built the emulator packages. Both text sizes completed the four original and seven post-unlock taps. Later, the standard test sampled background redaction and the large-text test timed out opening the chooser after returning from Home. Another job stopped after confirming schema 7 update continuity, before reporting fresh restoration.
+
+The test now waits for the focused, unlocked screen to show **Lock vault**. On Home, the controller publishes `HIDDEN` before synchronously revoking chat in the same main-thread callback. The test takes one snapshot on the main thread after that callback, with the pending store operation still blocked. It retains the late-completion, redaction and cancellation assertions. The two additional side-button taps after Home and unlock use a restored synthetic draft. These checks run separately from the Android credential prompt investigation below.
+
+**Final run.** All 15 jobs passed on the first attempt on this revision. The signed Edge APK is byte-for-byte identical to the previous 0.4.3 run. The Models APK is byte-for-byte identical to the one delivered with 0.4.2.
+
+| Check | Observation |
+| --- | --- |
+| [Standard text](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/job/153927446549) and [145% text](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/job/153927446653) | Each passed 4 taps before lock, 7 after unlock including Dark, Light and System, and 2 after Android Home and reauthentication. Both configurations passed the native credential, menu, draft restoration, compact chat and lock checks. The test app produced 20 synthetic PNGs per configuration. |
+| [Owner update](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/job/153925624223) | Android installed the exact owner-signed 0.4.2 APK, accepted 0.4.3 and retained its UID. |
+| [Encrypted continuity](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/job/153927446590) | A separate disposable installation kept the device wrapper, records and private model-directory fixture. Schema 5 and 7 archives restored on fresh installations and reopened after process death. The large recovery check validated and restored 5,000 records. |
+| Build and isolation | 41 JVM tests and host checks passed. The downloader could neither open the private fixture nor retrieve the Edge key. Offline startup and synthetic import worked without the downloader. Real weights, TalkBack and phone recovery still require separate evidence. |
+| Timing | On the same Android 15 emulator configuration described below, the first preview appeared in 227 / 215 ms at 100% / 145% text. Distant drags took 1,237 / 770 ms. These are individual samples and include input and observation overhead. |
+
+The ARM64 APK has SHA-256 `e10df3ea2634cb2becf7be939f01ccd31fcc10efa82a6a52bb6d7448dbb4f9bf`. The public certificate SHA-256 is `67c1a0b4f47e9937a18e687d45b1fbc5d5936f3a50422deb6e7a3d820fcb53ab`. The downloaded bundle digest, APK checksums, v3 signature, content digest, package, version, ARM64 libraries and offline manifest were checked independently. Use Android **Update** over 0.4.2. Keep the existing vault, downloaded models, Models and Companion installed.
+
 ## Visual checkpoint verification
 
 Edge 0.4.2 (8) was built from `5fc53f396289ae8cdf4067da55549969d984ea59` for the existing owner installation. **All 15 jobs passed after rerunning two prior-version checks on fresh emulators.** [Source](https://github.com/NullXoid/NullXoidAndroid/commit/5fc53f396289ae8cdf4067da55549969d984ea59) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49570437766) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49570437766/artifacts/16895642400)
