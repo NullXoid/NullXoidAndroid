@@ -89,7 +89,12 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             // Dispatch the action once, then wait exclusively for the system prompt.
             await(caption) { activity.hasWindowFocus() && !controller.state.value.busy && rendered.click(caption) }
             prompt.enter(if (create) "Set up NullXoid vault" else "Unlock NullXoid vault", pin)
-            await("visible unlocked vault") { controller.unlocked.value && controller.state.value.phase == VaultPhase.OPEN }
+            // OPEN can precede the Compose frame that replaces the locked dock. Never click
+            // the old Screens action while waiting for the unlocked controls to appear.
+            await("visible unlocked vault") {
+                controller.unlocked.value && controller.state.value.phase == VaultPhase.OPEN &&
+                    activity.hasWindowFocus() && (chat == null || rendered.visible("Lock vault"))
+            }
         }
         unlock(create = true)
         if (chat != null) check(chat.empty())
@@ -194,7 +199,11 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         fun hidden() = !controller.unlocked.value && controller.state.value.let {
             it.original == null && it.draft.body.isEmpty() && it.revealedKey.isEmpty()
         } && chat?.empty() != false
-        check(hidden())
+        // background() publishes HIDDEN and revokes the chat in the same main-thread call.
+        // Sample once behind that callback, with the pending store operation still blocked.
+        var redactedAtStop = false
+        instrument.runOnMainSync { redactedAtStop = hidden() }
+        check(redactedAtStop)
         finishWork.countDown()
         await("rejection of the late protected completion") { result.get() != null }
         await("cancelled browse after lock") { browseCancelled.get() }
@@ -219,6 +228,9 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         if (chat != null) check(controller.state.value.original?.id == "browse-fixture-0042" &&
             controller.state.value.draft.id == "browse-fixture-0042" && controller.state.value.dirty)
         if (chat != null) {
+            checkDockRoute(ui, rendered, "Settings", "Discuss")
+            checkDockRoute(ui, rendered, "Settings", "Journal")
+            instrument.sendStatus(2, Bundle().apply { putString("EDGE_BROWSE_METRIC", "dock_routes_after_home=2") })
             rendered.choose("Discuss")
             await("protected chat draft restored") { chat.saved() && rendered.fieldShows(chat.draft) }
             rendered.openChooser()
@@ -811,41 +823,41 @@ private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
 }
 
 /** Test 09: a pressed indication or a working chooser alone does not prove the dock navigated. */
-private fun checkUtilityDock(ui: UiAutomation, screen: RenderedVault, afterUnlock: Boolean) {
-    fun route(source: String, target: String, theme: String? = null) {
-        screen.choose(source)
-        if (theme != null) {
-            await("browse appearance $theme") { screen.click(theme) }
-            await("browse selected $theme") { screen.visible("✓ $theme") }
-        } else if (source == "Settings" && target == "Discuss") {
-            swipe(ui, requireNotNull(screen.pane(source)), .5f, .75f, .5f, .35f)
-        }
-        val tag = "destination-${target.uppercase()}"
-        await("browse dock ready on $source") {
-            screen.pane("Choose a screen") == null && screen.pane(source) != null &&
-                screen.taggedBounds("dock") != null && screen.taggedBounds(tag) != null
-        }
-        ui.waitForIdle(200, 2500)
-        val button = requireNotNull(screen.taggedBounds(tag))
-        check(requireNotNull(screen.taggedBounds("dock")).contains(button))
-        val tap = "input touchscreen tap ${button.centerX()} ${button.centerY()}"
-        ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(tap)).use { it.readBytes() }
-        await("browse dock $source to $target") {
-            screen.pane(source) == null && screen.pane(target) != null && screen.selected(target) &&
-                (if (target == "Journal") screen.rail() != null else screen.fieldBounds("Message") != null)
-        }
+private fun checkDockRoute(ui: UiAutomation, screen: RenderedVault, source: String, target: String, theme: String? = null) {
+    screen.choose(source)
+    if (theme != null) {
+        await("browse appearance $theme") { screen.click(theme) }
+        await("browse selected $theme") { screen.visible("✓ $theme") }
+    } else if (source == "Settings" && target == "Discuss") {
+        swipe(ui, requireNotNull(screen.pane(source)), .5f, .75f, .5f, .35f)
     }
+    val tag = "destination-${target.uppercase()}"
+    await("browse dock ready on $source") {
+        screen.pane("Choose a screen") == null && screen.pane(source) != null &&
+            screen.taggedBounds("dock") != null && screen.taggedBounds(tag) != null
+    }
+    ui.waitForIdle(200, 2500)
+    val button = requireNotNull(screen.taggedBounds(tag))
+    check(requireNotNull(screen.taggedBounds("dock")).contains(button))
+    val tap = "input touchscreen tap ${button.centerX()} ${button.centerY()}"
+    ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(tap)).use { it.readBytes() }
+    await("browse dock $source to $target") {
+        screen.pane(source) == null && screen.pane(target) != null && screen.selected(target) &&
+            (if (target == "Journal") screen.rail() != null else screen.fieldBounds("Message") != null)
+    }
+}
 
+private fun checkUtilityDock(ui: UiAutomation, screen: RenderedVault, afterUnlock: Boolean) {
     // Return to the previous page, then switch to the opposite page from the same utility.
-    route("Settings", "Journal")
-    route("Settings", "Discuss")
-    route("Search", "Discuss")
-    route("Search", "Journal")
+    checkDockRoute(ui, screen, "Settings", "Journal")
+    checkDockRoute(ui, screen, "Settings", "Discuss")
+    checkDockRoute(ui, screen, "Search", "Discuss")
+    checkDockRoute(ui, screen, "Search", "Journal")
     if (afterUnlock) {
         // The milestone fixture uses System. Exercise in-place theme changes and restore it.
-        route("Settings", "Discuss", "Dark")
-        route("Settings", "Journal", "Light")
-        route("Settings", "Journal", "System")
+        checkDockRoute(ui, screen, "Settings", "Discuss", "Dark")
+        checkDockRoute(ui, screen, "Settings", "Journal", "Light")
+        checkDockRoute(ui, screen, "Settings", "Journal", "System")
     }
     InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
         putString("EDGE_BROWSE_METRIC", if (afterUnlock) "dock_routes_after_unlock=7" else "dock_routes=4")
