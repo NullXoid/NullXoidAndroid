@@ -4,22 +4,23 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- A gap at the crossing keeps the folded X legible in a single launcher tint. -->
+    <!-- The orbit passes in front of the rim. Small gaps keep the two arcs legible. -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M30.8,75.2 L49.4,53.1 C56,45.5 60.5,37.7 65.2,34.7 L77.2,32.8 L58.6,54.9 C52,62.5 47.5,70.3 42.8,73.3 Z
-                          M30.8,32.8 L42.6,34.7 Q46,36.4 52.2,44.8 L46.5,51.9 Z
-                          M77.2,75.2 L65.4,73.3 Q62,71.6 55.8,63.2 L61.5,56.1 Z" />
-    <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.3"
-        android:strokeLineCap="round"
-        android:pathData="M46.5,32.4 Q54,29.8 61.5,32.4
-                          M46.5,75.6 Q54,78.2 61.5,75.6
-                          M34.6,41.8 Q27.4,53.5 34.6,66.2
-                          M73.4,41.8 Q80.6,54.5 73.4,66.2" />
+        android:pathData="M33.4,64.1 C31,60.8 29.9,56.8 29.9,52.9 C29.9,39.9 40.2,29.5 53.3,29.5
+                          C66.4,29.5 76.7,40.1 76.7,52.7 L74.3,54.4
+                          C75.6,41.7 63.6,29.8 50.8,32.9 C37.5,35.7 29.1,50.8 36.6,64.6 Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M30.9,55.6 C19.5,61.1 27.7,64.3 40.8,60 L43.1,57.3 C27.6,61.8 22.1,60.4 30.9,55.6 Z
-                          M77.1,52.4 C88.5,46.9 80.3,43.7 67.2,48 L64.9,50.7 C80.4,46.2 85.9,47.6 77.1,52.4 Z" />
+        android:pathData="M29.3,57.6 C21.3,65.7 35.3,68.6 54.2,64.1 C70.6,60.3 81.9,51.9 81.1,47.8
+                          Q80.6,45.3 76,44.1 C90,44.1 83.2,54.5 70.2,61.4
+                          C55,69.5 33.4,72.8 26,67.4 Q20.8,63.6 29.3,57.6 Z" />
+    <!-- A short stream crosses the lower-right arc to suggest the X. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M40.4,71.9 C52.3,79.6 69.1,76.7 75.4,60.7 L71.7,62.9
+                          C65.8,73.6 54.8,76.5 45,71.2 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M65.2,63.4 Q73.9,63.1 74.1,71.6 Q71.4,65.3 63.9,64.7 Z" />
 </vector>
