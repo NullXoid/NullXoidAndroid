@@ -1,5 +1,19 @@
 # Edge vault and model checkpoint evidence
 
+## Launcher icon
+
+[Edge 0.4.4 (10)](https://github.com/NullXoid/NullXoidAndroid/commit/ab224e6f4392c62f56dac7a59eb8ef795f1b0d3d) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/artifacts/17274239304) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585)
+
+On December 18, 2026, the owner chose the mirrored design with the bright crescent on the right. The silver orbit crosses the violet rim at the lower left, forming the X without a separate stroke. The icon previews shared one test version during review. Identify the revised APK by source `ab224e6f4392c62f56dac7a59eb8ef795f1b0d3d` and SHA-256 `2b5125b2bb7fd12d70b55d9cb34a3e54e59b90a21ba12039f53a115c465cb68e`.
+
+![Violet eclipse with a silver orbit](../../edge/src/main/res/drawable-xxxhdpi/ic_edge_mark.webp)
+
+- [Android icon test](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/job/155525977978) resolved the launch activity, rendered its adaptive icon and checked for violet and silver pixels. On Android 15 the monochrome layer also rendered with opaque and transparent areas. Local mask previews covered circles and rounded squares. The launcher’s appearance on the owner’s phone remains unconfirmed.
+- [Update check](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/job/155524119712) installed the delivered owner-signed 0.4.3 APK on a disposable Android image. Android accepted the new package in place and kept the same UID. The ARM64 APK retains the owner certificate, existing package, launcher label and offline permissions. The downloaded archive, both APK checksums, v3 signature, manifest and exact revised WebP were verified independently.
+- The checks included 41 JVM tests, encrypted recovery, navigation and downloader isolation. Synthetic UI captures cover [100%](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/artifacts/17275621856) and [145%](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/artifacts/17276351283) font scaling. The installed Models app requires no update. The launcher update leaves the vault format, model path, permissions and runtime settings unchanged.
+- All 15 jobs passed after two recovery checks ran again on the same commit. On the first attempt, the Android lock screen stayed up on both disposable emulators before the [M2 restore reopen](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/job/155525977842) and [M3 wrapper loss](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/job/155525977884) cases could begin. The [M2](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/job/155530897637) and [M3](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/job/155530897525) checks passed on fresh emulators. The cause of the intermittent lock-screen failure remains open. Both UI runs passed the app credential prompt on the first attempt.
+- Phone results carry their original build numbers. The owner previously confirmed 01–08 and 11 on 0.4.2 and the Test 09 retest on 0.4.3. No additional phone test, TalkBack or real-weight model result follows from this build.
+
 ## Test 09 navigation update
 
 [Edge 0.4.3 (9)](https://github.com/NullXoid/NullXoidAndroid/commit/75cf25fb0110370b738612ec5ce0d8149d06d51c) · [Verification](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523) · [Owner APK bundle](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/artifacts/17063887702) · [100% images](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/artifacts/17063504474) · [145% images](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/artifacts/17064548108)

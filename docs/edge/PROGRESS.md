@@ -4,15 +4,22 @@
 
 | Checkpoint | State | Evidence or next decision |
 | --- | --- | --- |
-| Test 09 navigation update | Edge 0.4.3 (9), owner test channel | APK SHA-256 `e10df3ea2634cb2becf7be939f01ccd31fcc10efa82a6a52bb6d7448dbb4f9bf`. [Source](https://github.com/NullXoid/NullXoidAndroid/commit/75cf25fb0110370b738612ec5ce0d8149d06d51c) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/artifacts/17063887702) |
-| Automated verification | All 15 jobs passed, including 41 JVM tests and 26 direct dock taps | [Results](VERIFICATION.md#test-09-navigation-update) · [100% images](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/artifacts/17063504474) · [145% images](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/artifacts/17064548108) |
-| Owner testing | [Test 09 retest](JOURNAL.md#test-09-retest) | On December 18, 2026, the owner confirmed that Test 09 passed after updating to 0.4.3. Tests 01–08 and 11 passed on 0.4.2. That brings the phone total to 10 of 32. Test 10 (TalkBack), Tests 12–32 and all eight real-model and context combinations remain unconfirmed. |
+| Launcher icon | Edge 0.4.4 (10), owner test channel. Artwork approved December 18, 2026 | APK SHA-256 `2b5125b2bb7fd12d70b55d9cb34a3e54e59b90a21ba12039f53a115c465cb68e`. [Source](https://github.com/NullXoid/NullXoidAndroid/commit/ab224e6f4392c62f56dac7a59eb8ef795f1b0d3d) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/artifacts/17274239304) |
+| Automated verification | All 15 jobs passed | Android loaded the new icon, rendered its themed layer and accepted the signed update over 0.4.3. [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585) · [Results](VERIFICATION.md#launcher-icon) · [100% images](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/artifacts/17275621856) · [145% images](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/artifacts/17276351283) |
+| Owner testing | [Phone checklist](JOURNAL.md#visual-phone-checklist) · [Test 09 retest](JOURNAL.md#test-09-retest) | On December 18, 2026, the owner confirmed that Test 09 passed after updating to 0.4.3. Tests 01–08 and 11 passed on 0.4.2. That brings the phone total to 10 of 32. Test 10 (TalkBack), Tests 12–32 and all eight real-model and context combinations remain unconfirmed. |
 | Model acquisition | Models 0.3.1 (5) installed separately | Browser download and verified-file handoff remain available. Existing Edge model files stay in place. |
 | Model qualification | Gemma 3 270M experimental. Gemma 3 1B experimental, everyday-use candidate | Real-weight phone quality, latency, PSS and profile qualification remain open. |
 | Calendar and activity planning | After the first journal release is accepted and a model qualifies | Decide scope for tasks, reminders, schedules and optional calendar access then. |
 | Later work | Backlog | Time Warp, expanded Personal Universe and replay, optional progression/cosmetics, voice, media, additional validated runtimes and broader automation. |
 
 The floating dock, swipes and Screens chooser share one navigation state. Date and title browsing, full-collection search, bounded previews and stable entry links remain available. The keyboard moves navigation into the header. The model ring follows runtime state, and the locked view hides private feedback. The optional scroll setting lives in the encrypted vault. Keep Edge offline, keep model acquisition separate and leave calendar work deferred until the journal and model gates are met. [Journal guide](JOURNAL.md) · [Vault and recovery](VAULT.md) · [Installer and certificate](SIGNING.md)
+
+## Historical delivery · Navigation 0.4.3
+
+| Checkpoint | State | Evidence |
+| --- | --- | --- |
+| Test 09 navigation update | Edge 0.4.3 (9), owner test channel | APK SHA-256 `e10df3ea2634cb2becf7be939f01ccd31fcc10efa82a6a52bb6d7448dbb4f9bf`. [Source](https://github.com/NullXoid/NullXoidAndroid/commit/75cf25fb0110370b738612ec5ce0d8149d06d51c) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/artifacts/17063887702) |
+| Automated verification | All 15 jobs passed, including 41 JVM tests and 26 direct dock taps | [Results](VERIFICATION.md#test-09-navigation-update) · [100% images](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/artifacts/17063504474) · [145% images](https://github.com/NullXoid/NullXoidAndroid/actions/runs/49939793523/artifacts/17064548108) |
 
 ## Historical delivery · Functional browsing 0.4.1
 

@@ -2,7 +2,11 @@
 
 ## Test build and product scope
 
-Edge 0.4.3 (9) is an ARM64 test update on the existing owner-signed installation. M4 puts writing first, followed by Discuss, user-controlled recall, and milestones. Calendar and planning follow acceptance of the first journal release. Companion and the separately installed Models 0.3.1 (5) keep their existing Android identities.
+Edge 0.4.4 (10) is an ARM64 test update on the existing owner-signed installation. M4 puts writing first, followed by Discuss, user-controlled recall, and milestones. Calendar and planning follow acceptance of the first journal release. Companion and the separately installed Models 0.3.1 (5) keep their existing Android identities.
+
+## Launcher icon
+
+Look for a bright violet crescent on the right and a silver orbit. Their crossing at the lower left forms a subtle X. With themed icons enabled, supported launchers use the same outline in system colors. The app label remains **NullXoid Edge Vault**. Use [Update](SIGNING.md) and leave the separate Models and Companion apps installed.
 
 ## Visual checkpoint
 
