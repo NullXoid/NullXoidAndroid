@@ -22,7 +22,7 @@ The silver ring indicates an unloaded model. A lavender ring means the local run
 
 ### Test 09 retest
 
-On 0.4.2, the owner saw both outer buttons animate without leaving Settings. The center **Screens** menu opened normally. Keep this case **Partial** until the owner retests it.
+On 0.4.2, the owner saw both outer buttons animate without leaving Settings. The center **Screens** menu opened normally. On December 18, 2026, the owner reported that **Test 09 passed** after updating to 0.4.3. The steps below cover future regression checks.
 
 1. Update in place and unlock. Leave the keyboard closed and use portrait orientation so the bottom dock is visible.
 2. From Journal, open **Screens → Settings**. Tap **Journal** once. Settings should close and Journal should be selected.
