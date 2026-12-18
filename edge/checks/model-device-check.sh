@@ -159,6 +159,7 @@ run_case() {
   report "$1" || return 1
   if [[ "$status" != 0 ]]; then echo "FAILED Android instrumentation process for $1 (exit $status)" >&2; return 1; fi
 }
+run_case launcherUsesEdgeArtwork
 run_case identitiesPermissionsAndPrivateFixture
 run_case rejectMalformedAndUngrantedHandoffs
 

@@ -5,8 +5,14 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.Drawable
 import android.net.TrafficStats
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
@@ -44,6 +50,29 @@ class ModelBoundaryChecks {
     private val challenge = byteArrayOf(70, 105, 120, 116, 117, 114, 101)
     private val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
     private val artifact get() = ModelCatalog.MODELS.first()
+
+    @Test fun launcherUsesEdgeArtwork() {
+        val pm = context.packageManager
+        val launcher = checkNotNull(pm.getLaunchIntentForPackage(edge)?.component)
+        check(context.applicationInfo.icon == R.mipmap.ic_edge)
+        val icon = pm.getActivityIcon(launcher)
+        check(icon is AdaptiveIconDrawable)
+
+        // Render only the public launcher resource, without starting or unlocking the app.
+        fun pixels(layer: Drawable): IntArray {
+            val bitmap = Bitmap.createBitmap(108, 108, Bitmap.Config.ARGB_8888)
+            layer.setBounds(0, 0, 108, 108)
+            layer.draw(Canvas(bitmap))
+            return IntArray(108 * 108).also { bitmap.getPixels(it, 0, 108, 0, 0, 108, 108) }
+        }
+        val colors = pixels(icon)
+        check(colors.any { Color.blue(it) > 160 && Color.green(it) < 95 })
+        check(colors.any { Color.red(it) > 180 && Color.green(it) > 180 })
+        if (Build.VERSION.SDK_INT >= 33) {
+            val themed = pixels(checkNotNull(icon.monochrome))
+            check(themed.any { Color.alpha(it) == 255 } && themed.any { Color.alpha(it) == 0 })
+        }
+    }
 
     @Test fun identitiesPermissionsAndPrivateFixture() {
         val pm = context.packageManager

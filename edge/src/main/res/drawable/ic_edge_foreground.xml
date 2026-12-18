@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Leave the adaptive layer's outer margin free for launcher masking and motion. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_edge_mark"
+    android:inset="14%" />
