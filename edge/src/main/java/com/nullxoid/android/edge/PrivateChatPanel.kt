@@ -75,7 +75,8 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
             catch (_: Exception) { /* The stable source can still be opened and checked by ID. */ }
         }
     }
-    var choose by remember { mutableStateOf(false) }
+    var choose by remember(protection.epoch, page.id) { mutableStateOf(false) }
+    var confirmDelete by remember(protection.epoch, page.id) { mutableStateOf(false) }
     val idle=s.phase==ChatPhase.IDLE
     val controls=idle && s.draftSaved
     val list=rememberLazyListState()
@@ -103,11 +104,26 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
             TextButton(enabled=controls,onClick={choose=true}) {Text("Chat ${page.number} ▾")}
         }
         if(choose) AlertDialog(onDismissRequest={choose=false},title={Text("Conversations")},text={
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 page.previous?.let { TextButton(onClick={choose=false;chat.select(it)}) {Text("Previous chat")} }
                 page.next?.let { TextButton(onClick={choose=false;chat.select(it)}) {Text("Next chat")} }
                 TextButton(onClick={choose=false;chat.newChat()}) {Text("New conversation")}
+                TextButton(enabled=controls && !protection.busy, onClick={choose=false;confirmDelete=true}) {
+                    Text("Delete conversation", color=MaterialTheme.colorScheme.error)
+                }
             }},confirmButton={TextButton(onClick={choose=false}){Text("Close")}})
+        if (confirmDelete) AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete Chat ${page.number}?") },
+            text = { Text("This permanently removes this conversation, its draft and its sharing permissions from this vault. Journal entries, saved copies, other chats and existing backups stay intact.",
+                Modifier.verticalScroll(rememberScrollState())) },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep chat") } },
+            confirmButton = {
+                TextButton(enabled = controls && !protection.busy, onClick = {
+                    confirmDelete = false
+                    chat.deleteChat(page.id)
+                }) { Text("Delete chat", color = MaterialTheme.colorScheme.error) }
+            })
         if(page.scope!=null && !compact) Row(verticalAlignment=Alignment.CenterVertically) {
             Text("Using this entry only.",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
             TextButton(enabled=controls,onClick={chat.useEntry(null)}) {Text("End sharing")}

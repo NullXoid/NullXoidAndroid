@@ -313,7 +313,8 @@ class VaultStore(val root: File) {
     @Synchronized internal fun modelHistory(chat: String): List<VaultMessage> {
         val rows = mutableListOf<VaultMessage>()
         database().rawQuery("""SELECT m.role,CASE WHEN EXISTS(
-            SELECT 1 FROM sources s WHERE s.message=m.sequence) THEN NULL ELSE m.body END
+            SELECT 1 FROM sources s WHERE s.message=m.sequence) THEN NULL ELSE m.body END,
+            EXISTS(SELECT 1 FROM empty_turns e WHERE e.message=m.sequence)
             FROM messages m WHERE m.conversation_id=? ORDER BY m.sequence DESC LIMIT 128""",
             arrayOf(chat)).use { c ->
             if (!c.moveToFirst() || c.getString(0) != "user" || c.isNull(1)) return emptyList()
@@ -325,16 +326,37 @@ class VaultStore(val root: File) {
                     answer = if (c.isNull(1)) null else c.getString(1)
                     continue
                 }
-                val reply = answer ?: continue
+                val reply = answer
                 answer = null
+                // Only a clean, unsourced empty completion can stand alone. Unmarked
+                // user rows include cancellations, old gaps and invalidated sources.
+                if (reply == null && c.getInt(2) == 0) continue
                 val question = c.getString(1)
-                chars += question.length + reply.length
+                chars += question.length + reply.orEmpty().length
                 if (chars > 32768) break
-                rows += VaultMessage("assistant", reply)
+                if (reply != null) rows += VaultMessage("assistant", reply)
                 rows += VaultMessage("user", question)
             }
         }
         return rows.asReversed()
+    }
+
+    /** Delete exactly the confirmed, still-selected chat. Messages predate the chats
+     * table and have no foreign key to it. Their dependent records cascade. */
+    @Synchronized internal fun deleteChat(id: String, commit: (() -> Unit) -> Unit) {
+        val db = database()
+        fencedChatWrite(db, commit) {
+            val number = db.rawQuery("SELECT number FROM chats WHERE conversation_id=? AND selected=1",
+                arrayOf(id)).use { check(it.moveToFirst()); it.getLong(0) }
+            db.delete("messages", "conversation_id=?", arrayOf(id))
+            check(db.delete("chats", "conversation_id=? AND selected=1", arrayOf(id)) == 1)
+            // Keep existing numbers stable. Prefer the previous conversation, then the next.
+            db.execSQL("""UPDATE chats SET selected=1 WHERE number=COALESCE(
+                (SELECT max(number) FROM chats WHERE number<?), (SELECT min(number) FROM chats))""",
+                arrayOf(number))
+            db.execSQL("""INSERT INTO chats(conversation_id,draft,selected)
+                SELECT ?,'',1 WHERE NOT EXISTS(SELECT 1 FROM chats)""", arrayOf(UUID.randomUUID().toString()))
+        }
     }
 
     @Synchronized internal fun newChat() {
@@ -371,16 +393,35 @@ class VaultStore(val root: File) {
     }
 
     /** Reserve space for the assistant too. A crash after commit preserves the sent message exactly once. */
-    @Synchronized internal fun sendChatDraft(id: String, expected: String, commit: (() -> Unit) -> Unit) {
+    @Synchronized internal fun sendChatDraft(id: String, expected: String, commit: (() -> Unit) -> Unit): Long {
         require(expected.isNotBlank() && fits(expected, CHAT_INPUT_BYTES))
         val db = database()
+        var sequence = -1L
         fencedChatWrite(db, commit) {
             check(messageCount(db, id) <= CHAT_MAX_MESSAGES - 2)
             db.compileStatement("UPDATE chats SET draft='' WHERE conversation_id=? AND selected=1 AND draft=?").use {
                 it.bindString(1, id); it.bindString(2, expected)
                 check(it.executeUpdateDelete() == 1)
             }
-            db.execSQL("INSERT INTO messages(conversation_id,role,body) VALUES(?,'user',?)", arrayOf(id, expected))
+            db.compileStatement("INSERT INTO messages(conversation_id,role,body) VALUES(?,'user',?)").use {
+                it.bindString(1, id); it.bindString(2, expected)
+                sequence = it.executeInsert()
+                check(sequence != -1L)
+            }
+        }
+        return sequence
+    }
+
+    @Synchronized internal fun markEmptyTurn(id: String, sequence: Long, commit: (() -> Unit) -> Unit) {
+        val db = database()
+        fencedChatWrite(db, commit) {
+            db.compileStatement("""INSERT INTO empty_turns(message)
+                SELECT m.sequence FROM messages m JOIN chats c ON c.conversation_id=m.conversation_id
+                WHERE c.selected=1 AND c.conversation_id=? AND m.sequence=? AND m.role='user'
+                AND m.sequence=(SELECT max(sequence) FROM messages WHERE conversation_id=c.conversation_id)""").use {
+                it.bindString(1, id); it.bindLong(2, sequence)
+                check(it.executeInsert() == sequence)
+            }
         }
     }
 
@@ -693,7 +734,7 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3, 4, 5, 6, 7, 8, 9 -> Unit
+                3, 4, 5, 6, 7, 8, 9, 10 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -740,7 +781,16 @@ class VaultStore(val root: File) {
             signal.throwIfCanceled()
             db.version = 9
         }
-        verifySchema(db, versionEight + planningSchema)
+        val versionNine = versionEight + planningSchema
+        if (db.version == 9) tx(db) {
+            verifySchema(db, versionNine)
+            // Never infer why an old reply is missing. Only new, verified empty
+            // completions can opt a message into writer recall.
+            db.execSQL(EMPTY_TURNS)
+            signal.throwIfCanceled()
+            db.version = 10
+        }
+        verifySchema(db, versionNine + ("empty_turns" to EMPTY_TURNS))
         if (JournalIndex.needsRebuild(db, signal)) tx(db) {
             validateRecordLimits(db, signal)
             db.execSQL("DELETE FROM journal_order")
@@ -763,6 +813,12 @@ class VaultStore(val root: File) {
     }
 
     private fun validateRecordLimits(db: SQLiteDatabase, signal: CancellationSignal) {
+        if (db.version >= 10) {
+            db.rawQuery("""SELECT 1 FROM empty_turns e JOIN messages m ON m.sequence=e.message
+                WHERE m.role<>'user' LIMIT 1""", emptyArray<String>(), signal).use {
+                check(!it.moveToFirst()) { "Invalid empty turn" }
+            }
+        }
         // A syntactically valid, authenticated database must still obey the UI and allocation limits.
         val oversized = """
             SELECT 1 WHERE (SELECT count(*) FROM entries) > $MAX_ENTRIES
@@ -852,6 +908,7 @@ class VaultStore(val root: File) {
         // The library's default corruption handler deletes files. Preserve evidence and recovery options.
         private val PRESERVE_CORRUPTION = DatabaseErrorHandler { _, failure -> throw failure }
         private const val ENTRY_SCHEMA = "CREATE TABLE entries(id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL, modified INTEGER NOT NULL)"
+        private const val EMPTY_TURNS = "CREATE TABLE empty_turns(message INTEGER PRIMARY KEY REFERENCES messages(sequence) ON DELETE CASCADE)"
         private val SCHEMA = linkedMapOf(
             "entries" to ENTRY_SCHEMA,
             "drafts" to "CREATE TABLE drafts(slot INTEGER PRIMARY KEY CHECK(slot=1),body TEXT NOT NULL)",

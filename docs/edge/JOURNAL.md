@@ -2,7 +2,15 @@
 
 ## Test build and product scope
 
-Edge 0.4.6 (12) is an ARM64 owner test update. Journal remains the starting screen. The owner requested a private planner alongside conversation repairs, while model qualification and journal acceptance continue. Companion and Models 0.3.1 (5) keep their existing identities.
+Edge 0.4.7 (13) is an ARM64 owner test update. Back up the encrypted vault before upgrading. Schema 10 records the IDs of unsourced user turns that ended cleanly with no visible answer. The upgrade leaves old gaps unmarked because they may be cancelled or revoked turns. Companion and Models 0.3.1 (5) keep their existing identities.
+
+## 0.4.7 conversation checks
+
+- In Discuss open the chat number menu, choose **Delete conversation** and verify the chat number in the confirmation. **Keep chat** cancels. **Delete chat** removes the selected transcript, draft, reply metadata and one-chat grants. The previous chat opens if available, then the next. Deleting the only chat creates an empty one. Other conversations, planned items, journal entries and previously saved copies remain. Revoking an original entry can still invalidate its dependent copies. Previously exported backups can still contain the deleted conversation.
+- Test a correction after an empty model response. In this version an eligible unanswered statement can be quoted in response to a matching question. A stop, failed generation, journal-sourced attempt or app lock does not grant that eligibility. No placeholder assistant answer is inserted.
+- Ask what the assistant suggested when its previous reply contained no suggestion. Direct attribution questions use the last eligible reply verbatim. Edge declines to verify a missing or sourced reply from chat history. Ask for a new recommendation to check the regular generation path.
+- Share a fictional entry with several facts in the same passage. Ask about one event, follow up about its material, then ask for a specific label value. A single clear match can give a literal excerpt with its source. Test a revised value, then revoke the grant and confirm that linked replies disappear. Keep unrelated entries private throughout.
+- These lookups take place in Discuss. The synthetic model trial continues to measure generated answers separately. Literal lookups use short English patterns and may miss paraphrases or return a whole sentence. Review the citation when wording is ambiguous.
 
 ## 0.4.6 conversation checks
 

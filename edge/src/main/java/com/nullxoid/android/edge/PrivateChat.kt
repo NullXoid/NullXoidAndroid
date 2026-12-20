@@ -84,6 +84,18 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
     fun newChat() = navigate { it.newChat() }
     fun select(number: Long) = navigate { it.selectChat(number) }
 
+    fun deleteChat(id: String) {
+        val s = states.value
+        if (!canEnter() || vault.state.value.busy || s.page?.id != id ||
+            s.phase != ChatPhase.IDLE || !s.draftSaved) return
+        val ticket = synchronized(gate) { turn++; ++screen }
+        // Drop the old transcript even if reopening the next chat fails.
+        states.value = ChatView(phase = ChatPhase.LOADING)
+        load(0, "Conversation deleted.", refreshJournal = true) { db ->
+            db.deleteChat(id, fence(ticket))
+        }
+    }
+
     private fun navigate(change: (VaultStore) -> Unit) {
         val s = states.value
         if (!canEnter() || s.phase != ChatPhase.IDLE || !s.draftSaved) return
@@ -148,21 +160,30 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         val generation = synchronized(gate) { ++turn }
         states.value = s.copy(phase = ChatPhase.SENDING, stream = "", notice = "")
         var sent: ChatPage? = null
+        var sequence = -1L
         var refs = emptyList<Passage>()
         var eligible = emptyList<VaultMessage>()
         val signal = android.os.CancellationSignal()
         recallSignal = signal
         vault.withUnlockedStore({ db ->
-            db.sendChatDraft(page.id, s.draft, fence(ticket, generation))
+            sequence = db.sendChatDraft(page.id, s.draft, fence(ticket, generation))
             sent = db.chatPage()
             eligible = db.modelHistory(page.id)
-            refs = db.readJournal(signal) { it.recallForTurn(page.id, s.draft) }
+            if (!DiscussRecall.chatOnly(s.draft)) {
+                refs = db.readJournal(signal) { it.recallForTurn(page.id, s.draft) }
+            }
         }) { ok ->
             if (recallSignal === signal) recallSignal = null
             if (!live(ticket, generation)) return@withUnlockedStore
             val saved = sent
             if (!ok || saved == null) {
                 load(0, "Could not start this turn. Check the transcript and draft before retrying.")
+                return@withUnlockedStore
+            }
+            val direct = DiscussRecall.lookup(s.draft, saved.messages, eligible, refs)
+            if (direct != null) {
+                states.value = ChatView(saved, "", true, phase = ChatPhase.SAVING)
+                saveAnswer(saved.id, ticket, generation, refs, direct.text, direct.notice)
                 return@withUnlockedStore
             }
             val prompt = try {
@@ -178,12 +199,21 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
             states.value = ChatView(saved, "", true, phase = ChatPhase.GENERATING,
                 notice = if (refs.isEmpty()) "No journal passage used." else "Using ${refs.size} journal source(s).")
             val started = session.view().selected == selected.selected &&
-                session.runPrivate(prompt, listener(saved.id, ticket, generation, refs))
+                session.runPrivate(prompt, listener(saved.id, sequence, ticket, generation, refs))
             if (!started) load(0, "Message saved. The model was unavailable for a reply.")
         }
     }
 
-    private fun listener(id: String, ticket: Long, generation: Long, refs: List<Passage>) = object : InferenceSession.PrivateOutput {
+    private fun saveAnswer(id: String, ticket: Long, generation: Long, refs: List<Passage>, answer: String, notice: String) {
+        vault.withUnlockedStore({
+            it.saveChatAnswer(id, answer, refs, notice.contains("omitted"), notice.contains("limit"), fence(ticket, generation))
+        }) { ok ->
+            if (live(ticket, generation)) load(0, if (ok) notice else "The reply could not be saved.")
+        }
+    }
+
+    private fun listener(id: String, sequence: Long, ticket: Long, generation: Long, refs: List<Passage>) = object : InferenceSession.PrivateOutput {
+        @Volatile private var empty = false
         override fun changed(response: String) {
             synchronized(gate) {
                 if (live(ticket, generation)) states.value = states.value.copy(stream = response)
@@ -195,6 +225,7 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         }
 
         override fun emptyReply(retrying: Boolean) {
+            empty = !retrying
             notice(if (retrying) "The first attempt returned no text. One local retry."
                 else "The model returned no text. Try rephrasing or switching models.")
         }
@@ -205,16 +236,19 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
                 if (!live(ticket, generation)) return@post
                 val answer = states.value.stream
                 if (!completed || answer.isBlank()) {
-                    load(0, listOf(states.value.notice,"No completed reply was saved.").filter { it.isNotBlank() }.joinToString(" "))
+                    val message = listOf(states.value.notice, "No completed reply was saved.").filter { it.isNotBlank() }.joinToString(" ")
+                    if (empty && refs.isEmpty()) {
+                        states.value = states.value.copy(phase = ChatPhase.SAVING, stream = "")
+                        vault.withUnlockedStore({ it.markEmptyTurn(id, sequence, fence(ticket, generation)) }) { ok ->
+                            if (live(ticket, generation)) load(0, message + if (ok)
+                                " Your message is available for recall in this chat." else " Could not retain this message for recall.")
+                        }
+                    } else load(0, message)
                     return@post
                 }
                 val notice=states.value.notice
                 states.value = states.value.copy(phase = ChatPhase.SAVING)
-                vault.withUnlockedStore({ it.saveChatAnswer(id, answer, refs, notice.contains("omitted"), notice.contains("limit"), fence(ticket, generation)) }) { ok ->
-                    if (live(ticket, generation)) {
-                        load(0, if (ok) states.value.notice else "The reply could not be saved.")
-                    }
-                }
+                saveAnswer(id, ticket, generation, refs, answer, notice)
             }
         }
     }

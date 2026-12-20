@@ -260,7 +260,7 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
         private val common = setOf("a","an","the","i","me","my","we","is","it","in","on","to","of","at","what","when","was","did","do","you","and","for","with","about","journal","entry","remember","that")
         private fun terms(text: String) = word.findAll(text.lowercase(java.util.Locale.ROOT)).map { it.value }.filter { it !in common }.toSet()
         // Keep the literal SQL prefilter and the passage scorer aligned for regular past-tense verbs.
-        private fun recallTerms(text: String): Set<String> = buildSet {
+        internal fun recallTerms(text: String): Set<String> = buildSet {
             for (term in terms(text)) {
                 add(term)
                 if (term.length >= 6 && term.endsWith("ed") && term.all { it in 'a'..'z' }) {

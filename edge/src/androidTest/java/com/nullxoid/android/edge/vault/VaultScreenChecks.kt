@@ -104,6 +104,28 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         }
         if (chat != null) {
             instrument.runOnMainSync { controller.setTimeout(300) }
+            // Exercise both confirmation paths while the disposable vault has one chat.
+            rendered.choose("Discuss")
+            await("initial conversation", chat.ready)
+            val original = screenRead(controller) { it.chatPage() }
+            fun askDelete() {
+                await("conversation picker") { rendered.click("Chat ${original.number} ▾") }
+                await("delete conversation option") { rendered.click("Delete conversation") }
+                await("numbered confirmation") { rendered.visible("Delete Chat ${original.number}?") }
+            }
+            askDelete()
+            await("cancel deletion") { rendered.click("Keep chat") }
+            await("cancel closes dialog") { !rendered.visible("Keep chat") }
+            check(screenRead(controller) { it.chatPage() } == original)
+            askDelete()
+            await("confirm deletion") { rendered.click("Delete chat") }
+            await("fresh chat after deletion") {
+                chat.ready() && !controller.state.value.busy && screenRead(controller) {
+                    val fresh = it.chatPage()
+                    fresh.id != original.id && fresh.total == 0 && fresh.draft.isEmpty()
+                }
+            }
+            rendered.choose("Journal")
             val seeded = AtomicReference<Boolean?>()
             instrument.runOnMainSync {
                 controller.withUnlockedStore({ db ->

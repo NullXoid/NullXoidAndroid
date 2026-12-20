@@ -4,11 +4,11 @@ import com.nullxoid.android.edge.PrivatePrompt.Mode
 import com.nullxoid.android.edge.vault.JournalData
 import java.util.Locale
 
-/** Uses only the current chat's eligible complete pairs. Never looks up a journal or calendar item. */
+/** Uses eligible chat text only. Never looks up a journal or calendar item. */
 internal object ChatPrompts {
     private val writer = Regex("""\b(?:i|we)\s+(?:(?:just|previously|earlier|already)\s+)?(?:say|said|mention(?:ed)?|tell|told|wrote|write|describe[d]?|share[d]?|ask(?:ed)?|call(?:ed)?|use[d]?|pick(?:ed)?|choose|chose|decide[d]?|want(?:ed)?)\b""")
     private val recall = Regex("""\b(?:what|when|which|where|who|how|remind|recall|remember|repeat)\b""")
-    private val askingAboutReply = Regex("""\b(?:your (?:answer|reply|suggestion)|you (?:answer(?:ed)?|reply|wrote|said|suggest(?:ed)?|told|mean|recommend(?:ed)?|mention(?:ed)?|say))\b""")
+    private val askingAboutReply = Regex("""\b(?:your (?:previous |last |earlier )?(?:answer|reply|suggestion)|you (?:answered|replied|wrote|said|suggested|told|recommended|mentioned)|did you (?:just |previously |earlier )?(?:answer|reply|write|say|suggest|tell|recommend|mention))\b""")
     private val personal = Regex("""^(?:what|when|where|which|who|how (?:old|many|much))\b.*\b(?:my|our)\b""")
     private val reference = Regex("""\b(?:it|that|those|they|them|its|this)\b""")
     private val shortStatement = Regex("""^[^.!?\n]{1,64}[.!]?$""")
@@ -20,11 +20,14 @@ internal object ChatPrompts {
     private fun terms(text: String) = word.findAll(text.lowercase(Locale.ROOT)).map { it.value }
         .filter { it.length > 3 && it !in common }.toSet()
 
-    private fun writerQuote(pairs: List<PrivatePrompt.Pair>, query: String, omitted: Boolean): String? {
+    internal fun asksAboutReply(query: String): Boolean =
+        recall.containsMatchIn(query) && askingAboutReply.containsMatchIn(query)
+
+    internal fun writerQuote(statements: List<String>, query: String, omitted: Boolean): String? {
         if (!recall.containsMatchIn(query) || askingAboutReply.containsMatchIn(query)) return null
         val explicit = writer.containsMatchIn(query)
         val keys = terms(query)
-        val candidates = pairs.asReversed().map { it.user().trim() }
+        val candidates = statements.asReversed().map { it.trim() }
         // Prefer the latest matching statement, never promote an assistant guess to a fact.
         val match = candidates.firstOrNull { prior ->
             !prior.endsWith("?") && terms(prior).any { it in keys }
@@ -58,7 +61,7 @@ internal object ChatPrompts {
             return focused(Mode.ASSISTANT, "Text: ${escape(lastReply)}\nQuestion: $q\nAnswer:")
         }
         val candidates = if (writer.containsMatchIn(lower)) context.history else recent
-        val quote = writerQuote(candidates, lower, context.omittedHistory)
+        val quote = writerQuote(candidates.map { it.user() }, lower, context.omittedHistory)
         if (quote != null) {
             if (shortStatement.matches(quote) && quote.count { it == ' ' } < 5)
                 return focused(Mode.WRITER, "Text: ${escape(quote)}\nQuestion: $q\nAnswer:")

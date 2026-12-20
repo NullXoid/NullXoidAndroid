@@ -2,6 +2,12 @@
 
 ## Current release and development order
 
+**0.4.7 (13) · Owner test candidate**. [Conversation deletion and recall checks](JOURNAL.md#047-conversation-checks)
+
+Discuss can remove one confirmed conversation and quote eligible writer statements after empty replies. It uses direct evidence for focused journal questions and verifies attribution against the preceding reply. Schema 10 preserves existing records. The two catalog models and default context are unchanged.
+
+## Historical delivery · Conversation formatting 0.4.6
+
 **0.4.6 (12) · Owner test candidate**. [Signed package](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50623488544/artifacts/17365391570) · [Conversation checks](VERIFICATION.md#conversation-and-empty-reply-checks) · [Retest guide](JOURNAL.md#046-conversation-checks)
 
 The [0.4.5 S23 observations](VERIFICATION.md#conversation-and-empty-reply-checks) exposed a prompt-sensitive 270M empty reply and repeated off-topic answers in both models. In 0.4.6, Discuss selects eligible chat quotations for short recall questions and retries an empty generation once. The fixed trial records blank outcomes independently. No change to schema 9, sharing policy, model catalog or default context size. Only an explicit grant lets the model use a journal entry. Keep both models experimental. Next, assess broader unscripted dialogue, ambiguous references and access-limit answers before changing the default or introducing a model.

@@ -30,6 +30,7 @@ private val disposableContext get() = InstrumentationRegistry.getInstrumentation
 }
 
 private fun dropPlanningSchema(db: SQLiteDatabase) {
+    db.execSQL("DROP TABLE empty_turns")
     db.execSQL("DROP TABLE source_parts")
     db.execSQL("DROP TABLE plans")
 }
@@ -136,7 +137,7 @@ private fun seedBrowsingJournal(store: VaultStore, key: ByteArray, count: Int) {
     require(count in 1..5000)
     store.chatPage() // keep a selected chat when the fixture adds conversation-only grants
     fixtureDb(store, key) { db ->
-        check(db.version == 9)
+        check(db.version == 10)
         db.beginTransaction()
         try {
             for (i in 0 until count) {
@@ -193,6 +194,86 @@ class JournalBrowsingChecks {
     private fun rejects(block: () -> Unit) {
         try { block() } catch (_: Exception) { return }
         throw AssertionError("Invalid operation was accepted")
+    }
+
+    @Test fun chatDeletionAndEmptyTurns() = withStore("conversation") { store, key ->
+        val first = store.chatPage()
+        fun send(id: String, text: String): Long {
+            store.chatDraft(id, text) { it() }
+            return store.sendChatDraft(id, text) { it() }
+        }
+        send(first.id, "Old gap")
+        store.chatDraft(first.id, "Leave my draft alone") { it() }
+        // Reopen the exact v9 layout. Older missing assistant rows have no reliable reason.
+        store.close()
+        fixtureDb(store, key) { db ->
+            db.execSQL("DROP TABLE empty_turns")
+            db.version = 9
+        }
+        store.open(key)
+        check(store.chatPage().draft == "Leave my draft alone")
+        store.newChat()
+        val middle = store.chatPage()
+        val chat = middle.id
+        val entry = store.commitEntry(null, "I finished a cedar bridge.", "Workshop")
+        send(chat, "My room number is 21.")
+        store.saveChatAnswer(chat, "Okay!") { it() }
+        val stopped = send(chat, "The cancelled text")
+        rejects { store.markEmptyTurn(chat, stopped) { error("locked") } }
+        val correction = send(chat, "My room number is now 47.")
+        rejects { store.markEmptyTurn(chat, stopped) { it() } }
+        store.markEmptyTurn(chat, correction) { it() }
+        store.close()
+        store.open(key)
+        val q = "What is my room number?"
+        send(chat, q)
+        val eligible = store.modelHistory(chat)
+        check(eligible.map { it.body } == listOf("My room number is 21.", "Okay!", "My room number is now 47.", q))
+        val answer = com.nullxoid.android.edge.DiscussRecall.lookup(q, store.chatPage().messages, eligible, emptyList())
+        check(answer != null && "47" in answer.text && "21" !in answer.text)
+        store.saveChatAnswer(chat, answer.text) { it() }
+        store.journalWrite { it.grant(chat, entry) }
+        send(chat, "What did I finish?")
+        val refs = store.readJournal { it.recallForTurn(chat, "What did I finish?") }
+        check(refs.single().id == entry)
+        store.saveChatAnswer(chat, "A bridge.", refs, omitted = true) { it() }
+        store.saveAnswerAsEntry(chat, store.chatPage().messages.last())
+        store.chatDraft(chat, "Unsaved idea") { it() }
+        val before = store.chatPage()
+        rejects { store.deleteChat(chat) { error("locked") } }
+        check(store.chatPage() == before)
+        store.newChat()
+        val last = store.chatPage()
+        send(last.id, "Only in the last chat")
+        rejects { store.deleteChat(chat) { it() } }
+        check(store.modelHistory(last.id).single().body == "Only in the last chat")
+        store.selectChat(middle.number)
+        store.deleteChat(chat) { it() }
+        check(store.chatPage().let { it.id == first.id && it.draft == "Leave my draft alone" && it.next == last.number })
+        check(store.messages(chat).isEmpty() && store.messages(last.id) == listOf("Only in the last chat"))
+        check(store.entry(entry)?.conversations?.isEmpty() == true)
+        check(store.entries().any { it.body == "A bridge." })
+        rejects { store.selectChat(middle.number) }
+        rejects { store.deleteChat(chat) { it() } }
+        rejects { store.saveChatAnswer(chat, "Late reply") { it() } }
+        send(first.id, "What came before?")
+        check(store.modelHistory(first.id).single().body == "What came before?")
+        store.deleteChat(first.id) { it() }
+        check(store.chatPage().id == last.id)
+        store.deleteChat(last.id) { it() }
+        val fresh = store.chatPage()
+        check(fresh.id !in listOf(first.id, chat, last.id) && fresh.total == 0 && fresh.draft.isEmpty())
+        store.close()
+        fixtureDb(store, key) { db ->
+            check(db.version == 10)
+            for (table in listOf("messages", "empty_turns", "grants", "sources", "source_parts", "reply_status")) {
+                db.rawQuery("SELECT 1 FROM $table LIMIT 1", emptyArray<String>()).use { check(!it.moveToFirst()) }
+            }
+        }
+        store.open(key)
+        check(store.chatPage() == fresh && store.entries().size == 2)
+        store.commitEntry(entry, "I finished a maple bridge.", "Workshop")
+        check(store.entries().single().id == entry) // Saved copy remains linked to its original.
     }
 
     @Test fun privatePlanningAndRecall() = withStore("planner") { store, key ->
@@ -592,7 +673,7 @@ class JournalBrowsingChecks {
         }
         store.open(key)
         check(store.query { it.summary(browseFixtureId(42))?.sortKey } == "winter trail notebook")
-        fixtureDb(store, key) { check(it.version == 9) }
+        fixtureDb(store, key) { check(it.version == 10) }
 
         val signal = CancellationSignal().apply { cancel() }
         rejects { store.browse(signal) { it.page(all,0) } }
