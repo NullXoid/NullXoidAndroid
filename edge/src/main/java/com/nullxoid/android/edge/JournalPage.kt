@@ -177,9 +177,12 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
         val metrics by edge.turnMetrics.collectAsState()
         Text("CPU context trials",style=MaterialTheme.typography.titleMedium)
         Text("Unload the model to change the next load. Run the same sample for each size.")
+        val selected = ModelStore.CATALOG.find { edge.store.file(it) == status?.selected }
+        val effective = selected?.effectiveProfile(profile) ?: profile
+        if (effective != profile) Text("Using ${effective.title} for this model. Your preferred profile stays ${profile.title}.")
         for(item in ContextProfile.entries) {
             TextButton(enabled=status?.phase==InferenceSession.Phase.EMPTY,onClick={edge.setContext(item);profile=item}) {
-                Text((if(item==profile) "✓ " else "")+item.title+" · ${item.context} context / ${item.output} output")
+                Text((if(item==effective) "✓ " else "")+item.title+" · ${item.context} context / ${item.output} output")
             }
         }
         val trial by edge.trial.state.collectAsState()

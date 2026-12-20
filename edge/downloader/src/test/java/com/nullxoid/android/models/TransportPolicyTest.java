@@ -14,6 +14,18 @@ public final class TransportPolicyTest {
     private static final ModelCatalog.Artifact MODEL = ModelCatalog.MODELS.get(0);
     private static final String CDN = "https://cas-bridge.xethub.hf.co/xet-bridge-us/opaque?sig=synthetic";
 
+    @Test public void catalogIncludesBothNewArtifactsAndStoresLargeFileSizesAsLongs() {
+        assertEquals(2, ModelCatalog.VERSION);
+        assertEquals(4, ModelCatalog.MODELS.size());
+        assertEquals(2481831936L, ModelCatalog.byId("gemma-4-e2b-it").bytes);
+        assertEquals(977184032L, ModelCatalog.byId("qwen3-1-7b-int4").bytes);
+        for (ModelCatalog.Artifact item : ModelCatalog.MODELS) {
+            assertSame(item, ModelCatalog.byDigest(item.sha256));
+            assertTrue(PinnedTransport.allowed(PinnedTransport.origin(item), item));
+            assertEquals(item.bytes, new TransferStore.Spec(item.bytes, item.sha256).bytes);
+        }
+    }
+
     @Test public void immutablePublisherPathAndOnlyExplicitHttpsHostsAreAllowed() {
         assertTrue(PinnedTransport.allowed(PinnedTransport.origin(MODEL), MODEL));
         assertTrue(PinnedTransport.allowed(URI.create(CDN), MODEL));

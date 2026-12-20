@@ -13,7 +13,7 @@ android {
         applicationId = "com.nullxoid.android.edge"
         minSdk = 31
         targetSdk = 36
-        versionCode = 13
+        versionCode = 14
         versionName = "0.4.7"
         manifestPlaceholders["modelsPackage"] = "com.nullxoid.android.models"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

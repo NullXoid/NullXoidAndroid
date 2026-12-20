@@ -217,7 +217,17 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
             val selected = edge.store.file(model) == state.selected
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(model.title, style = MaterialTheme.typography.titleMedium)
-                Text(if (model==ModelStore.CATALOG[0]) "Experimental · topic changes can be unreliable" else "Experimental · candidate for everyday use")
+                Text(when (model.id) {
+                    GEMMA_4_E2B -> "Experimental · 1,024 tokens minimum · text only"
+                    QWEN_3_INT4 -> "Experimental · 1,024 tokens minimum · thinking off"
+                    "gemma-3-270m-q8" -> "Experimental · topic changes can be unreliable"
+                    else -> "Experimental · candidate for everyday use"
+                })
+                if (selected) {
+                    val active = model.effectiveProfile(edge.contextProfile)
+                    Text("${active.title} · ${active.context} context / ${active.output} output",
+                        style = MaterialTheme.typography.labelMedium)
+                }
                 Text("${model.filename} · ${model.bytes / 1_000_000} MB")
                 when {
                     models.copying == model.sha256 -> {

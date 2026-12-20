@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": 1,
+  "catalogVersion": 2,
   "models": [
     {
       "id": "gemma-3-270m-q8",
@@ -22,6 +22,28 @@
       "bytes": 584417280,
       "sha256": "1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be",
       "license": "gemma",
+      "backend": "cpu"
+    },
+    {
+      "id": "gemma-4-e2b-it",
+      "title": "Gemma 4 E2B · Mobile",
+      "repository": "litert-community/gemma-4-E2B-it-litert-lm",
+      "revision": "c6a1202a829ddd234650c1adaebfa7215c935c8b",
+      "filename": "gemma-4-E2B-it.litertlm",
+      "bytes": 2481831936,
+      "sha256": "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415",
+      "license": "apache-2.0",
+      "backend": "cpu"
+    },
+    {
+      "id": "qwen3-1-7b-int4",
+      "title": "Qwen3 1.7B · INT4",
+      "repository": "litert-community/Qwen3-1.7B",
+      "revision": "3e71fdc616e563401dead2e0992fbf39c79390f6",
+      "filename": "Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm",
+      "bytes": 977184032,
+      "sha256": "2a72330b504a6596d53a2c00923c57173b10f1b83e6a541213ffec08d1fc5de8",
+      "license": "apache-2.0",
       "backend": "cpu"
     }
   ]

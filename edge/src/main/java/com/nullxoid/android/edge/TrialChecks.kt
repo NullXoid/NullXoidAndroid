@@ -25,7 +25,14 @@ internal object TrialChecks {
     }
 
     fun renderedInOrder(text: String, request: PrivatePrompt): Boolean {
-        // Catalog Gemma templates prefix the first user message with the system instruction.
+        // Gemma 3 folds the instruction into the first user turn. Gemma 4 and
+        // Qwen3 give it a separate system turn before the first user message.
+        val (user, assistant) = when {
+            "<|turn>user" in text -> "<|turn>user" to "<|turn>model"
+            "<|im_start|>user" in text -> "<|im_start|>user" to "<|im_start|>assistant"
+            "<start_of_turn>user" in text -> "<start_of_turn>user" to "<start_of_turn>model"
+            else -> return false
+        }
         var offset = 0
         fun consume(token: String): Boolean {
             val pos = text.indexOf(token, offset)
@@ -33,12 +40,15 @@ internal object TrialChecks {
             offset = pos + token.length
             return true
         }
+        val folded = user == "<start_of_turn>user"
+        if (folded && !consume(user)) return false
         if (request.instruction.isNotEmpty() && !consume(request.instruction)) return false
+        if (!folded && !consume(user)) return false
         for (pair in request.history) {
-            if (!consume(pair.user().trim()) || !consume("<start_of_turn>model") ||
-                !consume(pair.model().trim()) || !consume("<start_of_turn>user")) return false
+            if (!consume(pair.user().trim()) || !consume(assistant) ||
+                !consume(pair.model().trim()) || !consume(user)) return false
         }
-        return consume(request.question) && consume("<start_of_turn>model") &&
+        return consume(request.question) && consume(assistant) &&
             text.indexOf(request.question) == text.lastIndexOf(request.question)
     }
 }

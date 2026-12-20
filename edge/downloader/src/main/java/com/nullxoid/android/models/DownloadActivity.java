@@ -258,7 +258,10 @@ public final class DownloadActivity extends Activity {
         handoff.setVisibility(!busy && recipient != null && complete ? View.VISIBLE : View.GONE);
     }
     private void refresh() {
-        browserHelp.setText("Use the browser where you accepted the model agreement. After it saves " + selected.filename
+        String help = selected.license.equals("apache-2.0")
+                ? "No sign-in is required for this public file. "
+                : "Use the browser where you accepted the model agreement. ";
+        browserHelp.setText(help + "After your browser saves " + selected.filename
                 + ", return here and choose the file from Downloads.");
         detail.setText(selected.title + "\n" + size(selected.bytes) + " download  ·  " + selected.license
                 + " license\n" + size(2 * selected.bytes + TransferStore.FREE_RESERVE)

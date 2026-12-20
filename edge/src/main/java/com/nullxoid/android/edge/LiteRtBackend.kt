@@ -12,6 +12,14 @@ internal enum class ContextProfile(val title: String, val context: Int, val outp
     BALANCED("Balanced", 2048, 512), EXTENDED("Extended", 4096, 1024)
 }
 
+// Settings retain the user's preference. Apply the tested floor only to this load.
+internal const val GEMMA_4_E2B = "gemma-4-e2b-it"
+internal const val QWEN_3_INT4 = "qwen3-1-7b-int4"
+internal fun ModelStore.Model.effectiveProfile(requested: ContextProfile) = when (id) {
+    GEMMA_4_E2B, QWEN_3_INT4 -> maxOf(requested, ContextProfile.CONSERVATIVE)
+    else -> requested
+}
+
 /** Only numeric diagnostics are retained and only while the vault is visible. */
 internal data class TurnMetrics(val profile: ContextProfile, val input: Int, val output: Int, val actualContext: Int,
     val firstMs: Long?, val elapsedMs: Long, val endPssKiB: Int,
@@ -23,7 +31,8 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
     override fun open(model: File): InferenceSession.Engine {
         val identity = ModelStore.CATALOG.single { store.file(it) == model }
         store.verifyInstalled(identity)
-        val chosen = profile()
+        val chosen = identity.effectiveProfile(profile())
+        val qwen = identity.id == QWEN_3_INT4
         Engine.setNativeMinLogSeverity(LogSeverity.FATAL)
         ExperimentalFlags.enableBenchmark = true
         val native = Engine(EngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(),
@@ -42,6 +51,9 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
                 fun config(rows: List<Message>, prefill: Boolean) = ConversationConfig(
                     systemInstruction = request?.instruction?.takeIf { it.isNotEmpty() }?.let { Contents.of(it) },
                     initialMessages = rows, prefillPrefaceOnInit = prefill,
+                    // Use the same non-thinking template for counting and decoding.
+                    extraContext = if (qwen) mapOf("enable_thinking" to false) else emptyMap(),
+                    thinkingConfig = if (qwen) ThinkingConfig(enableThinking = false) else null,
                     maxOutputToken = chosen.output, automaticToolCalling = false)
                 if (request != null) {
                     val before = history.size

@@ -7,7 +7,7 @@ set -euo pipefail
 previous=$1
 candidate=$2
 package=com.nullxoid.android.edge
-prior_digest=f239a5413afbef48dc631822a685bc57889e6ebfff7f0316818a2f8e04ea98eb
+prior_digest=5f060ad8d2dec80e4296bc61d2ab4f0a2bf000dabcd5ab5c0e9a498cbd7e56ce
 [[ "$(sha256sum "$previous" | cut -d' ' -f1)" == "$prior_digest" ]]
 [[ -z "$(adb shell pm list packages "$package" | tr -d '\r')" ]]
 abis=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')
@@ -28,7 +28,7 @@ for release in "$previous" "$candidate"; do
 done
 adb install "$previous"
 uid_before=$(read_identity)
-[[ "$uid_before" =~ ^package:com\.nullxoid\.android\.edge[[:space:]]uid:[0-9]+$ && "$(read_version)" == 12 ]]
+[[ "$uid_before" =~ ^package:com\.nullxoid\.android\.edge[[:space:]]uid:[0-9]+$ && "$(read_version)" == 13 ]]
 adb install -r "$candidate"
-[[ "$(read_identity)" == "$uid_before" && "$(read_version)" == 13 ]]
-echo "PASS Android package manager: original owner-signed 0.4.6 updated in place and retained its UID (version code 12 to $(read_version))." | tee -a "$GITHUB_STEP_SUMMARY"
+[[ "$(read_identity)" == "$uid_before" && "$(read_version)" == 14 ]]
+echo "PASS Android package manager: original owner-signed 0.4.7 updated in place and retained its UID (version code 13 to $(read_version))." | tee -a "$GITHUB_STEP_SUMMARY"

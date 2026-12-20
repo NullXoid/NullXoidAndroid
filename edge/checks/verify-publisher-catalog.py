@@ -18,7 +18,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 def verify(model, opener):
     repo, revision = model["repository"], model["revision"]
-    if not re.fullmatch(r"litert-community/[A-Za-z0-9_-]+", repo):
+    if not re.fullmatch(r"litert-community/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*", repo):
         raise ValueError("Unrecognized publisher or repository")
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError(f"Expected a full commit SHA for {repo}")

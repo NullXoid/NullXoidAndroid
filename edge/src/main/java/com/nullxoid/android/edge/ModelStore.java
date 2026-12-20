@@ -28,15 +28,21 @@ public final class ModelStore {
     }
 
     public static final class Model {
+        public final String id;
         public final String title;
         public final String filename;
         public final long bytes;
         public final String sha256;
 
         Model(String title, String filename, long bytes, String sha256) {
+            this("", title, filename, bytes, sha256);
+        }
+
+        private Model(String id, String title, String filename, long bytes, String sha256) {
             if (bytes <= 0 || !sha256.matches("[0-9a-f]{64}")) {
                 throw new IllegalArgumentException("Invalid catalog identity");
             }
+            this.id = id;
             this.title = title;
             this.filename = filename;
             this.bytes = bytes;
@@ -48,7 +54,7 @@ public final class ModelStore {
     static {
         List<Model> models = new ArrayList<>();
         for (ModelCatalog.Artifact artifact : ModelCatalog.MODELS) {
-            models.add(new Model(artifact.title, artifact.filename, artifact.bytes, artifact.sha256));
+            models.add(new Model(artifact.id, artifact.title, artifact.filename, artifact.bytes, artifact.sha256));
         }
         CATALOG = Collections.unmodifiableList(models);
     }
