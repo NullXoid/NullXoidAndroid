@@ -3,6 +3,7 @@ package com.nullxoid.android.edge.vault
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
@@ -54,8 +55,21 @@ internal fun captureSyntheticScreen(activity: EdgeActivity, name: String) {
             // The soft keyboard belongs to Android. Add only the visible IME intersection
             // during synthetic writing, never a credential prompt, system bar or raw screenshot.
             val ui = instrumentation.uiAutomation
-            val ime = ui.windows.first { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-            check(keyboard.intersect(Rect().also(ime::getBoundsInScreen)))
+            // Insets can precede publication of the IME accessibility window on a busy emulator.
+            // Require a visible, overlapping IME before capture, even after a delayed transition.
+            val deadline = SystemClock.elapsedRealtime() + 5000
+            while (true) {
+                val match = ui.windows.firstOrNull { window ->
+                    window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                        Rect.intersects(keyboard, Rect().also(window::getBoundsInScreen))
+                }
+                if (match != null) {
+                    check(keyboard.intersect(Rect().also(match::getBoundsInScreen)))
+                    break
+                }
+                check(SystemClock.elapsedRealtime() < deadline) { "No visible keyboard window for synthetic capture" }
+                SystemClock.sleep(80)
+            }
             val display = checkNotNull(ui.takeScreenshot())
             try {
                 check(keyboard.intersect(0, 0, display.width, display.height))

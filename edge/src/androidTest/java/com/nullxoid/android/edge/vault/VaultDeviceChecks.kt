@@ -161,7 +161,8 @@ class VaultDeviceChecks {
             if (version < 5) check(store.entries().all { !it.recall && it.date>0 })
 
             store.close()
-            check(schemaVersion() == 8 && store.wrappedKey().contentEquals(wrapped))
+            check(schemaVersion() == 9) { "Upgrade did not reach the planner schema" }
+            check(store.wrappedKey().contentEquals(wrapped)) { "Upgrade changed the vault wrapper" }
             check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
             open(store, ring)
             checkV2Records(store, content)
