@@ -1,5 +1,17 @@
 # Edge vault and model checkpoint evidence
 
+## Private planner and conversation recall
+
+[Edge 0.4.5 (11)](https://github.com/NullXoid/NullXoidAndroid/commit/53f042b85b3715ee065448fe519639deb9084236) · [Owner-signed APK archive](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50613955744/artifacts/17361476308) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50613955744) · [Retest guide](JOURNAL.md#045-acceptance-additions)
+
+Identify this build by the SHA-256 of **NullXoidEdge.apk** inside the archive, `202212be7221c6cbb1e4608f83c33060ba80f14ba14e271f6e53db54b3fa42b1`. The earlier layout also used code 11 and is superseded. The signed ARM64 app verified locally under APK signature scheme v3 with the existing [owner certificate](SIGNING.md). The package check found only biometric and app-specific receiver permissions. The separate Models APK stays at 0.3.1.
+
+The initial [verification](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50611009230) exposed an old schema 8 expectation after the migration to schema 9 and a race between keyboard insets and accessibility window publication. The [test corrections](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50612431090) retained the wrapper check, required schema 9 and waited for a matching visible keyboard. All 15 jobs passed on that revision. At 145% text size the calendar still needed sideways scrolling on the test phone. The final change fits seven days in 336 dp or more and tests the first seven dates together.
+
+All 15 jobs passed on the final revision. The 46 local JVM tests passed across Edge and Models. Android's package manager updated the original owner-signed 0.4.4 in place and retained the app UID. The emulator suite passed private planning and recall, permission changes, model isolation, draft preservation and recovery of a 5,000-entry encrypted journal. The [standard layout](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50613955744/artifacts/17361607687) and [145% text layout](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50613955744/artifacts/17361203267) both passed the seven-day visibility check in both themes.
+
+The Android checks use disposable installations and synthetic entries. Model weights stay on the owner device. The S23 results on 0.4.4 remain baseline observations. Answer accuracy, multi-turn behavior with installed weights and the owner's vault update on 0.4.5 await the physical retest.
+
 ## Launcher icon
 
 [Edge 0.4.4 (10)](https://github.com/NullXoid/NullXoidAndroid/commit/ab224e6f4392c62f56dac7a59eb8ef795f1b0d3d) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/artifacts/17274239304) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585)

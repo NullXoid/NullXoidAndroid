@@ -2,6 +2,8 @@
 
 ## Current release and development order
 
+The [verified 0.4.5 build](VERIFICATION.md#private-planner-and-conversation-recall) passed all 15 jobs including the in-place update from 0.4.4 on a disposable emulator. Use the [signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50613955744/artifacts/17361476308) from this run. The final APK SHA-256 is `202212be7221c6cbb1e4608f83c33060ba80f14ba14e271f6e53db54b3fa42b1`.
+
 **0.4.5 (11) · Owner test candidate**. The owner brought private scheduling forward. [Calendar and activities](JOURNAL.md#calendar-and-activities) live inside the offline vault. The same update restores eligible history across citations, rechecks passage links and separates model trial answer checks from native completion. Schema 9 migrates in place. Keep both models experimental and retain the Prototype default. External calendars, reminders and automated actions remain out of scope.
 
 The 0.4.4 S23 run completed all 40 primary synthetic turns. Neither model recovered cedar across the four profiles. In the journal tests, sharing returned the intended source, but the same-chat answer missed the marker. Fresh chats with future recall returned the correct marker and the edited value. These observations predate the fix. Repeat the [0.4.5 checks](JOURNAL.md#045-acceptance-additions) before qualifying a model.
