@@ -2,6 +2,12 @@
 
 ## Current release and development order
 
+**0.4.5 (11) · Owner test candidate**. The owner brought private scheduling forward. [Calendar and activities](JOURNAL.md#calendar-and-activities) live inside the offline vault. The same update restores eligible history across citations, rechecks passage links and separates model trial answer checks from native completion. Schema 9 migrates in place. Keep both models experimental and retain the Prototype default. External calendars, reminders and automated actions remain out of scope.
+
+The 0.4.4 S23 run completed all 40 primary synthetic turns. Neither model recovered cedar across the four profiles. In the journal tests, sharing returned the intended source, but the same-chat answer missed the marker. Fresh chats with future recall returned the correct marker and the edited value. These observations predate the fix. Repeat the [0.4.5 checks](JOURNAL.md#045-acceptance-additions) before qualifying a model.
+
+## Historical delivery · Launcher 0.4.4
+
 | Checkpoint | State | Evidence or next decision |
 | --- | --- | --- |
 | Launcher icon | Edge 0.4.4 (10), owner test channel. Artwork approved December 18, 2026 | APK SHA-256 `2b5125b2bb7fd12d70b55d9cb34a3e54e59b90a21ba12039f53a115c465cb68e`. [Source](https://github.com/NullXoid/NullXoidAndroid/commit/ab224e6f4392c62f56dac7a59eb8ef795f1b0d3d) · [Signed files](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50406708585/artifacts/17274239304) |
@@ -35,7 +41,7 @@ The owner-signed Edge 0.4.0 (6) APK comes from `a1c4c42a2a4a5ae074780f390c4cb4e0
 
 The owner confirmed vault creation, restoration, locking, unlocking, journal creation, editing, deletion, local generation and manual import on the phone. The previously accepted prototype remains a separate owner-reported result. On 270M the owner observed repeated answers, missed topic changes and role echoes. On 1B the owner saw better conversation as well as repeated questions, topic loss, unsupported app/storage claims, unclear identity, an apparently incomplete answer and raw Markdown. The prior app had no journal retrieval. The owner did not report numerical performance, a complete browser-to-Edge 1B transfer, or a new airplane-mode 1B acceptance result.
 
-The active release is the private, journal-first M4 described in [Journal Edition](JOURNAL.md). The milestone foundation is a user-confirmed star. Calendar follows first-release acceptance. Earlier milestone entries below retain their original implementation and evidence dates.
+The private journal remains the main release focus. Calendar entered owner testing with 0.4.5. Earlier milestone entries below retain their original implementation and evidence dates.
 
 ## Owner acceptance · December 13, 2026
 

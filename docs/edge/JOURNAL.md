@@ -2,7 +2,20 @@
 
 ## Test build and product scope
 
-Edge 0.4.4 (10) is an ARM64 test update on the existing owner-signed installation. M4 puts writing first, followed by Discuss, user-controlled recall, and milestones. Calendar and planning follow acceptance of the first journal release. Companion and the separately installed Models 0.3.1 (5) keep their existing Android identities.
+Edge 0.4.5 (11) is an ARM64 owner test update. Journal remains the starting screen. The owner requested a private planner alongside conversation repairs, while model qualification and journal acceptance continue. Companion and Models 0.3.1 (5) keep their existing identities.
+
+## Calendar and activities
+
+Open **Screens → Calendar** with the vault unlocked. Choose a month and day, or tap **Today**. A dot marks dates with plans. Scroll across the month on narrow screens and down for the daily agenda. Choose **Add activity** or **Add task**, give it a title and optionally enter start and end times and notes. Use **Change date** and **Use date** to move it. Tap **Save plan** before locking. Unsaved edits stay on the open screen only. Use **Done**, **Reopen**, **Edit** or **Delete** on a saved item. Deletion requires confirmation.
+
+These are local dates with optional same-day times in 24-hour format. An untimed task can be completed at any time. Activities without times occupy the day. Traveling keeps the displayed time. The calendar supports 1900–2100 with up to 100 items per day and 20,000 total. No system calendar permission, alarms, external sync, background service or model access is involved. Only an explicit action in Calendar changes an item. Saved plans travel with the encrypted vault backup.
+
+### 0.4.5 acceptance additions
+
+- Back up an existing vault and keep the recovery code separately. After updating, check the journal, drafts, chat history, milestones, model files and permissions.
+- Add an activity with times and an untimed task, move one across a month boundary, mark done, reopen, lock, unlock and confirm persistence. Cancel a deletion before confirming it. Rehearse restore only on a disposable installation.
+- Use a fictional long entry with the cedar bridge near the end. Discuss it and ask “What material was it?” Verify the selected passage, a previous unrelated exchange and a topic change. Repeat after edit, revocation and in a second chat.
+- Repeat the five-question trial for both models and all four context profiles. Compare the rendered order, retained pairs and generation prefill with the counting session. Grade each answer manually. Automatic matches use simple English wording checks and may misclassify answers.
 
 ## Launcher icon
 
@@ -54,6 +67,8 @@ A new entry starts with **Keep private**. The writer can search their entire unl
 - **Allow future recall** permits lexical matching across conversations. Edge ranks bounded passages using words in the question, title and passage. At most two passages are supplied. Morphology, conceptual similarity and multilingual segmentation can reduce recall.
 - **Keep private** withdraws future and conversation grants. **End sharing** closes the single-entry discussion scope. Source buttons display the actual entries supplied to the model. A source button opens the original for inspection. The model cannot issue permissions or create a link by inventing an identifier.
 - Editing, withdrawing permission or deleting an original invalidates affected generated replies, subsequent assistant turns and dependent saved copies. Explicitly editing a saved reply makes it the writer's independent entry. Earlier sourced answers are excluded from subsequent implicit history. User-written messages stay in their originating conversation.
+
+The app skips a sourced exchange and continues to older complete, eligible pairs. A short English follow-up to one source can reuse the same passage after a fresh check of chat scope, permission and revision. Source links created before 0.4.5 use the previous user question within the original entry. Multiple sources do not resolve to a guessed subject. Name the entry or repeat a distinguishing word when needed. A title match alone cannot select an arbitrary part of a long entry. Newly supplied evidence displaces an earlier answer to the same question. The transcript remains available subject to the existing correction and revocation rules.
 - **Mark as a milestone** requires a title and confirmation. The star retains its identifier across edits, links to the original and disappears when undone or its original is deleted. Settings offers Quiet, Gentle and Celebratory feedback, a reduced-motion choice and light, dark or system appearance. Sound is off.
 
 In **Settings → Vault and recovery**, choose **Create encrypted backup**, select a private destination, record the recovery key separately, and verify it to finish export. A local save or a star does not refresh an older external archive. To rehearse recovery, use synthetic entries and a separate Android installation with a secure device lock. Choose **Restore encrypted backup**, select the archive, enter its recovery key, and use that installation's device authentication. Verify the original, draft, star, grants and preferences. Existing-vault replacement requires explicit confirmation. Keep the owner's phone and its only copy intact.
@@ -113,4 +128,4 @@ Use synthetic content. Record Android version, model, context profile and outcom
 
 The [current release and development order](PROGRESS.md#current-release-and-development-order) tracks owner acceptance separately from automated checks.
 
-After owner acceptance and model qualification, design calendar and planning with tasks, opt-in reminders, selected-calendar access, custom schedules and overnight activity. Determine local versus external calendar authority during that milestone. Later extensions retain opt-in voice, media and broader automation. Personal Universe begins with the stable private milestone source and star. Future constellations, project planets, chapters, retrospectives, timeline replay and optional cosmetic or companion features remain on the roadmap. Access and earned accomplishments never depend on continued engagement.
+Later planning work includes opt-in reminders, recurring schedules and overnight activities. External calendar access remains off. Later extensions retain opt-in voice, media and broader automation. Personal Universe begins with the stable private milestone source and star. Future constellations, project planets, chapters, retrospectives, timeline replay and optional cosmetic or companion features remain on the roadmap. Access and earned accomplishments never depend on continued engagement.

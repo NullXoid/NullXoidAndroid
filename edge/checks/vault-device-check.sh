@@ -330,7 +330,7 @@ if not passed:
               "sample journal rendered","open synthetic source","open original words","back to journal","sample chat rendered",
               "private search ready","return to journal list","new entry action",
               "note draft retained on return", "lock from screen picker", "locked chat and dismissed picker",
-              *(f"{action} {page}" for action in ("destination", "screen choice") for page in ("Journal", "Discuss", "Search", "Settings")))
+              *(f"{action} {page}" for action in ("destination", "screen choice") for page in ("Journal", "Discuss", "Search", "Calendar", "Settings")))
     for stage in re.findall(r"Timed out waiting for (browse [A-Za-z0-9 ]{1,48}|off-page draft [a-z ]{1,20})", output):
         print("Synthetic browsing stage:", stage)
     for label in labels:
@@ -370,7 +370,7 @@ run_ui_check() {
     mkdir -p build/journal-screens
     for screen in journal menu editor editor-ime discuss composer-ime history titles search milestone-day fast-scroll \
         alternate-journal alternate-menu alternate-editor alternate-editor-ime alternate-discuss alternate-composer-ime \
-        alternate-fast-scroll locked confirmed; do
+        calendar alternate-calendar alternate-fast-scroll locked confirmed; do
       if ad shell run-as "$app" test -s "files/screens/$screen.png"; then
         ad exec-out run-as "$app" cat "files/screens/$screen.png" > "build/journal-screens/$screen.png"
       else
@@ -443,7 +443,7 @@ fi
 if [[ "$suite" == browsing ]]; then
   install_pair
   checks=com.nullxoid.android.edge.vault.JournalBrowsingChecks
-  for test in largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
+  for test in privatePlanningAndRecall largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
     independent_check "$test"
   done
   [[ ${#failures[@]} == 0 ]]

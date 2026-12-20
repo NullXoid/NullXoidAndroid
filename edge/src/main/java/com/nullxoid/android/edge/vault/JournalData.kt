@@ -8,7 +8,7 @@ data class Star(val id: String, val title: String, val day: Long, val descriptio
 data class Outline(val text: String, val covered: Int, val total: Int, val accepted: Boolean)
 data class VaultEntry(val id: String, val body: String, val title: String = "", val date: Long = 0,
     val revision: Long = 1, val recall: Boolean = false, val star: Star? = null, val outline: Outline? = null, val conversations:List<Long> = emptyList())
-data class Passage(val id: String, val revision: Long, val title: String, val text: String)
+data class Passage(val id: String, val revision: Long, val title: String, val text: String, val part: Int = -1)
 data class JournalPrefs(val theme: String = "System", val celebration: String = "Gentle", val motion: Boolean = true,
     val scrollHaptics: Boolean = false)
 
@@ -59,7 +59,41 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
         }
     }
 
-    fun recall(chat: String, query: String): List<Passage> {
+    /** Called after the current user row commits. Do not use model text as a retrieval query. */
+    fun recallForTurn(chat: String, query: String): List<Passage> {
+        if (topicChange.containsMatchIn(query)) return emptyList()
+        if (!isFollowUp(query)) return recall(chat, query)
+        val rows = db.rawQuery("""SELECT sequence,role,CASE WHEN role='user' THEN body ELSE '' END
+            FROM messages WHERE conversation_id=? ORDER BY sequence DESC LIMIT 3""", arrayOf(chat), signal).use { c ->
+            buildList { while (c.moveToNext()) add(Triple(c.getLong(0), c.getString(1), c.getString(2))) }
+        }
+        if (rows.size != 3 || rows[0].second != "user" || rows[0].third != query ||
+            rows[1].second != "assistant" || rows[2].second != "user") return recall(chat, query)
+        val message = rows[1].first
+        val links = sources(message)
+        if (links.isEmpty()) return recall(chat, query)
+        // Ambiguous references must not pick a subject or silently search a different entry.
+        val id = links.singleOrNull() ?: return emptyList()
+        val only = scope(chat)
+        if (only != null && only != id) return emptyList()
+        val lookup = """SELECT j.revision,j.recall,j.title,e.body,p.part FROM sources s
+            JOIN journal j ON s.entry=j.entry AND s.revision=j.revision JOIN entries e ON j.entry=e.id
+            LEFT JOIN source_parts p ON p.message=s.message AND p.entry=s.entry
+            WHERE s.message=? AND s.entry=?"""
+        db.rawQuery(lookup, arrayOf(message.toString(), id), signal).use { c ->
+            if (!c.moveToFirst() || (only == null && c.getInt(1) != 1)) return emptyList()
+            if (!c.isNull(4)) {
+                val part = c.getInt(4)
+                val quote = pieces(c.getString(3), 240).onEach { signal?.throwIfCanceled() }
+                    .elementAtOrNull(part) ?: return emptyList()
+                return listOf(Passage(id, c.getLong(0), c.getString(2), quote, part))
+            }
+        }
+        // Before schema 9, links recorded the entry and revision but not the exact passage.
+        return recall(chat, rows[2].third, id)
+    }
+
+    fun recall(chat: String, query: String, restrictTo: String? = null): List<Passage> {
         val only = scope(chat)
         val words = terms(query)
         if (only == null && words.isEmpty()) return emptyList()
@@ -67,6 +101,10 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
         val conditions = mutableListOf(if (only == null) "j.recall=1" else "j.entry=?")
         val params = mutableListOf<String>()
         if (only != null) params += only
+        if (restrictTo != null) {
+            conditions += "j.entry=?"
+            params += restrictTo
+        }
         // A literal substring is a necessary condition for a token match. Apply it inside
         // SQLCipher first; invitation-only entries never enter this scan for other chats.
         val prefilter = only == null && words.size in 1..12
@@ -99,15 +137,20 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
                     val titleScore = words.count { it in titleTokens }
                     var score = -1
                     var hit = ""
-                    for (piece in pieces(body, 240)) {
+                    var part = -1
+                    var multiple = false
+                    for ((index, piece) in pieces(body, 240).withIndex()) {
+                        multiple = index > 0
                         signal?.throwIfCanceled()
                         val tokens = terms(piece)
                         val weight = words.count { it in tokens } * 2 + titleScore
-                        if (weight > score) { score = weight; hit = piece }
+                        if (weight > score) { score = weight; hit = piece; part = index }
                     }
-                    if (hit.isNotBlank() && (score > 0 || only != null)) {
+                    // A title matches every part equally. Never guess the first part of a long entry.
+                    val bodyHit = score > titleScore
+                    if (hit.isNotBlank() && (bodyHit || !multiple && (score > 0 || only != null))) {
                         best += score to Passage(c.getString(0), c.getLong(1),
-                            title.ifBlank { body.lineSequence().first().take(48) }, hit)
+                            title.ifBlank { body.lineSequence().first().take(48) }, hit, part)
                         best.sortByDescending { it.first }
                         if (best.size > 2) best.removeAt(2)
                     }
@@ -202,6 +245,16 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
     }
 
     companion object {
+        private val topicChange = Regex("""^\s*(?:change topic|switch topics?|new topic)\b""", RegexOption.IGNORE_CASE)
+        private val reference = Regex("""\b(it|its|that|this|those|them|there|they|their|then|same|again)\b""")
+        private val resetTopic = Regex("""\b(switch|change|new|different|another|unrelated|instead|forget)\b""")
+        internal fun isFollowUp(query: String): Boolean {
+            val text = query.trim().lowercase(java.util.Locale.ROOT)
+            if (text.length > 120 || resetTopic.containsMatchIn(text)) return false
+            return (reference.containsMatchIn(text) && !Regex("""\b(this|that) (entry|journal|note)\b""").containsMatchIn(text)) ||
+                text.trimEnd('?', '.', '!') in setOf("why", "when", "where", "how", "tell me more", "what material", "what happened next")
+        }
+
         private val word = Regex("[\\p{L}\\p{N}]+")
         private val common = setOf("a","an","the","i","me","my","we","is","it","in","on","to","of","at","what","when","was","did","do","you","and","for","with","about","journal","entry","remember","that")
         private fun terms(text: String) = word.findAll(text.lowercase(java.util.Locale.ROOT)).map { it.value }.filter { it !in common }.toSet()

@@ -14,7 +14,8 @@ internal enum class ContextProfile(val title: String, val context: Int, val outp
 
 /** Only numeric diagnostics are retained and only while the vault is visible. */
 internal data class TurnMetrics(val profile: ContextProfile, val input: Int, val output: Int, val actualContext: Int,
-    val firstMs: Long?, val elapsedMs: Long, val endPssKiB: Int)
+    val firstMs: Long?, val elapsedMs: Long, val endPssKiB: Int,
+    val prefill: Int, val pairs: Int, val rendered: Boolean?)
 
 @OptIn(ExperimentalApi::class)
 internal class LiteRtBackend(private val store: ModelStore, private val profile: () -> ContextProfile,
@@ -80,8 +81,17 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
                 }
                 val conversation = native.createConversation(config(messages(), false))
                 var first: Long? = null
+                var rendered: Boolean? = null
                 return object : InferenceSession.Turn {
                     override fun start(prompt: String, output: InferenceSession.Output) {
+                        // Only the fixed synthetic trial may inspect rendered text. Retain a flag, never the string.
+                        if (request?.synthetic == true) {
+                            rendered = try {
+                                val text = conversation.renderMessageIntoString(Message.user(prompt))
+                                history.size == request.history.size &&
+                                    TrialChecks.renderedInOrder(text, request)
+                            } catch (_: RuntimeException) { null }
+                        }
                         conversation.sendMessageAsync(prompt, object : MessageCallback {
                             override fun onMessage(message: Message) {
                                 for (part in message.contents.contents) if (part is Content.Text && part.text.isNotEmpty()) {
@@ -98,7 +108,8 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
                         val decoded = stats.lastDecodeTokenCount
                         metrics(TurnMetrics(chosen, inputCount.takeIf { it > 0 } ?: stats.lastPrefillTokenCount,
                             decoded, stats.maxNumTokens.takeIf { it > 0 } ?: actual, first,
-                            SystemClock.elapsedRealtime() - start, Debug.getPss().toInt()))
+                            SystemClock.elapsedRealtime() - start, Debug.getPss().toInt(),
+                            stats.lastPrefillTokenCount, history.size, rendered))
                         return if (decoded >= chosen.output || conversation.getTokenCount() >= actual - 1)
                             "Reply reached the generation limit." else ""
                     }

@@ -29,7 +29,13 @@ private val disposableContext get() = InstrumentationRegistry.getInstrumentation
     check(it.packageName == "com.nullxoid.android.edge.testbuild") { "Disposable installation required" }
 }
 
+private fun dropPlanningSchema(db: SQLiteDatabase) {
+    db.execSQL("DROP TABLE source_parts")
+    db.execSQL("DROP TABLE plans")
+}
+
 internal fun dropBrowseSchema(db: SQLiteDatabase) {
+    dropPlanningSchema(db)
     db.execSQL("DROP TABLE scroll_feedback")
     for ((name, sql) in browseSchema.entries.reversed()) {
         val kind = if (sql.startsWith("CREATE INDEX")) "INDEX" else "TABLE"
@@ -130,7 +136,7 @@ private fun seedBrowsingJournal(store: VaultStore, key: ByteArray, count: Int) {
     require(count in 1..5000)
     store.chatPage() // keep a selected chat when the fixture adds conversation-only grants
     fixtureDb(store, key) { db ->
-        check(db.version == 8)
+        check(db.version == 9)
         db.beginTransaction()
         try {
             for (i in 0 until count) {
@@ -187,6 +193,82 @@ class JournalBrowsingChecks {
     private fun rejects(block: () -> Unit) {
         try { block() } catch (_: Exception) { return }
         throw AssertionError("Invalid operation was accepted")
+    }
+
+    @Test fun privatePlanningAndRecall() = withStore("planner") { store, key ->
+        val chat = store.chatPage().id
+        val id = store.commitEntry(null, "Rain on the summit. ".repeat(24) + "I finished a cedar bridge.", "Workshop")
+        store.commitEntry(null, "The private bridge is gold.", "Secret")
+        store.journalWrite { it.policy(id, true) }
+        fun ask(text: String): List<Passage> {
+            store.chatDraft(chat, text) { it() }
+            store.sendChatDraft(chat, text) { it() }
+            return store.readJournal { it.recallForTurn(chat, text) }
+        }
+        fun answer(text: String, refs: List<Passage>) = store.saveChatAnswer(chat, text, refs) { it() }
+        fun day(date: LocalDate) = store.agenda(date, CancellationSignal())
+        answer("Okay, Rowan.", ask("Call me Rowan.").also { check(it.isEmpty()) })
+        val direct = ask("What did I finish on the bridge?")
+        check(direct.single().id == id && "cedar" in direct.single().text)
+        answer("An unsupported guess.", direct)
+        store.close()
+        fixtureDb(store, key) { db ->
+            dropPlanningSchema(db)
+            db.version = 8
+        }
+        store.open(key)
+        check(store.chatPage().id == chat && store.entry(id)?.recall == true)
+        // Links created on v8 have no passage number. Resolve only the prior authorized subject.
+        val follow = ask("What material was it?")
+        check(follow.single().text == direct.single().text)
+        check(store.modelHistory(chat).map { it.body } ==
+            listOf("Call me Rowan.", "Okay, Rowan.", "What material was it?"))
+        answer("Cedar", follow)
+        check(ask("Tell me more") == follow)
+        answer("Cedar again", follow)
+        check(ask("Change topic. Name a color.").isEmpty())
+        answer("Blue", emptyList())
+        store.journalWrite { it.policy(id, false); it.grant(chat, id) }
+        check(store.readJournal { it.recall(chat, "What material was in Workshop?") }.isEmpty())
+        val single = ask("What about the bridge?")
+        check(single.single().id == id)
+        answer("A bridge", single)
+        check(ask("What material was it?") == single)
+        answer("Cedar", single)
+        store.newChat()
+        check(store.readJournal { it.recallForTurn(store.chatPage().id, "bridge") }.isEmpty())
+        store.selectChat(1)
+        store.commitEntry(id, "The new bridge is birch.", "Workshop")
+        rejects { answer("Stale", single) }
+        check(ask("What material was it?").none { "cedar" in it.text })
+        store.journalWrite { it.grant(chat, null) }
+        check(ask("What material was it?").isEmpty())
+
+        val date = LocalDate.of(2028, 2, 29)
+        val plan = PlanItem(date, "Lakeside session", "private itinerary", start = 540, end = 600)
+        val task = PlanItem(date, "Carry water", task = true)
+        fun write(item: PlanItem, delete: Boolean = false) = store.writePlan(item, delete) { it() }
+        rejects { store.writePlan(task, false) {} }
+        check(day(date).items.isEmpty())
+        write(plan)
+        write(task)
+        check(day(date).counts[date] == 2 && day(date).items.map { it.id } == listOf(task.id, plan.id))
+        check(store.readJournal { it.recall(chat, "Lakeside itinerary") }.isEmpty())
+        val saved = day(date).items.first()
+        write(saved.copy(day = date.plusDays(1), done = true))
+        rejects { write(saved) }
+        rejects { write(saved, true) }
+        rejects { write(plan.copy(start = 700)) }
+        store.close()
+        store.open(key)
+        val moved = day(date.plusDays(1)).items.single()
+        check(moved.done && moved.revision == 2L && day(date).items.single().id == plan.id)
+        write(moved.copy(done = false))
+        val reopened = day(moved.day).items.single()
+        check(!reopened.done)
+        write(reopened, true)
+        check(day(moved.day).items.isEmpty())
+        rejects { store.agenda(date, CancellationSignal().apply { cancel() }) }
     }
 
     @Test fun largeEncryptedJournal() = withStore("scale") { store, key ->
@@ -366,6 +448,8 @@ class JournalBrowsingChecks {
             val refs = source.readJournal { it.recall(chat, "garden") }
             check(refs.single().id == id)
             source.saveChatAnswer(chat, "The trail was clear.", refs) { it() }
+            val plan = PlanItem(LocalDate.of(2029, 5, 2), "Private bouldering practice", task = true, done = true)
+            source.writePlan(plan, false) { it() }
             archive.outputStream().use { source.backup(it, secret) }
             source.close()
             val data = databaseFile(source)
@@ -386,7 +470,7 @@ class JournalBrowsingChecks {
                 val ciphertext = file.readBytes().toString(Charsets.ISO_8859_1)
                 check(!ciphertext.contains("Continuing an old winter trail note.") &&
                     !ciphertext.contains("Winter trail notebook") && !ciphertext.contains("winter trail notebook") &&
-                    !ciphertext.contains("browse-fixture-0042"))
+                    !ciphertext.contains(plan.title) && !ciphertext.contains("browse-fixture-0042"))
             }
 
             withStore("recovery-target") { target, _ ->
@@ -426,6 +510,7 @@ class JournalBrowsingChecks {
                 check(target.entry(id)?.body == old.body && target.entry(id)?.star == old.star)
                 check(target.entry(browseFixtureId(2347))!!.outline?.accepted == true)
                 check(target.readJournal { it.preferences() } == JournalPrefs("Dark","Quiet",false,true))
+                check(target.agenda(plan.day, CancellationSignal()).items.single() == plan.copy(revision = 1))
                 check(target.chatPage().messages.last().sources == listOf(id) && target.chatPage().scope == id)
                 check(!target.wrappedKey().contentEquals(wrapper))
                 target.close()
@@ -499,13 +584,14 @@ class JournalBrowsingChecks {
 
         store.close()
         fixtureDb(store, key) { db ->
+            dropPlanningSchema(db)
             db.execSQL("DROP TABLE scroll_feedback")
             db.execSQL("DROP TABLE journal_index_format")
             db.version = 6
         }
         store.open(key)
         check(store.query { it.summary(browseFixtureId(42))?.sortKey } == "winter trail notebook")
-        fixtureDb(store, key) { check(it.version == 8) }
+        fixtureDb(store, key) { check(it.version == 9) }
 
         val signal = CancellationSignal().apply { cancel() }
         rejects { store.browse(signal) { it.page(all,0) } }

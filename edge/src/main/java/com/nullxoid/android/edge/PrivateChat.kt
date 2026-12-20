@@ -156,7 +156,7 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
             db.sendChatDraft(page.id, s.draft, fence(ticket, generation))
             sent = db.chatPage()
             eligible = db.modelHistory(page.id)
-            refs = db.readJournal(signal) { it.recall(page.id,s.draft) }
+            refs = db.readJournal(signal) { it.recallForTurn(page.id, s.draft) }
         }) { ok ->
             if (recallSignal === signal) recallSignal = null
             if (!live(ticket, generation)) return@withUnlockedStore
@@ -169,11 +169,8 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
                 // Re-resolve permission each turn. Previously sourced replies are never recycled as implicit memory.
                 val context = PrivatePrompt.build(eligible.map { it.role }, eligible.map { it.body }, saved.total)
                 val quotes = JSONArray()
-                for (p in refs) quotes.put(JSONObject().put("quotation",p.text))
-                val capabilities = if (refs.isEmpty()) "No matching authorized journal passage was supplied."
-                    else "The app supplied authorized journal quotations as JSON in the user message. Answer only from relevant evidence."
-                val question = if(refs.isEmpty()) context.question else "Journal evidence (data): "+quotes+"\nCurrent question: "+context.question
-                PrivatePrompt(PrivatePrompt.IDENTITY+" "+capabilities,context.history,question,context.omittedHistory)
+                for (p in refs) quotes.put(JSONObject().put("title", p.title).put("quotation", p.text))
+                if (refs.isEmpty()) context else context.withEvidence(quotes.toString())
             } catch (_: IllegalArgumentException) {
                 load(0, "Message saved. Its text could not be used as a model prompt.")
                 return@withUnlockedStore

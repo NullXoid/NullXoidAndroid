@@ -1,5 +1,9 @@
 # Android installation identities
 
+For 0.4.5 (11), keep the existing vault and install only the verified owner-signed ARM64 package over 0.4.4 (10). Make a backup before the first unlock upgrades schema 8 to 9. Check the certificate below and choose **Update**. Avoid downgrading or clearing storage. Leave Models and Companion in place.
+
+## Prior launcher build
+
 For the launcher icon, install Edge 0.4.4 (10) as an update to the existing owner-signed Edge. Keep the prototype, Models and Companion installed. Android should offer **Update**. If it reports a signing conflict, cancel the installer and check the package and signer using the process below. Keep the current vault and model files in place. Do not uninstall or clear storage. Edge 0.4.2 through 0.4.4 use schema 8. Keep a known-good encrypted backup and its matching recovery code separate. Avoid downgrading after migration.
 
 The distribution check compares the public certificate on both release APKs. When the previous owner artifact is available, the workflow also uses a fresh emulator to exercise Android's package installer with the actual release pair. A separate authenticated update fixture checks encrypted records, drafts, the device-key wrapper and private model-directory bytes. [Build-specific results](VERIFICATION.md#launcher-icon)

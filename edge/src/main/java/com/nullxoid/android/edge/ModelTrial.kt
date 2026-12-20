@@ -34,10 +34,15 @@ internal class ModelTrial(private val vault:VaultController,private val session:
     private fun next(ticket:Long) {
         if(ticket!=epoch || !vault.unlocked.value || !state.value.running) return
         val rows=state.value.results
-        if(rows.size==questions.size) {state.value=TrialView(false,rows,"Trial complete. Review each answer.");return}
+        if (rows.size == questions.size) {
+            val matches = rows.indices.count { TrialChecks.matches(it, rows[it].response) }
+            state.value = TrialView(false, rows, "Trial complete · $matches/${rows.size} automatic checks matched. Review each answer.")
+            return
+        }
         val q=questions[rows.size]
-        val request=PrivatePrompt(PrivatePrompt.IDENTITY+" No journal sources were supplied for this synthetic trial.",
-            rows.map { PrivatePrompt.Pair(it.question,it.response) },q,false)
+        val request = PrivatePrompt(PrivatePrompt.IDENTITY,
+            rows.map { PrivatePrompt.Pair(it.question, it.response) }, q, false, true)
+        val previousMetrics = metrics()
         var latest=""
         var notes=""
         val started=session.runPrivate(request,object:InferenceSession.PrivateOutput {
@@ -46,7 +51,8 @@ internal class ModelTrial(private val vault:VaultController,private val session:
             override fun finished(completed:Boolean){main.post {
                 if(ticket!=epoch || !vault.unlocked.value) return@post
                 if(!completed || latest.isBlank()){state.value=TrialView(false,rows,notes.ifBlank{"Trial interrupted."});return@post}
-                state.value=TrialView(true,rows+TrialResult(q,latest,metrics(),notes))
+                val current = metrics()?.takeUnless { it === previousMetrics }
+                state.value = TrialView(true, rows + TrialResult(q, latest, current, notes))
                 next(ticket)
             }}
         })

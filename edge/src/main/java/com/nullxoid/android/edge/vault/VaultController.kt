@@ -441,6 +441,18 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     }
     internal fun refreshJournal(notice: String) { change(notice) {} }
 
+    internal fun changePlan(item: PlanItem, delete: Boolean, after: () -> Unit) {
+        val ticket = epoch
+        change(if (delete) "Plan deleted." else "Plan saved in the vault.", after) {
+            store.writePlan(item, delete) { commit ->
+                synchronized(gate) {
+                    check(ticket == epoch && authorized)
+                    commit()
+                }
+            }
+        }
+    }
+
     private fun change(notice: String, after: () -> Unit = {}, operation: () -> Unit) {
         if (!isOpen.value || states.value.busy) return
         val ticket = epoch

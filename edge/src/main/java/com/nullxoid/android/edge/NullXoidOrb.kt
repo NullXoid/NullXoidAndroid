@@ -151,6 +151,15 @@ internal fun DestinationSymbol(page: EdgePage, color: Color, modifier: Modifier 
                 drawCircle(color,7*u,Offset(10*u,10*u),style=outline)
                 line(15f,15f,21f,21f)
             }
+            EdgePage.CALENDAR -> {
+                drawRoundRect(color, Offset(3*u,5*u), Size(18*u,16*u),
+                    androidx.compose.ui.geometry.CornerRadius(3*u), style = outline)
+                line(7f, 3f, 7f, 7f)
+                line(17f, 3f, 17f, 7f)
+                line(3f, 10f, 21f, 10f)
+                line(9f, 15f, 11f, 17f)
+                line(11f, 17f, 15f, 13f)
+            }
             EdgePage.SETTINGS -> {
                 repeat(3) { i ->
                     val x = if(i == 1) 16f else 8f

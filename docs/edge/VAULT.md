@@ -1,5 +1,7 @@
 # Vault setup and recovery
 
+Edge 0.4.5 adds schema 9. Opening verified schema 8 creates the plan table, its date index and a passage-number table in a transaction. Passage numbers point into the authorized revision and cascade with the message source. Planner dates, times, task state and notes stay inside SQLCipher. No new Android permission, provider, cleartext index or backup format is used. Archive staging validates the new record bounds. Keep a pre-upgrade backup and its separate recovery code. Earlier apps cannot read schema 9.
+
 Journal Edition adds encrypted entry titles, dates and revisions, organized drafts, explicit conversation grants, future-recall permissions, stable milestone IDs, response provenance and preferences. The 0.4.0 database used schema 5. Functional browsing introduced schema 7 with encrypted ordering and search metadata. Edge 0.4.2 validates schema 7 and adds a single SQLCipher table for optional scroll feedback in a transaction. The navigation and launcher updates in 0.4.3 and 0.4.4 keep the same schema and archive format. Schema 8 defaults to no taps when the preference is absent. The authenticated archive carries the new setting with the database, and older supported archives migrate in staging. Model files stay outside the database and archive. Portable backup includes those records in the existing authenticated archive and still requires the separate recovery key. See [Journal Edition](JOURNAL.md) for the current interface, migration and rehearsal instructions. Earlier sections describe the original vault format.
 
 

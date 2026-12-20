@@ -186,11 +186,17 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
         if(trial.running) TextButton(onClick=edge.trial::reset) {Text("Stop synthetic trial")}
         else Button(enabled=status?.phase==InferenceSession.Phase.READY,onClick=edge.trial::start) {Text("Run synthetic conversation trial")}
         if(trial.notice.isNotBlank()) Text(trial.notice)
-        for(row in trial.results) {
+        for ((index, row) in trial.results.withIndex()) {
+            val result = if (TrialChecks.matches(index, row.response)) "Match" else "Review"
+            Text("${TrialChecks.goals[index]} · $result", color = MaterialTheme.colorScheme.primary)
             Text(row.question,style=MaterialTheme.typography.titleSmall)
             Text(journalMarkdown(row.response))
             if(row.notice.isNotEmpty()) Text(row.notice)
-            row.metrics?.let { Text("${it.profile.title} · ${it.input} in / ${it.output} out · first ${it.firstMs ?: "—"} ms · total ${it.elapsedMs} ms · end PSS ${it.endPssKiB} KiB",
+            row.metrics?.let {
+                val rendered = when (it.rendered) { true -> "in order"; false -> "check template or omissions"; null -> "unavailable" }
+                Text("Prompt $rendered · ${it.pairs} prior pairs · ${it.prefill} generation prefill tokens",
+                    style = MaterialTheme.typography.labelMedium)
+                Text("${it.profile.title} · ${it.input} in / ${it.output} out · first ${it.firstMs ?: "—"} ms · total ${it.elapsedMs} ms · end PSS ${it.endPssKiB} KiB",
                 style=MaterialTheme.typography.labelMedium) }
         }
         metrics?.let { m -> Text("Last turn · ${m.profile.title}\n${m.input} input tokens · ${m.output} output tokens\n"+

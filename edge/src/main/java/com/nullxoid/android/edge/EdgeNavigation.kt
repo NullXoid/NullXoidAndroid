@@ -38,6 +38,7 @@ internal enum class EdgePage(val title: String, val detail: String) {
     JOURNAL("Journal", "Your writing and milestones"),
     DISCUSS("Discuss", "Conversations with NullXoid"),
     SEARCH("Search", "Find an entry or milestone"),
+    CALENDAR("Calendar", "Plan activities and tasks"),
     SETTINGS("Settings", "Models, appearance and vault security")
 }
 
@@ -89,9 +90,9 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (page != null) {
                         Column(Modifier.fillMaxSize().semantics { paneTitle = page.title }
-                            .then(if (page == EdgePage.SEARCH) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                            .then(if (page == EdgePage.SETTINGS) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                             .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (page != EdgePage.SEARCH) Text(page.title, Modifier.semantics { heading() },
+                            if (page == EdgePage.SETTINGS) Text(page.title, Modifier.semantics { heading() },
                                 style = MaterialTheme.typography.headlineLarge)
                             pageContent(page)
                         }
@@ -232,7 +233,7 @@ private fun ScreenMenu(current: EdgePage, state: OrbState, milestone: Boolean, c
                             NullXoidOrb(state, milestone, 68.dp)
                             for ((dest, where) in listOf(EdgePage.JOURNAL to Alignment.CenterStart,
                                 EdgePage.DISCUSS to Alignment.CenterEnd, EdgePage.SEARCH to Alignment.TopCenter,
-                                EdgePage.SETTINGS to Alignment.BottomCenter)) {
+                                EdgePage.CALENDAR to Alignment.BottomStart, EdgePage.SETTINGS to Alignment.BottomEnd)) {
                                 Destination(dest, current == dest, Modifier.align(where).width(110.dp)
                                     .then(if (dest == EdgePage.JOURNAL) Modifier.focusRequester(first) else Modifier), false, choose)
                             }

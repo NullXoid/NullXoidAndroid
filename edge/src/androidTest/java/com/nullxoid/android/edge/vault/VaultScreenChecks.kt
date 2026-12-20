@@ -545,6 +545,19 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
         await("sample chat rendered") { screen.visible("Which material") || screen.visible("cedar boards") }
         capture(prefix + "discuss")
         writing("Message", "Send", prefix + "composer-ime")
+        screen.choose("Calendar")
+        await("browse private calendar") { screen.visible("Today") && screen.visible("Private to this vault") }
+        capture(prefix + "calendar")
+        if (prefix.isEmpty()) {
+            await("browse agenda controls") { screen.scrollPicker(1, "calendar-agenda") }
+            await("browse add task") { screen.click("Add task") }
+            await("browse enter plan") { screen.typeInto("Title", "Bring sketchbook") }
+            await("browse save plan") { screen.click("Save plan") }
+            await("browse plan stored") { screen.visible("0 of 1 complete") }
+            await("browse agenda scroll") { screen.scrollPicker(2, "calendar-agenda") }
+            await("browse complete plan") { screen.click("Done") }
+            await("browse plan completed") { screen.visible("1 of 1 complete") }
+        }
         screen.dock("Journal")
         await("browse return from composer") { screen.visible("A bridge for the garden") && screen.rail() != null }
         if (prefix.isNotEmpty()) {
@@ -810,7 +823,7 @@ private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
     ui.waitForIdle(250,3000)
     swipe(ui, bounds("Journal"), .76f, .80f, .76f, .38f, hold = true)
     await("held upward swipe opened picker") { rendered.pane("Choose a screen") != null }
-    check(listOf("Journal", "Discuss", "Settings", "Search").all(rendered::visible))
+    check(listOf("Journal", "Discuss", "Settings", "Search", "Calendar").all(rendered::visible))
     rendered.pick("Settings")
     await("vault restore control") { rendered.visible("Restore encrypted backup") }
     rendered.openChooser()

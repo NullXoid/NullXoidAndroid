@@ -131,6 +131,14 @@ class VaultStore(val root: File) {
             return value
         } finally { validations.remove(signal) }
     }
+    @Synchronized internal fun agenda(day: java.time.LocalDate, signal: CancellationSignal) =
+        cancellableRead(signal) { Planner(database()).read(day, signal) }
+
+    @Synchronized internal fun writePlan(item: PlanItem, delete: Boolean, commit: (() -> Unit) -> Unit) {
+        val db = database()
+        fencedChatWrite(db, commit) { Planner(db).write(item, delete) }
+    }
+
     @Synchronized internal fun journalWrite(operation: (JournalData) -> Unit) {
         val db = database()
         tx(db) { operation(JournalData(db)) }
@@ -301,18 +309,29 @@ class VaultStore(val root: File) {
         }
     }
 
-    /** Transcript pagination is visual. Rebuild native history from authorized records independently. */
-    @Synchronized internal fun modelHistory(chat:String): List<VaultMessage> {
-        val rows=mutableListOf<VaultMessage>()
-        var chars=0
-        database().rawQuery("""SELECT m.role,m.body,EXISTS(SELECT 1 FROM sources s WHERE s.message=m.sequence)
-            FROM messages m WHERE m.conversation_id=? ORDER BY m.sequence DESC LIMIT 128""",arrayOf(chat)).use { c ->
-            while(c.moveToNext()) {
-                if(c.getInt(2)!=0) break
-                val body=c.getString(1)
-                if(rows.isNotEmpty() && chars+body.length>32768) break
-                chars+=body.length
-                rows+=VaultMessage(c.getString(0),body)
+    /** Pair adjacent rows before filtering. Never replay a cited answer, or pair across a gap. */
+    @Synchronized internal fun modelHistory(chat: String): List<VaultMessage> {
+        val rows = mutableListOf<VaultMessage>()
+        database().rawQuery("""SELECT m.role,CASE WHEN EXISTS(
+            SELECT 1 FROM sources s WHERE s.message=m.sequence) THEN NULL ELSE m.body END
+            FROM messages m WHERE m.conversation_id=? ORDER BY m.sequence DESC LIMIT 128""",
+            arrayOf(chat)).use { c ->
+            if (!c.moveToFirst() || c.getString(0) != "user" || c.isNull(1)) return emptyList()
+            rows += VaultMessage("user", c.getString(1))
+            var chars = rows.first().body.length
+            var answer: String? = null
+            while (c.moveToNext()) {
+                if (c.getString(0) == "assistant") {
+                    answer = if (c.isNull(1)) null else c.getString(1)
+                    continue
+                }
+                val reply = answer ?: continue
+                answer = null
+                val question = c.getString(1)
+                chars += question.length + reply.length
+                if (chars > 32768) break
+                rows += VaultMessage("assistant", reply)
+                rows += VaultMessage("user", question)
             }
         }
         return rows.asReversed()
@@ -377,7 +396,10 @@ class VaultStore(val root: File) {
                 if(omitted || limited) db.execSQL("INSERT INTO reply_status VALUES(?,?,?)",arrayOf<Any>(seq,if(omitted)1 else 0,if(limited)1 else 0))
                 val journal = JournalData(db)
                 journal.requireSources(id,refs)
-                for (p in refs) db.execSQL("INSERT INTO sources VALUES(?,?,?)",arrayOf<Any>(seq,p.id,p.revision))
+                for (p in refs) {
+                    db.execSQL("INSERT INTO sources VALUES(?,?,?)", arrayOf<Any>(seq, p.id, p.revision))
+                    if (p.part >= 0) db.execSQL("INSERT INTO source_parts VALUES(?,?,?)", arrayOf<Any>(seq, p.id, p.part))
+                }
             }
         }
     }
@@ -640,6 +662,7 @@ class VaultStore(val root: File) {
                 }
                 validateRecordLimits(db, validation)
                 validateIndexRecords(db, validation)
+                Planner(db).validate(validation)
             }
             return OpenVault(dir, key, db)
         } catch (error: Throwable) {
@@ -670,7 +693,7 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3, 4, 5, 6, 7, 8 -> Unit
+                3, 4, 5, 6, 7, 8, 9 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -710,7 +733,14 @@ class VaultStore(val root: File) {
             signal.throwIfCanceled()
             db.version = 8
         }
-        verifySchema(db, prior + browseSchema + scrollSchema)
+        val versionEight = prior + browseSchema + scrollSchema
+        if (db.version == 8) tx(db) {
+            verifySchema(db, versionEight)
+            planningSchema.values.forEach { db.execSQL(it) }
+            signal.throwIfCanceled()
+            db.version = 9
+        }
+        verifySchema(db, versionEight + planningSchema)
         if (JournalIndex.needsRebuild(db, signal)) tx(db) {
             validateRecordLimits(db, signal)
             db.execSQL("DELETE FROM journal_order")

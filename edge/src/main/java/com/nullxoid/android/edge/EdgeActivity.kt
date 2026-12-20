@@ -21,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.CancellationException
 import androidx.compose.material3.TextButton
@@ -128,7 +129,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                     utility = null
                     pager.requestScrollToPage(dest.ordinal)
                 }
-                EdgePage.SEARCH, EdgePage.SETTINGS -> utility = dest
+                EdgePage.SEARCH, EdgePage.CALENDAR, EdgePage.SETTINGS -> utility = dest
             }
         }
     }
@@ -202,7 +203,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                     })
                 EdgePage.DISCUSS -> PrivateChatPanel(edge.chat, edge.vault, state.phase, { edit(it, EdgePage.DISCUSS) }, openVault)
                 EdgePage.SEARCH -> JournalBrowser(edge.vault, vault, searching, true, { edit(it, EdgePage.SEARCH) }, {})
-                else -> Unit
+                EdgePage.CALENDAR -> key(vault.epoch) { CalendarPage(edge.vault, vault) }
             }
             return@EdgeNavigation
         }
