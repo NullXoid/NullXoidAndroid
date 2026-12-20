@@ -2,6 +2,12 @@
 
 ## Current release and development order
 
+**Edge 0.4.7 (14) and Models 0.3.2 (6)** · [Signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50637053618/artifacts/17370278974) · [Verification](VERIFICATION.md#four-model-catalog) · [Installation](MODELS.md) · [S23 model comparison](S23-MODELS-047.md)
+
+Catalog 2 adds Gemma 4 E2B and Qwen3 1.7B INT4. Both use at least the Conservative profile and leave Gemma 3 preferences intact. The S23 Ultra loaded all four models and generated sample replies with the vault locked. Next, compare longer conversations, mixed languages and memory use before choosing any default.
+
+## Historical delivery · Conversation deletion and recall
+
 **0.4.7 (13) · Owner test candidate**. [Signed package](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50633063439/artifacts/17369181415) · [Verification](VERIFICATION.md#conversation-deletion-and-direct-recall) · [Conversation deletion and recall checks](JOURNAL.md#047-conversation-checks) · [S23 model comparison](S23-MODELS-047.md)
 
 Discuss can remove one confirmed conversation and quote eligible writer statements after empty replies. It uses direct evidence for focused journal questions and verifies attribution against the preceding reply. Schema 10 preserves existing records. The two catalog models and default context are unchanged.

@@ -1,8 +1,25 @@
 # S23 Ultra comparison for Edge 0.4.7
 
-**Gemma 4 E2B is the strongest candidate in this comparison.** Test it as an optional model starting at 1,024 tokens. The default 512-token setting failed for this model on the S23 Ultra. Both existing models and the default profile remain unchanged in Edge 0.4.7.
+**Gemma 4 E2B is the strongest candidate in this comparison.** Edge 0.4.7 build 14 adds it alongside Qwen3 1.7B INT4. Both are optional and use a minimum of 1,024 tokens. The default 512-token setting failed for Gemma 4 on the S23 Ultra. Gemma 3 retains its existing profiles.
 
-## On the phone
+## Build 14 model comparison
+
+On December 20, I repeated the same 18 fictional prompts on the S23 Ultra with token counting enabled. The separate process used LiteRT-LM 0.20.1 from the signed build 13 APK and the CPU settings used by build 14. Both runs used 1,024 context tokens with up to 256 for output. Qwen3 ran with thinking disabled. No personal journal or conversation was used.
+
+| Measurement | Gemma 4 E2B | Qwen3 1.7B INT4 |
+| --- | ---: | ---: |
+| Visible first replies | 18/18 | 18/18 |
+| Engine initialization | 5.71 s | 4.23 s |
+| Median time to first text | 859 ms | 2,584 ms |
+| Median time to completion | 1,043 ms | 2,856 ms |
+| Median process PSS at completion | 3,294 MiB | 3,733 MiB |
+| Extra generation prefill tokens beyond measured prompt | 3 | 7 |
+
+Both recalled the corrected room number and the band name. Gemma recovered walnut despite an earlier oak guess and read the edited marker correctly. Qwen missed both and claimed it had suggested carrots when the earlier reply named no vegetable. Gemma quoted the passage about the rail without clearly answering whether the rail was built. These results measure the models directly. Discuss can handle some of these questions through direct quotations.
+
+For the correction case, I checked the system turn, two prior pairs and final question in each template. Gemma 4 uses user and model roles. Qwen3 uses user and assistant. Both measured token differences fit within Edge’s 12-token reserve for these prompts.
+
+## Earlier comparison with Gemma 3
 
 December 20, 2026 · Galaxy S23 Ultra SM-S918U1 · SM8550 · Android 17 · CPU · LiteRT-LM 0.20.1
 
@@ -39,10 +56,10 @@ The review credited answers that supplied the requested fact or declined a genui
 ## Compatibility and research
 
 - **Gemma 4 E2B IT.** [Google's model card](https://huggingface.co/google/gemma-4-E2B-it) describes a mobile model with 2.3 billion effective parameters and 5.1 billion including embeddings. The [LiteRT-LM package](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) uses mobile quantization and memory mapping. The exact [CPU-capable artifact](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/blob/c6a1202a829ddd234650c1adaebfa7215c935c8b/gemma-4-E2B-it.litertlm) tested here was 2,481,831,936 bytes. SHA-256 was `3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415`.
-- **Qwen3 1.7B INT4.** The [LiteRT-LM publisher](https://huggingface.co/litert-community/Qwen3-1.7B) lists a 932 MiB variant with a 4,096-token configuration, a minimum runtime of 0.18.0 and thinking enabled by default. [The specific INT4 file](https://huggingface.co/litert-community/Qwen3-1.7B/blob/3e71fdc616e563401dead2e0992fbf39c79390f6/Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm) would be a smaller second candidate. Check its template, turn counting and thinking configuration first. It was researched only.
+- **Qwen3 1.7B INT4.** The [LiteRT-LM publisher](https://huggingface.co/litert-community/Qwen3-1.7B) lists a 932 MiB variant with a 4,096-token configuration, a minimum runtime of 0.18.0 and thinking enabled by default. [The specific INT4 file](https://huggingface.co/litert-community/Qwen3-1.7B/blob/3e71fdc616e563401dead2e0992fbf39c79390f6/Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm) is 977,184,032 bytes. The build 14 comparison used SHA-256 `2a72330b504a6596d53a2c00923c57173b10f1b83e6a541213ffec08d1fc5de8`.
 
 Seven additional configurations used 128 output tokens and skipped the separate preflight. All models were tried at 512 and 2,048 tokens, with E2B also at 1,024. E2B initialized at 512 but all 18 generations failed during tensor preparation with a dynamic update slice dimension error. These were runtime errors, different from the 270M completion with no visible text. At 1,024 and 2,048 E2B gave identical visible answers on all 18 questions, also matching the Conservative trial. This establishes two working configurations, without determining the smallest possible context.
 
 ## Recommendation
 
-Keep E2B opt-in for a follow-up build. Enforce a model-specific context of at least 1,024 for this artifact on the tested runtime. Verify the native chat template and diagnostic order checker, support the exact file size across both Edge and Models, and retest import, switching, cancellation, lock, memory pressure and longer mixed-language chats before making it a default. An imported file plus the original download can occupy about 5 GB. No extra model was installed into the vault app. The temporary files were removed and the original two downloads rechecked.
+Start with Gemma 4 E2B at Conservative for text on this phone. Qwen3 has a smaller download, though its measured process memory was higher here. Keep model selection manual while testing longer mixed-language conversations, cancellation, lock and sustained memory pressure. The [installation guide](MODELS.md) lists the exact files and storage requirements.

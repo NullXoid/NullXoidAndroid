@@ -1,5 +1,22 @@
 # Edge vault and model checkpoint evidence
 
+## Four model catalog
+
+[Edge 0.4.7 (14) and Models 0.3.2 (6)](https://github.com/NullXoid/NullXoidAndroid/commit/543cfa8feda2b7d630a598648b61bb8616f7f948) · [Owner-signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50637053618/artifacts/17370278974) · [Build checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50637053618) · [S23 comparison](S23-MODELS-047.md)
+
+| Signed APK | SHA-256 |
+| --- | --- |
+| NullXoidEdge.apk | `ab2a9aed2e19a019a629a85b2411795bcd64d9b1a1fe551d52a0daa5dd9e972a` |
+| NullXoidModels.apk | `5a4f40f8f72fcfc2270e38afa0c622112ff2c47925e60026e37f6526c77da4ff` |
+
+All 15 GitHub jobs passed, including 61 JVM tests. The large-text UI and recovery jobs passed on fresh emulators after the initial Android test lock screens failed to unlock. The source and signed packages stayed the same.
+
+The build checked the four publisher records, exact revisions and digests. The signed update job verified Edge build 13 to 14 on a disposable emulator. Both release packages passed the owner certificate and v3 signature checks. Only the downloader requests internet access.
+
+On December 20, 2026, Android on the S23 Ultra accepted the Edge updates from 12 to 13 to 14 and the Models update from 5 to 6. Each package retained its UID. Both installed APK digests matched. The Models chooser listed all four files. Edge imported each new file from Android's document picker, reported successful verification and loaded it on CPU. Switching from Qwen3 to Gemma 4 preserved the 1,024-token context and 256-token output cap. Both generated three colors and all seven weekdays in sequence. Switching to Gemma 3 270M and 1B restored the 512/128 profile, and each returned three colors. After unloading and a cold restart, all four entries offered **Load on CPU**.
+
+These device checks used the built-in samples with the vault locked. The separate 18-prompt runs per new model used fictional text. Neither test verified the owner's encrypted records, migration at first unlock or Discuss behavior on this device.
+
 ## Conversation deletion and direct recall
 
 [Edge 0.4.7 (13)](https://github.com/NullXoid/NullXoidAndroid/commit/b5169ba40924b57863a7ac0704fd46e5d63a51c1) · [Owner-signed package](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50633063439/artifacts/17369181415) · [Build checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50633063439) · [Retest guide](JOURNAL.md#047-conversation-checks) · [S23 model comparison](S23-MODELS-047.md)

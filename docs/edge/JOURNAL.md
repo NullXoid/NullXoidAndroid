@@ -2,7 +2,11 @@
 
 ## Test build and product scope
 
-Edge 0.4.7 (13) is an ARM64 owner test update. Back up the encrypted vault before upgrading. Schema 10 records the IDs of unsourced user turns that ended cleanly with no visible answer. The upgrade leaves old gaps unmarked because they may be cancelled or revoked turns. Companion and Models 0.3.1 (5) keep their existing identities.
+Edge 0.4.7 (14) is an ARM64 owner test update. Back up the encrypted vault before upgrading. Schema 10 records the IDs of unsourced user turns that ended cleanly with no visible answer. The upgrade leaves old gaps unmarked because they may be cancelled or revoked turns. Models 0.3.2 (6) and Edge share catalog 2. Companion is unchanged.
+
+## 0.4.7 model additions in build 14
+
+Use **Screens → Settings → Models** to [import either new file](MODELS.md#import-gemma-4-or-qwen3). Select Prototype and load Gemma 4 E2B or Qwen3 1.7B. Check that the selected model shows Conservative at 1,024 context and 256 output. Run a sample, unload it, then load a Gemma 3 model and check that Prototype still applies. The vault can remain locked for these samples. With the vault open, run the synthetic conversation trial on each new model and check the role order and results. Report reply accuracy separately from prompt order.
 
 ## 0.4.7 conversation checks
 
@@ -98,7 +102,7 @@ When native generation ends successfully with no visible text, the app closes th
 
 | Profile | Requested context | Reserved output | Status |
 | --- | ---: | ---: | --- |
-| Prototype | 512 | 128 | Previously used runtime limits, retained as the starting profile pending weight-based measurements |
+| Prototype | 512 | 128 | Starting preference for Gemma 3. Gemma 4 E2B and Qwen3 use Conservative when Prototype is selected |
 | Conservative | 1,024 | 256 | Experimental, selectable with the model unloaded |
 | Balanced | 2,048 | 512 | Experimental, selectable with the model unloaded |
 | Extended | 4,096 | 1,024 | Experimental, selectable with the model unloaded |
