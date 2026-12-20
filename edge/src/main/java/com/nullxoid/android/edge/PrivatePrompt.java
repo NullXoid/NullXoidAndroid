@@ -10,7 +10,7 @@ public final class PrivatePrompt {
     public static final int MAX_QUESTION_BYTES = 16384;
     public static final String IDENTITY = "You are NullXoid, an offline assistant. " +
         "You only see the text provided. If the answer is missing, say so.";
-    public enum Mode { RAW, CHAT, UPDATE, WRITER, ASSISTANT, PERSONAL, TOPIC, EXTRACT, JOURNAL, RETRY }
+    public enum Mode { RAW, CHAT, UPDATE, WRITER, ASSISTANT, PERSONAL, TOPIC, EXTRACT, JOURNAL, MEMORY, RETRY }
     public final Mode mode;
     public record Pair(String user, String model) {}
     public final String instruction;
@@ -25,7 +25,7 @@ public final class PrivatePrompt {
 
     /** Remove only an unambiguous label. Never truncate sentences to invent a one-word answer. */
     String displayReply(String text) {
-        if (mode == Mode.JOURNAL || mode == Mode.RAW || mode == Mode.RETRY ||
+        if (mode == Mode.MEMORY || mode == Mode.JOURNAL || mode == Mode.RAW || mode == Mode.RETRY ||
             !ONE_WORD.matcher(question).find()) return text;
         var labeled = LABELED_WORD.matcher(text.strip());
         return labeled.matches() ? labeled.group(1) : text;
@@ -52,7 +52,7 @@ public final class PrivatePrompt {
     /** Called only after a clean native completion with no visible text, once per logical turn. */
     PrivatePrompt retryEmpty() {
         if (mode == Mode.RAW || mode == Mode.RETRY) return null;
-        boolean keepRules = mode == Mode.JOURNAL || mode == Mode.PERSONAL;
+        boolean keepRules = mode == Mode.MEMORY || mode == Mode.JOURNAL || mode == Mode.PERSONAL;
         String alternative = keepRules ? "Please answer directly.\n" + question : question;
         if (bytes(alternative) > MAX_QUESTION_BYTES) return null;
         // Keep every authorized quotation and every role boundary. Never widen source scope.

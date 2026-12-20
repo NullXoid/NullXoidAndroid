@@ -18,7 +18,7 @@ internal fun captureSyntheticScreen(activity: EdgeActivity, name: String) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext
     check(context.packageName == "com.nullxoid.android.edge.testbuild")
-    val themed = setOf("journal", "menu", "discuss", "calendar", "editor", "editor-ime", "composer-ime", "fast-scroll")
+    val themed = setOf("memory", "memory-review", "memory-detail", "journal", "menu", "discuss", "calendar", "editor", "editor-ime", "composer-ime", "fast-scroll")
     check(name in setOf("locked", "history", "titles", "search", "milestone-day", "confirmed") ||
         name.removePrefix("alternate-") in themed)
     val result = AtomicReference<Bitmap>()

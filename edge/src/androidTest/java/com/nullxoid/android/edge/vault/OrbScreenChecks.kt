@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nullxoid.android.edge.*
+import com.nullxoid.android.edge.memory.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -75,7 +76,7 @@ internal fun checkControlledTurns(activity: EdgeActivity, vault: VaultController
                                     protection.epoch, open, vault::lock,
                                     orbState(open, state.phase, state.stopped, false), flash) { page ->
                                     if (open && page == EdgePage.DISCUSS) {
-                                        PrivateChatPanel(chat, vault, state.phase, {}, {})
+                                        PrivateChatPanel(chat, vault, state.phase, {}, {}, {})
                                     }
                                 }
                             }
@@ -107,6 +108,45 @@ internal fun checkControlledTurns(activity: EdgeActivity, vault: VaultController
                 label("Working locally") && screen.visible("Stop") && screen.visible("Lock vault")
             }
             return out
+        }
+        // Seed an approved fact in another chat, then send through the real controller.
+        val prepared = CountDownLatch(1)
+        instrument.runOnMainSync {
+            vault.withUnlockedStore({ db ->
+                db.changeMemory(db.memorySnapshot(),MemoryChange.Switch(true)) { it() }
+                val fact=Proposal("project_code","SEAGLASS-4",MemorySource.Manual,MemoryScope.AllChats)
+                db.changeMemory(db.memorySnapshot(),MemoryChange.Save(fact,Category.PROJECTS,
+                    Approval.SAVE_ACROSS_CHATS,null)) { it() }
+            }) { ok -> if(ok) prepared.countDown() }
+        }
+        check(prepared.await(10,TimeUnit.SECONDS))
+        val initialChat=checkNotNull(chat.state.value.page).id
+        instrument.runOnMainSync { chat.newChat() }
+        await("memory available in another chat") {
+            chat.state.value.page?.let { it.id!=initialChat && it.memoryEnabled }==true
+        }
+        instrument.runOnMainSync { chat.edit("What is my project code?") }
+        await("memory question saved") { chat.state.value.draftSaved }
+        instrument.runOnMainSync { chat.send() }
+        await("memory linked in Discuss") {
+            chat.state.value.page?.messages?.lastOrNull()?.let {
+                it.body=="SEAGLASS-4" && it.memoryTopic=="project_code" && it.sources.isEmpty()
+            }==true && chat.state.value.phase==ChatPhase.IDLE
+        }
+        check(outputs.isEmpty())
+        val removed = CountDownLatch(1)
+        instrument.runOnMainSync {
+            chat.hide()
+            vault.withUnlockedStore({ db ->
+                val view=db.memorySnapshot()
+                db.changeMemory(view,MemoryChange.Forget(view.heads.single().revision)) { it() }
+                db.changeMemory(db.memorySnapshot(),MemoryChange.Switch(false)) { it() }
+            }) { ok -> if(ok) { chat.hide(); chat.show(); removed.countDown() } }
+        }
+        check(removed.await(10,TimeUnit.SECONDS))
+        await("memory reply gone on reopening") {
+            chat.state.value.page?.let { !it.memoryEnabled && it.messages.none { m -> m.memoryTopic!=null } }==true &&
+                chat.state.value.draftSaved && screen.fieldBounds("Message")!=null
         }
         val first = send("Synthetic stop test")
         await("browse stop controlled turn") { screen.click("Stop") }

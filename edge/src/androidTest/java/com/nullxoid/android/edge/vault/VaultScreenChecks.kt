@@ -576,6 +576,41 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
         await("sample chat rendered") { screen.visible("Which material") || screen.visible("cedar boards") }
         capture(prefix + "discuss")
         writing("Message", "Send", prefix + "composer-ime")
+        screen.choose("Memory")
+        await("memory off by default") { screen.visible("Memory is off") }
+        capture(prefix + "memory")
+        if (prefix.isEmpty() && !linear) {
+            fun tapMemory(text: String) = await("memory $text") {
+                if (screen.click(text)) true else {
+                    if (!screen.keyboardVisible()) screen.scrollEditorToEnd()
+                    false
+                }
+            }
+            tapMemory("Turn on memory")
+            tapMemory("Turn on")
+            tapMemory("Add memory")
+            await("memory topic field") { screen.typeInto("Topic","Favorite color") }
+            await("memory value field") { screen.typeInto("Fact","Turquoise") }
+            settle()
+            if (screen.keyboardVisible()) key(ui, KeyEvent.KEYCODE_BACK)
+            await("memory editor keyboard closed") { !screen.keyboardVisible() }
+            tapMemory("All chats")
+            tapMemory("Review before saving")
+            await("memory review value and scope") { screen.visible("Turquoise") && screen.visible("Available across all chats") }
+            capture("memory-review")
+            tapMemory("Save across all chats")
+            await("memory list after save") { screen.visible("Saved in the encrypted vault.") }
+            tapMemory("Review memory")
+            await("memory detail") { screen.visible("Turquoise") && screen.visible("All memories") }
+            capture("memory-detail")
+            tapMemory("Forget memory")
+            await("memory forget confirmation") { screen.visible("Forget this memory?") }
+            tapMemory("Forget memory")
+            await("memory empty after forget") { screen.visible("No saved memories") }
+            tapMemory("Turn off memory")
+            tapMemory("Turn off")
+            await("memory paused") { screen.visible("Memory is off") }
+        }
         screen.choose("Calendar")
         await("browse private calendar") { screen.visible("Today") && screen.visible("Private to this vault") }
         await("browse seven calendar columns") { screen.firstSevenDatesVisible() }

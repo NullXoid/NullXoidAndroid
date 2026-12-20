@@ -74,7 +74,7 @@ internal object DiscussRecall {
         }
         if (ChatPrompts.asksAboutReply(q)) {
             // Never jump over an unanswered question or re-publish a sourced reply without its grant.
-            val prior = previous?.takeIf { it.role == "assistant" && it.sources.isEmpty() }
+            val prior = previous?.takeIf { it.role == "assistant" && it.sources.isEmpty() && it.memoryTopic == null }
             val text = when {
                 prior == null -> "I can’t verify that from an eligible previous reply in this chat."
                 prior.body.length > 2048 -> "My previous reply is long. Please check the message directly above."

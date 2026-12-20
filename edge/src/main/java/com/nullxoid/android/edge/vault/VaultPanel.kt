@@ -121,7 +121,7 @@ private fun RecoveryView(activity: ComponentActivity, controller: VaultControlle
         }
         BackupStep.VERIFY_KEY, BackupStep.RESTORE_KEY -> {
             val restoring = view.step == BackupStep.RESTORE_KEY
-            Text(if (restoring) "Enter the recovery key for the archive selected from ${view.provider}."
+            Text(if (restoring) "Enter the recovery key for the archive selected from ${view.provider}. Restored memories may include facts you later forgot. Recall starts off and linked replies are removed."
                 else "Enter the recovery key from your saved copy to create this backup.")
             PrivateField("Recovery key", typed, secret = true, enabled = !view.busy) { typed = it }
             Button(enabled = !view.busy && typed.isNotBlank(), onClick = {

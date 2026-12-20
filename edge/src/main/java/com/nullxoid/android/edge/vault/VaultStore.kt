@@ -1,5 +1,6 @@
 package com.nullxoid.android.edge.vault
 
+import com.nullxoid.android.edge.memory.*
 import android.system.Os
 import android.system.OsConstants
 import android.os.CancellationSignal
@@ -22,10 +23,11 @@ import java.util.concurrent.atomic.AtomicLong
 internal class JournalFullException(cause: Throwable? = null) :
     IllegalStateException("Journal capacity reached", cause)
 
-data class VaultMessage(val role: String, val body: String, val sources: List<String> = emptyList(), val omitted: Boolean = false, val limited: Boolean = false)
+data class VaultMessage @JvmOverloads constructor(val role: String, val body: String, val sources: List<String> = emptyList(), val omitted: Boolean = false, val limited: Boolean = false, val memoryTopic: String? = null)
 internal data class ChatPage(
     val number: Long, val id: String, val draft: String, val messages: List<VaultMessage>,
     val total: Int, val page: Int, val previous: Long?, val next: Long?, val scope: String? = null,
+    val sequences: List<Long> = emptyList(), val memoryEnabled: Boolean = false, val expires: Long? = null,
 )
 
 /** One worker-side store per app-private vault directory. All record data lives inside SQLCipher. */
@@ -137,6 +139,38 @@ class VaultStore(val root: File) {
     @Synchronized internal fun writePlan(item: PlanItem, delete: Boolean, commit: (() -> Unit) -> Unit) {
         val db = database()
         fencedChatWrite(db, commit) { Planner(db).write(item, delete) }
+    }
+
+    private fun sweepMemory(db: SQLiteDatabase) {
+        val data = MemoryData(db)
+        if ((data.nextExpiry() ?: return) <= System.currentTimeMillis()) {
+            tx(db) { if (MemoryData(db).expire()) revision++ }
+        }
+    }
+
+    @Synchronized internal fun memorySnapshot(ref: WriterRef? = null): MemorySnapshot {
+        val db = database()
+        if (number(db, "SELECT count(*) FROM chats") == 0L) newChat()
+        sweepMemory(db)
+        return MemoryData(db).snapshot(ref)
+    }
+
+    @Synchronized internal fun memorySource(ref: WriterRef): String = MemoryData(database()).source(ref)
+
+    @Synchronized internal fun changeMemory(view: MemorySnapshot, change: MemoryChange, commit: (() -> Unit) -> Unit) {
+        val db = database()
+        val ticket = epoch.get()
+        sweepMemory(db)
+        fencedChatWrite(db, commit) {
+            MemoryData(db).apply(view, change)
+            checkEpoch(ticket)
+        }
+    }
+
+    @Synchronized internal fun memoryForTurn(chat: String, question: String): Pair<MemoryMatch,MemoryUse>? {
+        val db = database()
+        sweepMemory(db)
+        return MemoryData(db).lookup(chat, question)
     }
 
     @Synchronized internal fun journalWrite(operation: (JournalData) -> Unit) {
@@ -287,6 +321,8 @@ class VaultStore(val root: File) {
     @Synchronized internal fun chatPage(page: Int = 0): ChatPage {
         val db = database()
         if (number(db, "SELECT count(*) FROM chats") == 0L) newChat()
+        sweepMemory(db)
+        val memory = MemoryData(db)
         db.rawQuery("SELECT number,conversation_id,draft FROM chats ORDER BY selected DESC,number DESC LIMIT 1",
             emptyArray<String>()).use { chat ->
             check(chat.moveToFirst())
@@ -295,16 +331,22 @@ class VaultStore(val root: File) {
             val total = messageCount(db, id)
             val p = page.coerceIn(0, (maxOf(1, total) - 1) / CHAT_PAGE_SIZE)
             val rows = ArrayList<VaultMessage>()
-            db.rawQuery("SELECT m.role,m.body,m.sequence,COALESCE(s.omitted,0),COALESCE(s.limited,0) FROM messages m LEFT JOIN reply_status s ON s.message=m.sequence WHERE m.conversation_id=? ORDER BY m.sequence DESC LIMIT ? OFFSET ?",
+            val sequences = ArrayList<Long>()
+            db.rawQuery("SELECT m.role,m.body,m.sequence,COALESCE(s.omitted,0),COALESCE(s.limited,0),mem.topic FROM messages m LEFT JOIN memory_links ml ON ml.message=m.sequence LEFT JOIN memories mem ON mem.id=ml.id AND mem.rev=ml.rev LEFT JOIN reply_status s ON s.message=m.sequence WHERE m.conversation_id=? ORDER BY m.sequence DESC LIMIT ? OFFSET ?",
                 arrayOf(id, CHAT_PAGE_SIZE.toString(), (p * CHAT_PAGE_SIZE).toString())).use { c ->
-                while (c.moveToNext()) rows += VaultMessage(c.getString(0), c.getString(1),JournalData(db).sources(c.getLong(2)),c.getInt(3)==1,c.getInt(4)==1)
+                while (c.moveToNext()) {
+                    sequences += c.getLong(2)
+                    rows += VaultMessage(c.getString(0),c.getString(1),JournalData(db).sources(c.getLong(2)),
+                        c.getInt(3)==1,c.getInt(4)==1,c.getString(5))
+                }
             }
             db.rawQuery("SELECT max(CASE WHEN number<? THEN number END),min(CASE WHEN number>? THEN number END) FROM chats",
                 arrayOf(number.toString(), number.toString())).use { neighbors ->
                 check(neighbors.moveToFirst())
                 return ChatPage(number, id, chat.getString(2), rows.asReversed(), total, p,
                     if (neighbors.isNull(0)) null else neighbors.getLong(0),
-                    if (neighbors.isNull(1)) null else neighbors.getLong(1), JournalData(db).scope(id))
+                    if (neighbors.isNull(1)) null else neighbors.getLong(1), JournalData(db).scope(id),
+                    sequences.asReversed(),memory.enabled,memory.nextExpiry())
             }
         }
     }
@@ -313,7 +355,8 @@ class VaultStore(val root: File) {
     @Synchronized internal fun modelHistory(chat: String): List<VaultMessage> {
         val rows = mutableListOf<VaultMessage>()
         database().rawQuery("""SELECT m.role,CASE WHEN EXISTS(
-            SELECT 1 FROM sources s WHERE s.message=m.sequence) THEN NULL ELSE m.body END,
+            SELECT 1 FROM sources s WHERE s.message=m.sequence) OR EXISTS(
+            SELECT 1 FROM memory_links ml WHERE ml.message=m.sequence) THEN NULL ELSE m.body END,
             EXISTS(SELECT 1 FROM empty_turns e WHERE e.message=m.sequence)
             FROM messages m WHERE m.conversation_id=? ORDER BY m.sequence DESC LIMIT $CHAT_MAX_MESSAGES""",
             arrayOf(chat)).use { c ->
@@ -346,6 +389,7 @@ class VaultStore(val root: File) {
         fencedChatWrite(db, commit) {
             val number = db.rawQuery("SELECT number FROM chats WHERE conversation_id=? AND selected=1",
                 arrayOf(id)).use { check(it.moveToFirst()); it.getLong(0) }
+            MemoryData(db).deleteChat(id)
             db.delete("messages", "conversation_id=?", arrayOf(id))
             check(db.delete("chats", "conversation_id=? AND selected=1", arrayOf(id)) == 1)
             // Keep existing numbers stable. Prefer the previous conversation, then the next.
@@ -423,7 +467,7 @@ class VaultStore(val root: File) {
         }
     }
 
-    @Synchronized internal fun saveChatAnswer(id: String, body: String, refs: List<Passage> = emptyList(), omitted: Boolean = false, limited: Boolean = false, commit: (() -> Unit) -> Unit) {
+    @Synchronized internal fun saveChatAnswer(id: String, body: String, refs: List<Passage> = emptyList(), omitted: Boolean = false, limited: Boolean = false, memory: MemoryUse? = null, commit: (() -> Unit) -> Unit) {
         require(body.isNotBlank() && body.length <= 16384)
         val db = database()
         fencedChatWrite(db, commit) {
@@ -432,6 +476,10 @@ class VaultStore(val root: File) {
                 it.bindString(1, body); it.bindString(2, id)
                 val seq = it.executeInsert()
                 check(seq != -1L)
+                if (memory != null) {
+                    check(refs.isEmpty())
+                    MemoryData(db).link(id,seq,memory)
+                }
                 if(omitted || limited) db.execSQL("INSERT INTO reply_status VALUES(?,?,?)",arrayOf<Any>(seq,if(omitted)1 else 0,if(limited)1 else 0))
                 val journal = JournalData(db)
                 journal.requireSources(id,refs)
@@ -444,12 +492,12 @@ class VaultStore(val root: File) {
     }
 
     @Synchronized internal fun saveAnswerAsEntry(chat: String, message: VaultMessage) {
-        require(message.role=="assistant")
+        require(message.role=="assistant" && message.memoryTopic==null)
         val db=database()
         tx(db) {
             val journal=JournalData(db)
             val sourceIds=message.sources.toSet()
-            val found=db.rawQuery("SELECT sequence FROM messages WHERE conversation_id=? AND role='assistant' AND body=?",
+            val found=db.rawQuery("SELECT sequence FROM messages WHERE conversation_id=? AND role='assistant' AND body=? AND NOT EXISTS (SELECT 1 FROM memory_links WHERE message=messages.sequence)",
                 arrayOf(chat,message.body)).use { c ->
                 var match=false
                 while(!match && c.moveToNext()) match=journal.sources(c.getLong(0)).toSet()==sourceIds
@@ -486,6 +534,7 @@ class VaultStore(val root: File) {
         synchronized(this) {
             val vault = checkNotNull(active) { "Vault locked" }
             ticket = epoch.get()
+            sweepMemory(vault.db)
             val source = File(vault.directory, DATABASE)
             check(source.length() in 1L..MAX_DB_BYTES)
             check(listOf("-wal", "-journal").none { File(source.path + it).length() > 0 })
@@ -703,6 +752,14 @@ class VaultStore(val root: File) {
                 validateIndexRecords(db, validation)
                 Planner(db).validate(validation)
             }
+            val memory = MemoryData(db)
+            memory.validate(validation ?: CancellationSignal())
+            tx(db) {
+                // A restored snapshot may predate a revocation. Require fresh opt-in.
+                if (validation != null) memory.pause()
+                memory.expire()
+                validation?.throwIfCanceled()
+            }
             return OpenVault(dir, key, db)
         } catch (error: Throwable) {
             try { opened?.close() } finally { key.fill(0) }
@@ -732,7 +789,7 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3, 4, 5, 6, 7, 8, 9, 10 -> Unit
+                3, 4, 5, 6, 7, 8, 9, 10, 11 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -788,7 +845,15 @@ class VaultStore(val root: File) {
             signal.throwIfCanceled()
             db.version = 10
         }
-        verifySchema(db, versionNine + ("empty_turns" to EMPTY_TURNS))
+        val versionTen = versionNine + ("empty_turns" to EMPTY_TURNS)
+        if (db.version == 10) tx(db) {
+            verifySchema(db,versionTen)
+            memorySchema.values.forEach { db.execSQL(it) }
+            db.execSQL("INSERT INTO memory_state VALUES(1,0,0)")
+            signal.throwIfCanceled()
+            db.version = 11
+        }
+        verifySchema(db, versionTen + memorySchema)
         if (JournalIndex.needsRebuild(db, signal)) tx(db) {
             validateRecordLimits(db, signal)
             db.execSQL("DELETE FROM journal_order")

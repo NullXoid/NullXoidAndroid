@@ -1,5 +1,7 @@
 package com.nullxoid.android.edge
 
+import com.nullxoid.android.edge.memory.MemoryUse
+import com.nullxoid.android.edge.vault.JournalData
 import com.nullxoid.android.edge.vault.Passage
 import org.json.JSONArray
 import org.json.JSONObject
@@ -70,6 +72,12 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
 
     fun show() {
         if (canEnter() && states.value.page == null && states.value.phase == ChatPhase.IDLE) load(0)
+    }
+
+    fun expireMemories(deadline: Long) {
+        if (states.value.page?.expires != deadline || System.currentTimeMillis() < deadline) return
+        hide()
+        show()
     }
 
     fun useEntry(entry: String?) {
@@ -162,6 +170,7 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         var sequence = -1L
         var refs = emptyList<Passage>()
         var direct: DiscussRecall.Answer? = null
+        var memory: MemoryUse? = null
         var prepared: PrivatePrompt? = null
         val signal = android.os.CancellationSignal()
         recallSignal = signal
@@ -169,6 +178,15 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
             sequence = db.sendChatDraft(page.id, s.draft, fence(ticket, generation))
             sent = db.chatPage()
             val eligible = db.modelHistory(page.id)
+            val recalled = if (page.memoryEnabled && !DiscussRecall.chatOnly(s.draft) &&
+                !JournalData.changesTopic(s.draft)) db.memoryForTurn(page.id,s.draft) else null
+            if (recalled != null) {
+                val result = MemoryTurn.resolve(recalled.first,recalled.second,eligible,s.draft)
+                direct = result.answer
+                prepared = result.prompt
+                memory = result.use
+                return@withUnlockedStore
+            }
             if (!DiscussRecall.chatOnly(s.draft)) {
                 refs = db.readJournal(signal) { it.recallForTurn(page.id, s.draft) }
             }
@@ -197,7 +215,7 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
             }
             direct?.let { answer ->
                 states.value = ChatView(saved, "", true, phase = ChatPhase.SAVING)
-                saveAnswer(saved.id, ticket, generation, refs, answer.text, answer.notice)
+                saveAnswer(saved.id, ticket, generation, refs, answer.text, answer.notice,memory)
                 return@withUnlockedStore
             }
             val prompt = prepared
@@ -206,26 +224,31 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
                 return@withUnlockedStore
             }
             states.value = ChatView(saved, "", true, phase = ChatPhase.GENERATING,
-                notice = if (refs.isEmpty()) "No journal passage used." else "Using ${refs.size} journal source(s).")
+                notice = if (memory != null) "Using one approved memory." else if (refs.isEmpty()) "No journal passage used." else "Using ${refs.size} journal source(s).")
             val started = session.view().selected == selected.selected &&
-                session.runPrivate(prompt, listener(saved.id, sequence, ticket, generation, refs))
+                session.runPrivate(prompt, listener(saved.id, sequence, ticket, generation, refs,memory))
             if (!started) load(0, "Message saved. The model was unavailable for a reply.")
         }
     }
 
-    private fun saveAnswer(id: String, ticket: Long, generation: Long, refs: List<Passage>, answer: String, notice: String) {
+    private fun saveAnswer(id: String, ticket: Long, generation: Long, refs: List<Passage>, answer: String, notice: String, memory: MemoryUse?) {
         vault.withUnlockedStore({
-            it.saveChatAnswer(id, answer, refs, notice.contains("omitted"), notice.contains("limit"), fence(ticket, generation))
+            it.saveChatAnswer(id, answer, refs, notice.contains("omitted"), notice.contains("limit"), memory, fence(ticket, generation))
         }) { ok ->
             if (live(ticket, generation)) load(0, if (ok) notice else "The reply could not be saved.")
         }
     }
 
-    private fun listener(id: String, sequence: Long, ticket: Long, generation: Long, refs: List<Passage>) = object : InferenceSession.PrivateOutput {
+    private fun listener(id: String, sequence: Long, ticket: Long, generation: Long, refs: List<Passage>, memory: MemoryUse?) = object : InferenceSession.PrivateOutput {
         @Volatile private var empty = false
+        @Volatile private var pending = ""
         override fun changed(response: String) {
             synchronized(gate) {
-                if (live(ticket, generation)) states.value = states.value.copy(stream = response)
+                if (live(ticket, generation)) {
+                    // Display memory-derived text only after transactional revalidation.
+                    if (memory == null) states.value = states.value.copy(stream = response)
+                    else pending = response
+                }
             }
         }
 
@@ -244,10 +267,10 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
             // Queue only the turn identity. hide() can drop all accessible response text immediately.
             main.post {
                 if (!live(ticket, generation)) return@post
-                val answer = states.value.stream
+                val answer = if (memory == null) states.value.stream else pending.also { pending = "" }
                 if (!completed || answer.isBlank()) {
                     val message = listOf(states.value.notice, "No completed reply was saved.").filter { it.isNotBlank() }.joinToString(" ")
-                    if (empty && refs.isEmpty()) {
+                    if (empty && refs.isEmpty() && memory == null) {
                         states.value = states.value.copy(phase = ChatPhase.SAVING, stream = "")
                         vault.withUnlockedStore({ it.markEmptyTurn(id, sequence, fence(ticket, generation)) }) { ok ->
                             if (live(ticket, generation)) load(0, message + if (ok)
@@ -258,7 +281,7 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
                 }
                 val notice=states.value.notice
                 states.value = states.value.copy(phase = ChatPhase.SAVING)
-                saveAnswer(id, ticket, generation, refs, answer, notice)
+                saveAnswer(id, ticket, generation, refs, answer, notice,memory)
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.nullxoid.android.edge
 
+import com.nullxoid.android.edge.memory.MemoryTopics
+import com.nullxoid.android.edge.memory.WriterRef
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -51,7 +53,7 @@ internal fun journalMarkdown(markdown: String) = buildAnnotatedString {
 
 @Composable
 internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:InferenceSession.Phase,
-    source:(String)->Unit,settings:()->Unit) {
+    source:(String)->Unit,settings:()->Unit, rememberWriter:(WriterRef)->Unit) {
     val protection by vault.state.collectAsState()
     val s by chat.state.collectAsState()
     val page=s.page
@@ -63,6 +65,12 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
         Text(s.notice.ifBlank { "Opening conversation…" })
         if(s.notice.isNotBlank()) TextButton(onClick=chat::show) { Text("Retry") }
         return
+    }
+    LaunchedEffect(page.expires) {
+        page.expires?.let { deadline ->
+            awaitMemoryExpiry(deadline)
+            chat.expireMemories(deadline)
+        }
     }
     val sourceIds = remember(page) { page.messages.flatMap { it.sources }.distinct() }
     var labels by remember(protection.epoch, protection.journalVersion, sourceIds) { mutableStateOf(emptyMap<String, String>()) }
@@ -115,7 +123,7 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
         if (confirmDelete) AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete Chat ${page.number}?") },
-            text = { Text("This permanently removes this conversation, its draft and its sharing permissions from this vault. Journal entries, saved copies, other chats and existing backups stay intact.",
+            text = { Text("This removes the conversation, its draft, grants and memories tied to this chat. Replies using those memories are removed across chats. Existing backups and journal entries stay intact.",
                 Modifier.verticalScroll(rememberScrollState())) },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep chat") } },
             confirmButton = {
@@ -133,7 +141,7 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
                 if (compact && !keyboard) TextButton(enabled=controls,onClick={choose=true}) { Text("Chat ${page.number} ▾") }
                 if((page.page+1)*VaultStore.CHAT_PAGE_SIZE<page.total) TextButton(enabled=controls,onClick={chat.page(page.page+1)}) {Text("Earlier messages")}
             }
-            for(msg in page.messages) item {
+            for((indexInPage,msg) in page.messages.withIndex()) item {
                 val mine=msg.role=="user"
                 Column(Modifier.fillMaxWidth(),horizontalAlignment=if(mine) Alignment.End else Alignment.Start) {
                     Text(if(mine)"You" else "NullXoid",style=MaterialTheme.typography.labelLarge)
@@ -145,7 +153,14 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
                     for((index, id) in msg.sources.withIndex()) {
                         TextButton(onClick={source(id)}) { Text("Journal source · " + (labels[id] ?: "Entry ${index+1}")) }
                     }
-                    if(!mine) TextButton(enabled=!protection.busy,onClick={
+                    if (mine) {
+                        TextButton(enabled=controls && !protection.busy, onClick={
+                            rememberWriter(WriterRef(page.id,page.sequences[indexInPage]))
+                        }) { Text("Remember") }
+                    } else if (msg.memoryTopic != null) {
+                        Text("Saved memory · " + MemoryTopics.label(msg.memoryTopic),
+                            style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+                    } else TextButton(enabled=!protection.busy,onClick={
                         var full = false
                         vault.withUnlockedStore({ try { it.saveAnswerAsEntry(page.id,msg) }
                             catch (capacity: com.nullxoid.android.edge.vault.JournalFullException) { full = true; throw capacity } }) { ok ->

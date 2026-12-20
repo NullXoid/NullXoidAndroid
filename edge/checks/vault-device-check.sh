@@ -370,11 +370,16 @@ run_ui_check() {
     mkdir -p build/journal-screens
     for screen in journal menu editor editor-ime discuss composer-ime history titles search milestone-day fast-scroll \
         alternate-journal alternate-menu alternate-editor alternate-editor-ime alternate-discuss alternate-composer-ime \
-        calendar alternate-calendar alternate-fast-scroll locked confirmed; do
+        calendar alternate-calendar memory alternate-memory alternate-fast-scroll locked confirmed; do
       if ad shell run-as "$app" test -s "files/screens/$screen.png"; then
         ad exec-out run-as "$app" cat "files/screens/$screen.png" > "build/journal-screens/$screen.png"
       else
         failures+=("missing-synthetic-$screen")
+      fi
+    done
+    for screen in memory-review memory-detail; do
+      if ad shell run-as "$app" test -s "files/screens/$screen.png"; then
+        ad exec-out run-as "$app" cat "files/screens/$screen.png" > "build/journal-screens/$screen.png"
       fi
     done
     if [[ -s build/journal-screens/editor.png && -s build/journal-screens/journal.png ]] &&
@@ -443,7 +448,7 @@ fi
 if [[ "$suite" == browsing ]]; then
   install_pair
   checks=com.nullxoid.android.edge.vault.JournalBrowsingChecks
-  for test in chatDeletionAndEmptyTurns repeatedRequestsAndMissingEvidence longChatAndJournal memoryPrototype privatePlanningAndRecall largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
+  for test in chatDeletionAndEmptyTurns repeatedRequestsAndMissingEvidence longChatAndJournal memoryPrototype memoryLifecycle memoryRecovery privatePlanningAndRecall largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
     independent_check "$test"
   done
   [[ ${#failures[@]} == 0 ]]

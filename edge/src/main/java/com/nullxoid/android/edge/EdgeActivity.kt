@@ -1,5 +1,6 @@
 package com.nullxoid.android.edge
 
+import com.nullxoid.android.edge.memory.WriterRef
 import android.os.Bundle
 import android.os.Process
 import android.view.WindowManager
@@ -113,6 +114,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
 
     val pager = rememberPagerState { 2 }
     var utility by remember(vault.epoch) { mutableStateOf<EdgePage?>(null) }
+    var memorySource by remember(vault.epoch) { mutableStateOf<WriterRef?>(null) }
     var editor by remember(vault.epoch) { mutableStateOf(false) }
     val browsing = remember(vault.epoch) { BrowserSession() }
     val searching = remember(vault.epoch) { BrowserSession() }
@@ -125,12 +127,14 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     val navigate: (EdgePage) -> Unit = remember(vault.epoch, pager) {
         { dest: EdgePage ->
             request = null
+            memorySource = null
+            if (dest == EdgePage.MEMORY) edge.chat.hide()
             when (dest) {
                 EdgePage.JOURNAL, EdgePage.DISCUSS -> {
                     utility = null
                     pager.requestScrollToPage(dest.ordinal)
                 }
-                EdgePage.SEARCH, EdgePage.CALENDAR, EdgePage.SETTINGS -> utility = dest
+                EdgePage.SEARCH, EdgePage.CALENDAR, EdgePage.MEMORY, EdgePage.SETTINGS -> utility = dest
             }
         }
     }
@@ -202,7 +206,13 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                     else JournalBrowser(edge.vault, vault, browsing, false, { edit(it, EdgePage.JOURNAL) }, {
                         returnPage = EdgePage.JOURNAL; editor = true
                     })
-                EdgePage.DISCUSS -> PrivateChatPanel(edge.chat, edge.vault, state.phase, { edit(it, EdgePage.DISCUSS) }, openVault)
+                EdgePage.DISCUSS -> PrivateChatPanel(edge.chat, edge.vault, state.phase, { edit(it, EdgePage.DISCUSS) }, openVault) { ref ->
+                    navigate(EdgePage.MEMORY)
+                    memorySource = ref
+                }
+                EdgePage.MEMORY -> key(vault.epoch) {
+                    MemoryCenter(edge.vault, memorySource) { memorySource = null }
+                }
                 EdgePage.SEARCH -> JournalBrowser(edge.vault, vault, searching, true, { edit(it, EdgePage.SEARCH) }, {})
                 EdgePage.CALENDAR -> key(vault.epoch) { CalendarPage(edge.vault, vault) }
             }

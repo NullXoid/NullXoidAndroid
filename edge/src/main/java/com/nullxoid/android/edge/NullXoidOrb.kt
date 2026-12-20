@@ -160,6 +160,14 @@ internal fun DestinationSymbol(page: EdgePage, color: Color, modifier: Modifier 
                 line(9f, 15f, 11f, 17f)
                 line(11f, 17f, 15f, 13f)
             }
+            EdgePage.MEMORY -> {
+                val bookmark = Path().apply {
+                    moveTo(5*u,3*u); lineTo(19*u,3*u); lineTo(19*u,21*u)
+                    lineTo(12*u,16*u); lineTo(5*u,21*u); close()
+                }
+                drawPath(bookmark,color,style=outline)
+                line(9f,8f,15f,8f)
+            }
             EdgePage.SETTINGS -> {
                 repeat(3) { i ->
                     val x = if(i == 1) 16f else 8f

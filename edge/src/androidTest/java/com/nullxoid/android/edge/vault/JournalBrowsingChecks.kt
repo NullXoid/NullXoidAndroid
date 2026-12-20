@@ -31,7 +31,14 @@ private val disposableContext get() = InstrumentationRegistry.getInstrumentation
     check(it.packageName == "com.nullxoid.android.edge.testbuild") { "Disposable installation required" }
 }
 
+private fun dropMemorySchema(db: SQLiteDatabase) {
+    db.execSQL("DROP TABLE memory_links")
+    db.execSQL("DROP TABLE memories")
+    db.execSQL("DROP TABLE memory_state")
+}
+
 private fun dropPlanningSchema(db: SQLiteDatabase) {
+    dropMemorySchema(db)
     db.execSQL("DROP TABLE empty_turns")
     db.execSQL("DROP TABLE source_parts")
     db.execSQL("DROP TABLE plans")
@@ -139,7 +146,7 @@ private fun seedBrowsingJournal(store: VaultStore, key: ByteArray, count: Int) {
     require(count in 1..5000)
     store.chatPage() // keep a selected chat when the fixture adds conversation-only grants
     fixtureDb(store, key) { db ->
-        check(db.version == 10)
+        check(db.version == 11)
         db.beginTransaction()
         try {
             for (i in 0 until count) {
@@ -209,6 +216,7 @@ class JournalBrowsingChecks {
         // Reopen the exact v9 layout. Older missing assistant rows have no reliable reason.
         store.close()
         fixtureDb(store, key) { db ->
+            dropMemorySchema(db)
             db.execSQL("DROP TABLE empty_turns")
             db.version = 9
         }
@@ -267,7 +275,7 @@ class JournalBrowsingChecks {
         check(fresh.id !in listOf(first.id, chat, last.id) && fresh.total == 0 && fresh.draft.isEmpty())
         store.close()
         fixtureDb(store, key) { db ->
-            check(db.version == 10)
+            check(db.version == 11)
             for (table in listOf("messages", "empty_turns", "grants", "sources", "source_parts", "reply_status")) {
                 db.rawQuery("SELECT 1 FROM $table LIMIT 1", emptyArray<String>()).use { check(!it.moveToFirst()) }
             }
@@ -389,6 +397,134 @@ class JournalBrowsingChecks {
         store.journalWrite { it.policy(id, false) }
         check("don’t know" in ask(marker, false))
         check(store.messages(first.id).none { "PEAR482" in it })
+    }
+
+    @Test fun memoryLifecycle() = withStore("approved-memory") { store, key ->
+        val first = store.chatPage()
+        val topic = "favorite_color"
+        val query = "What is my favorite color?"
+        fun send(chat:String, text:String):Long {
+            store.chatDraft(chat,text) { it() }
+            return store.sendChatDraft(chat,text) { it() }
+        }
+        val original = "My favorite color is tangerine."
+        val seq = send(first.id, original)
+        store.saveChatAnswer(first.id,"Thanks.") { it() }
+        val reply = store.chatPage().sequences.last()
+        store.chatDraft(first.id,"Keep my draft") { it() }
+        val entry = store.commitEntry(null,"Journal stays private.","Private note")
+        // The exact schema 10 layout must upgrade without inventing any saved facts.
+        store.close()
+        fixtureDb(store,key) { db -> dropMemorySchema(db); db.version=10 }
+        store.open(key)
+        val off = store.memorySnapshot()
+        check(!off.enabled && off.items.isEmpty() && store.chatPage().draft=="Keep my draft")
+        check(store.entry(entry)?.recall==false && store.memoryForTurn(first.id,query)==null)
+        fun change(op:MemoryChange,view:MemorySnapshot=store.memorySnapshot()) {
+            store.changeMemory(view,op) { it() }
+        }
+        fun save(p:Proposal,action:Approval,r:Revision?=null) =
+            MemoryChange.Save(p,Category.PREFERENCES,action,r)
+        val writer = MemorySource.Writer(first.id,seq)
+        val fact = Proposal(topic,"tangerine",writer,MemoryScope.AllChats)
+        val approve = save(fact,Approval.SAVE_ACROSS_CHATS)
+        rejects { change(approve) }
+        change(MemoryChange.Switch(true))
+        rejects { store.memorySnapshot(WriterRef(first.id,reply)) }
+        val ref = WriterRef(first.id,seq)
+        val review = store.memorySnapshot(ref)
+        check(review.sourceText==original)
+        rejects { change(save(fact,Approval.CANCEL),review) }
+        rejects { change(save(fact,Approval.SAVE_IN_THIS_CHAT),review) }
+        rejects { change(save(Proposal(topic,"blue",MemorySource.Journal(entry,1),MemoryScope.AllChats),
+            Approval.SAVE_ACROSS_CHATS),review) }
+        rejects { store.changeMemory(review,approve) { error("locked before commit") } }
+        check(store.memorySnapshot().items.isEmpty())
+        change(approve,review)
+        rejects { change(approve,review) }
+        val prior = store.memorySnapshot().heads.single().revision
+        check(prior.number==1L)
+        store.close()
+        store.open(key)
+        check(store.memorySnapshot().enabled && store.memorySource(ref)==original)
+        store.newChat()
+        val second=store.chatPage()
+        val pair = checkNotNull(store.memoryForTurn(second.id,query))
+        val use=pair.second
+        send(second.id,query)
+        val turn=com.nullxoid.android.edge.MemoryTurn.resolve(pair.first,use,store.modelHistory(second.id),query)
+        check(turn.answer?.text=="tangerine")
+        store.saveChatAnswer(second.id,"tangerine",memory=use) { it() }
+        val saved=store.chatPage().messages.last()
+        check(saved.memoryTopic==topic)
+        rejects { store.saveAnswerAsEntry(second.id,saved) }
+        send(second.id,"Change topic.")
+        check(store.modelHistory(second.id).map { it.body }==listOf("Change topic."))
+        val corrected=save(Proposal(topic,"jade",writer,MemoryScope.AllChats),Approval.SAVE_ACROSS_CHATS,prior)
+        rejects { store.changeMemory(store.memorySnapshot(),corrected) { error("cancel after invalidation") } }
+        check(store.chatPage().messages.any { it.memoryTopic==topic })
+        change(corrected)
+        check(store.chatPage().messages.none { it.role=="assistant" })
+        check(store.memorySnapshot().items.map { it.revision.fact.value }==listOf("jade","tangerine"))
+        rejects { store.saveChatAnswer(second.id,"late result",memory=use) { it() } }
+        rejects { change(MemoryChange.Forget(prior)) }
+        val local = Proposal(topic,"teal",MemorySource.Manual,MemoryScope.Chat(second.id))
+        change(save(local,Approval.SAVE_IN_THIS_CHAT))
+        check(store.memoryForTurn(second.id,query)?.second?.revision?.fact?.value=="teal")
+        store.selectChat(first.number)
+        check(store.memoryForTurn(first.id,query)?.second?.revision?.fact?.value=="jade")
+        store.selectChat(second.number)
+        change(MemoryChange.Forget(store.memorySnapshot().heads.single { it.revision.fact.scope is MemoryScope.Chat }.revision))
+        val revised=checkNotNull(store.memoryForTurn(second.id,query)).second
+        store.saveChatAnswer(second.id,"jade",memory=revised) { it() }
+        store.selectChat(first.number)
+        store.deleteChat(first.id) { it() }
+        check(store.chatPage().id==second.id && store.chatPage().messages.none { it.memoryTopic!=null })
+        check(store.memorySnapshot().items.isEmpty() && store.memoryForTurn(second.id,query)==null)
+        check(store.entry(entry)?.body=="Journal stays private.")
+        change(save(local,Approval.SAVE_IN_THIS_CHAT))
+        val localUse=checkNotNull(store.memoryForTurn(second.id,query)).second
+        store.saveChatAnswer(second.id,"teal",memory=localUse) { it() }
+        change(MemoryChange.Switch(false))
+        check(store.memoryForTurn(second.id,query)==null && store.chatPage().messages.none { it.memoryTopic!=null })
+        rejects { store.saveChatAnswer(second.id,"late result",memory=localUse) { it() } }
+        change(MemoryChange.Forget(store.memorySnapshot().heads.single().revision))
+        check(store.memorySnapshot().items.isEmpty())
+    }
+
+    @Test fun memoryRecovery() = withStore("memory-archive") { store, key ->
+        val chat = store.chatPage().id
+        val query="What is my project code?"
+        fun change(op:MemoryChange) = store.changeMemory(store.memorySnapshot(),op) { it() }
+        change(MemoryChange.Switch(true))
+        val stamp = System.currentTimeMillis()+86_400_000L
+        val fact=Proposal("project_code","HARBOR-573",MemorySource.Manual,MemoryScope.AllChats,stamp)
+        change(MemoryChange.Save(fact,Category.PROJECTS,Approval.SAVE_ACROSS_CHATS,null))
+        val use = checkNotNull(store.memoryForTurn(chat,query)).second
+        store.saveChatAnswer(chat,"HARBOR-573",memory=use) { it() }
+        val secret = VaultArchive.newSecret()
+        val bytes = java.io.ByteArrayOutputStream()
+        try {
+            store.backup(bytes,secret)
+            check(!bytes.toByteArray().toString(Charsets.ISO_8859_1).contains("HARBOR-573"))
+            store.close()
+            fixtureDb(store,key) { db ->
+                val expired=MemoryData(db,stamp)
+                check(expired.lookup(chat,query)==null)
+                db.beginTransaction()
+                try { check(expired.expire()); db.setTransactionSuccessful() } finally { db.endTransaction() }
+                check(expired.snapshot().items.isEmpty())
+            }
+            store.open(key)
+            check(store.chatPage().messages.isEmpty())
+            store.restore(bytes.toByteArray().inputStream(),secret,DeviceKeyring()::wrapNew)
+            val restored=store.memorySnapshot()
+            check(!restored.enabled && restored.items.single().revision.fact.value=="HARBOR-573")
+            check(store.memoryForTurn(chat,query)==null && store.chatPage().messages.isEmpty())
+            change(MemoryChange.Switch(true))
+            check(store.memoryForTurn(chat,query)?.second?.revision?.fact?.value=="HARBOR-573")
+            rejects { store.saveChatAnswer(chat,"late",memory=use) { it() } }
+        } finally { secret.fill(0) }
     }
 
     @Test fun memoryPrototype() = withStore("memory-prototype") { store, key ->
@@ -873,7 +1009,7 @@ class JournalBrowsingChecks {
         }
         store.open(key)
         check(store.query { it.summary(browseFixtureId(42))?.sortKey } == "winter trail notebook")
-        fixtureDb(store, key) { check(it.version == 10) }
+        fixtureDb(store, key) { check(it.version == 11) }
 
         val signal = CancellationSignal().apply { cancel() }
         rejects { store.browse(signal) { it.page(all,0) } }

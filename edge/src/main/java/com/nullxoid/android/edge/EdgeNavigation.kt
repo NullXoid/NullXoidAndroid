@@ -39,6 +39,7 @@ internal enum class EdgePage(val title: String, val detail: String) {
     DISCUSS("Discuss", "Conversations with NullXoid"),
     SEARCH("Search", "Find an entry or milestone"),
     CALENDAR("Calendar", "Plan activities and tasks"),
+    MEMORY("Memory", "Review and manage saved facts"),
     SETTINGS("Settings", "Models, appearance and vault security")
 }
 
@@ -233,7 +234,8 @@ private fun ScreenMenu(current: EdgePage, state: OrbState, milestone: Boolean, c
                             }
                             NullXoidOrb(state, milestone, 68.dp)
                             for ((dest, where) in listOf(EdgePage.JOURNAL to Alignment.CenterStart,
-                                EdgePage.DISCUSS to Alignment.CenterEnd, EdgePage.SEARCH to Alignment.TopCenter,
+                                EdgePage.DISCUSS to Alignment.CenterEnd, EdgePage.SEARCH to Alignment.TopStart,
+                                EdgePage.MEMORY to Alignment.TopEnd,
                                 EdgePage.CALENDAR to Alignment.BottomStart, EdgePage.SETTINGS to Alignment.BottomEnd)) {
                                 Destination(dest, current == dest, Modifier.align(where).width(110.dp)
                                     .then(if (dest == EdgePage.JOURNAL) Modifier.focusRequester(first) else Modifier), false, choose)
