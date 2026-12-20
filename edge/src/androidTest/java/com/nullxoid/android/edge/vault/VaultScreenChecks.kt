@@ -335,6 +335,10 @@ internal class RenderedVault(private val instrument: Instrumentation) {
     fun visible(text: String): Boolean = inspect { _, nodes ->
         nodes.any { shown(it) && texts(it).any { s -> s.text.contains(text) } }
     }
+    fun firstSevenDatesVisible() = inspect { _, nodes ->
+        val labels = nodes.filter(::shown).flatMap { texts(it) }.map { it.text }.toSet()
+        (1..7).all { it.toString() in labels }
+    }
     fun pane(title: String): Rect? = inspect { views, nodes ->
         val root = views.firstOrNull() ?: return@inspect null
         val bounds = nodes.firstOrNull { node ->
@@ -547,6 +551,7 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
         writing("Message", "Send", prefix + "composer-ime")
         screen.choose("Calendar")
         await("browse private calendar") { screen.visible("Today") && screen.visible("Private to this vault") }
+        await("browse seven calendar columns") { screen.firstSevenDatesVisible() }
         capture(prefix + "calendar")
         if (prefix.isEmpty()) {
             await("browse agenda controls") { screen.scrollPicker(1, "calendar-agenda") }

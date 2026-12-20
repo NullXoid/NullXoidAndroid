@@ -12,7 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -129,36 +129,42 @@ private fun MonthGrid(day: LocalDate, counts: Map<LocalDate, Int>, today: LocalD
             modifier = Modifier.semantics { contentDescription = "Next month" }) { Text("›", style = MaterialTheme.typography.titleLarge) }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cell = maxOf(maxWidth / 7, (48 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp)
-        Column(Modifier.horizontalScroll(rememberScrollState())) {
-            Row {
-                repeat(7) { col ->
-                    Box(Modifier.width(cell), contentAlignment = Alignment.Center) {
-                        Text(start.plus(col.toLong()).getDisplayName(TextStyle.NARROW_STANDALONE, locale),
-                            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                    }
-                }
-            }
-            repeat((offset + month.lengthOfMonth() + 6) / 7) { week ->
+        // Text scales inside each day. Keep seven touch targets visible at 336 dp and above.
+        val wide = maxWidth >= 336.dp
+        val gridWidth = maxOf(maxWidth, 336.dp)
+        val scroll = rememberScrollState()
+        Column {
+            if (!wide) Text("Swipe across the calendar for more days", style = MaterialTheme.typography.labelMedium)
+            Column(Modifier.horizontalScroll(scroll).width(gridWidth)) {
                 Row {
                     repeat(7) { col ->
-                        val number = week * 7 + col + 1 - offset
-                        if (number !in 1..month.lengthOfMonth()) Spacer(Modifier.width(cell))
-                        else {
-                            val date = month.atDay(number)
-                            val count = counts[date] ?: 0
-                            val active = date == day
-                            val shape = RoundedCornerShape(16.dp)
-                            val ink = if (active) colors.onPrimary else if (date == today) colors.primary else colors.onSurface
-                            Column(Modifier.width(cell).heightIn(min = 48.dp).clip(shape)
-                                .then(if (active) Modifier.background(colors.primary) else if (date == today)
-                                    Modifier.border(1.dp, colors.primary, shape) else Modifier)
-                                .selectable(active, role = Role.Button) { select(date) }
-                                .semantics { contentDescription = date.format(fullDate) +
-                                    (if (date == today) ", today" else "") + (if (count > 0) ", $count planned" else "") },
-                                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(number.toString(), color = ink, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-                                if (count > 0) Canvas(Modifier.size(5.dp)) { drawCircle(ink) }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            Text(start.plus(col.toLong()).getDisplayName(TextStyle.NARROW_STANDALONE, locale),
+                                style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+                repeat((offset + month.lengthOfMonth() + 6) / 7) { week ->
+                    Row {
+                        repeat(7) { col ->
+                            val number = week * 7 + col + 1 - offset
+                            if (number !in 1..month.lengthOfMonth()) Spacer(Modifier.weight(1f))
+                            else {
+                                val date = month.atDay(number)
+                                val count = counts[date] ?: 0
+                                val active = date == day
+                                val shape = RoundedCornerShape(16.dp)
+                                val ink = if (active) colors.onPrimary else if (date == today) colors.primary else colors.onSurface
+                                Column(Modifier.weight(1f).heightIn(min = 48.dp).clip(shape)
+                                    .then(if (active) Modifier.background(colors.primary) else if (date == today)
+                                        Modifier.border(1.dp, colors.primary, shape) else Modifier)
+                                    .selectable(active, role = Role.Button) { select(date) }
+                                    .semantics { contentDescription = date.format(fullDate) +
+                                        (if (date == today) ", today" else "") + (if (count > 0) ", $count planned" else "") },
+                                    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(number.toString(), color = ink, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                                    if (count > 0) Canvas(Modifier.size(5.dp)) { drawCircle(ink) }
+                                }
                             }
                         }
                     }
@@ -193,7 +199,8 @@ private fun PlanEditor(initial: PlanItem, vault: VaultView, interact: () -> Unit
     Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false,
         securePolicy = SecureFlagPolicy.SecureOn, dismissOnClickOutside = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 18.dp)) {
+            val margin = if (LocalConfiguration.current.screenWidthDp < 372) 12.dp else 18.dp
+            Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = margin)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = ::close, enabled = enabled) { Text(if (picking) "Back" else "Cancel") }
                     Spacer(Modifier.weight(1f))

@@ -23,7 +23,7 @@ Look for a bright violet crescent on the right and a silver orbit. Their crossin
 
 ## Visual checkpoint
 
-Use the floating dock to move between **Journal** and **Discuss**, or swipe left for Discuss and right for Journal. Tap the central **Screens** orb for Journal, Discuss, Search, Settings or **Lock vault**. A hold followed by an upward swipe on the Journal list or the bottom dock also opens the chooser. The scroll handle and writing fields keep their own gestures. Back, Close and tapping the surrounding space dismiss the menu.
+Use the floating dock to move between **Journal** and **Discuss**, or swipe left for Discuss and right for Journal. Tap the central **Screens** orb for Journal, Discuss, Search, Calendar, Settings or **Lock vault**. A hold followed by an upward swipe on the Journal list or the bottom dock also opens the chooser. The scroll handle and writing fields keep their own gestures. Back, Close and tapping the surrounding space dismiss the menu.
 
 With the keyboard up or in a short window, **Screens** moves to the header next to the status and Lock action. Save stays at the top of the editor. The chooser uses a scrollable list at larger text sizes, when touch exploration is on or when the orbit would crowd the labels. The locked ring reveals no model activity.
 

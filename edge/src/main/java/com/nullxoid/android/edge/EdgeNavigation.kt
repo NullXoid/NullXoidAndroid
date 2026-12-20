@@ -91,7 +91,8 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
                     if (page != null) {
                         Column(Modifier.fillMaxSize().semantics { paneTitle = page.title }
                             .then(if (page == EdgePage.SETTINGS) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                            .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            .padding(horizontal = if (page == EdgePage.CALENDAR && LocalConfiguration.current.screenWidthDp < 376)
+                                12.dp else 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (page == EdgePage.SETTINGS) Text(page.title, Modifier.semantics { heading() },
                                 style = MaterialTheme.typography.headlineLarge)
                             pageContent(page)
