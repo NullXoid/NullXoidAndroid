@@ -1,5 +1,7 @@
 # Model acquisition and local chat
 
+The [S23 Ultra comparison for 0.4.7](S23-MODELS-047.md) found Gemma 4 E2B promising at a 1,024-token context. It failed at 512 on this runtime. The temporary benchmark ran separately. The current Edge and Models catalog still contains only the two Gemma 3 files.
+
 In Edge, open **Screens → Settings** for model import, loading and diagnostics. An update keeps installed model files in place. The orb shows **Model ready** only after the local runtime loads a model. Both existing Gemma artifacts are experimental. Keep both available for comparison. The [0.4.6 phone checks](VERIFICATION.md#conversation-and-empty-reply-checks) distinguish completion, conversation recall, journal sharing and factual accuracy. A successful trial does not qualify a model for general use. See [model profiles and the phone checklist](JOURNAL.md). Models 0.3.1 still supports a signed-in browser and the downloaded-file picker.
 
 

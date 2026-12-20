@@ -134,7 +134,12 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             }
             await("scroll fixtures saved") { seeded.get() == true }
             val start = SystemClock.elapsedRealtime()
-            instrument.runOnMainSync { chat.refresh() }
+            // The fixture inserts messages directly on the vault worker. Release the
+            // empty page opened by the deletion check before reading that transcript.
+            instrument.runOnMainSync {
+                edge.chat.hide()
+                chat.refresh()
+            }
             await("sample journal rendered") { rendered.visible("A bridge for the garden") }
             val firstDraw = SystemClock.elapsedRealtime() - start
             instrument.sendStatus(2, Bundle().apply { putString("EDGE_BROWSE_METRIC", "first_visible_ms=$firstDraw") })
