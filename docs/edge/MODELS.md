@@ -1,12 +1,12 @@
 # Model acquisition and local chat
 
-**Edge 0.4.9 (16) and Models 0.3.3 (7)** share catalog 2. Both label Gemma 4 E2B **Recommended for chat**. The recommendation is display metadata. It leaves the selected model, download permissions and all four file identities unchanged. An existing installation of the same model needs no new download.
+**Edge 0.4.10 (17) and Models 0.3.3 (7)** share catalog 2. Both label Gemma 4 E2B **Recommended for chat**. The recommendation is display metadata. It leaves the selected model, download permissions and all four file identities unchanged. An existing installation of the same model needs no new download.
 
 Start with **Gemma 4 E2B · Mobile** for text conversations on the [tested S23 Ultra](S23-MODELS-047.md). **Qwen3 1.7B · INT4** is a smaller download. Edge disables thinking for Qwen3 during both token counting and generation. Both use at least 1,024 tokens with 256 reserved for output at that size. Larger selected profiles still apply. Neither changes the stored preference for Gemma 3.
 
-In Edge, open **Screens → Settings** for model import, loading and diagnostics. The orb shows **Model ready** only after the local runtime loads a model. All four models are experimental. See the [conversation and journal checklist](JOURNAL.md#049-conversation-checks) for tests of accuracy, corrections and sharing. Models 0.3.3 supports browser downloads and the downloaded-file picker.
+In Edge, open **Screens → Settings** for model import, loading and diagnostics. The orb shows **Model ready** only after the local runtime loads a model. All four models are experimental. See the [conversation and journal checklist](JOURNAL.md#0410-conversation-checks) for tests of accuracy, corrections and sharing. Models 0.3.3 supports browser downloads and the downloaded-file picker.
 
-**Advanced diagnostics** includes a five-turn conversation and a separate 100-turn exercise. Both use invented inputs. [S23 reproduction and timing](S23-RELIABILITY-049.md) explains the Gemma 4 empty completion, how to read the counters and the limits of this test.
+**Advanced diagnostics** includes a five-turn conversation and a separate 100-turn exercise. Both use invented inputs. The [0.4.10 comparison](S23-RELIABILITY-0410.md) separates the long generation trial from the results of direct lookups in Discuss. [S23 reproduction and timing](S23-RELIABILITY-049.md) explains the Gemma 4 empty completion, how to read the counters and the limits of this test.
 
 Install the owner-signed **NullXoid Edge Vault** APK. Install **NullXoid Models** if you want to download weights from the app. The downloader has its own Android ID and private files. The vault remains usable with the downloader removed.
 

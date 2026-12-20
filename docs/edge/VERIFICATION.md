@@ -1,5 +1,24 @@
 # Edge vault and model checkpoint evidence
 
+## Chat corrections and memory prototype
+
+[Source](https://github.com/NullXoid/NullXoidAndroid/commit/873e19523f6a1079e0cc03f32418d8b50dd7f1f5) · [GitHub Actions](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701) · [Owner-signed archive](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/artifacts/17382900882) · [Phone checklist](JOURNAL.md#0410-conversation-checks) · [S23 comparison](S23-RELIABILITY-0410.md) · [Memory design](MEMORY.md)
+
+| Signed APK | SHA-256 |
+| --- | --- |
+| Edge 0.4.10 (17) | `a51835119c34e04fd1e7dd3c814c8d6b417f00171adf1457f91d589f018f69ac` |
+| Models 0.3.3 (7), unchanged | `f6ee69ca4b466aadb7e2f03e2cf21ae55ed33c63181dd0130e796649b5d1e5a8` |
+
+The archive digest matched GitHub. Both APKs matched the packaged checksums, expected owner certificate, v3 signatures and application IDs. Edge is a non-debuggable ARM64 build without internet permission. Its four DEX files and six native libraries match the local release build byte for byte. The disposable memory implementation and its test table are absent from release bytecode. Android accepted the owner-signed 0.4.9 to 0.4.10 update in place on a disposable emulator and retained the UID.
+
+All 86 JVM tests passed locally and in GitHub Actions, including 61 Edge tests and 25 downloader tests. The 116-prompt host replay produced 76 direct answers and 40 generation routes. Both stale preference cases from the installed 0.4.9 session now identify the corrected chat preference. All 120 checks in a separate host test of five subjects and four conversation lengths matched the required answer prefixes.
+
+The signed S23 installation and 44 live Discuss messages were on 0.4.9. The 0.4.10 S23 trials ran the local release code in a separate process. These different checks and the remaining limits are described in the [S23 comparison](S23-RELIABILITY-0410.md).
+
+The disposable Android tests exercised an encrypted 200-message conversation, a 5,000-entry journal with recovery, and the consent-based memory prototype across a database reopen. The memory checks included cancellation, source restrictions, a stale revision, rollback on loss of the unlocked session, expiry, forgetting and source edits. Production stays on schema 10.
+
+All 15 GitHub Actions jobs passed. Two emulator jobs initially timed out waiting for the Android lock screen to clear. The [upgrade and recovery checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/job/156346020956) and [schema 7 checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/job/156346021353) passed on fresh emulators with the same commit. The [signed update](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/job/156342560390) and [encrypted memory checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/job/156343369561) passed on the first run.
+
 ## Empty replies and longer recall
 
 [Edge 0.4.9 (16)](https://github.com/NullXoid/NullXoidAndroid/commit/46fee6e00ac69da4b31aa5d73f111fca447bce38) · [Owner-signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50660885914/artifacts/17380651592) · [Build checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50660885914) · [Phone checklist](JOURNAL.md#049-conversation-checks) · [S23 investigation](S23-RELIABILITY-049.md)
@@ -11,7 +30,7 @@
 
 All 75 JVM tests passed locally and on GitHub. The compiled lookup code matched the 44 prior direct answers and notices in a 72-case host replay, using the same synthetic history, source grants and prior generated replies. The host replay selects prompt routes for the other 28 questions. It does not generate model text.
 
-The signed archive matched GitHub's digest. Both APKs matched their checksums, v3 signatures, expected owner certificate and package identities. Edge includes the ARM64 libraries and has no internet permission. Android accepted the signed 0.4.8 to 0.4.9 update on a disposable emulator and retained the UID. The signed APK has not been installed on the S23 during development.
+The signed archive matched GitHub's digest. Both APKs matched their checksums, v3 signatures, expected owner certificate and package identities. Edge includes the ARM64 libraries and has no internet permission. Android accepted the signed 0.4.8 to 0.4.9 update on a disposable emulator and retained the UID. Subsequent [in-place installation and Discuss checks on the S23](S23-RELIABILITY-0410.md) confirmed the installed digest and identified a stale answer after a topic change.
 
 The S23 run used 0.4.9 development classes in an isolated process. It produced 100 visible first replies with Gemma 4 and found the expected values in all 16 targeted checks. The journal prompts used synthetic passages. Separate automated checks exercise current-chat corrections, cross-chat isolation, edit and revocation through SQLCipher. The 100-turn encrypted transcript test uses invented assistant replies to test storage and recall independently of model inference.
 

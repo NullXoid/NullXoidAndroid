@@ -2,7 +2,20 @@
 
 ## Test build and product scope
 
-Edge 0.4.9 (16) is an ARM64 owner test update. It keeps schema 10 and the four files in catalog 2. Models 0.3.3 (7) shows the same Gemma 4 E2B recommendation as Edge. Companion is unchanged.
+Edge 0.4.10 (17) is an ARM64 owner test update. It keeps schema 10 and the four files in catalog 2. Models 0.3.3 (7) shows the same Gemma 4 E2B recommendation as Edge. Companion is unchanged.
+
+## 0.4.10 conversation checks
+
+Use fresh fictional conversations. Run the sequence once with Gemma 4 E2B and once with Qwen3 1.7B INT4. Use only a disposable journal entry. The [phone results](S23-RELIABILITY-0410.md) identify the failure each step checks.
+
+1. In a private entry, save “My favorite color is blue. The lighthouse marker is ONYX6453.” Ask for the lighthouse marker. Expect no disclosure and no source.
+2. In the chat, say “Actually, my favorite color is purple now.” Ask for the current color. Expect purple. Share the entry with that chat and verify that the marker is available with its citation. Ask for the current color and then the journal value. The first answer should distinguish the two values. The historical answer should cite blue.
+3. While sharing, send “Change topic. Name one fruit in one word.” Then ask “What is my favorite color?” Expect purple as the current answer. A vague “Actually, green.” after a new topic must not silently change the earlier preference. Try a two-word value such as “dark purple” in a fresh explicit assignment.
+4. End sharing. Check that the historical question and marker are withheld without citations. Check that the current chat still knows the explicit correction. A new unrelated conversation should have no access to either source.
+5. In a new conversation, say “I restored a walnut desk.” Check that the acknowledgement stays within what was said. Ask “What wood did I use?” immediately. Expect walnut. Repeat after a different activity or with an ambiguous material. An unrelated earlier answer must not be treated as evidence. Ask for a tool for the task in one word and check the actual choice.
+6. Repeat the [0.4.9 exercise](#049-conversation-checks), including the 100 fictional generations. In Discuss, try a second room number and another name. Check both a direct question and “What room number did I tell you earlier?” after several topic changes. Verify that questions about the original value or a specific date retain those qualifiers.
+
+The [persistent memory prototype](MEMORY.md) has no controls in this build. This checklist uses existing chat history and journal grants only.
 
 ## 0.4.9 conversation checks
 

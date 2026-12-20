@@ -2,11 +2,19 @@
 
 ## Current release and development order
 
+**Edge 0.4.10 (17) and Models 0.3.3 (7)** · [Signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/artifacts/17382900882) · [Verification](VERIFICATION.md#chat-corrections-and-memory-prototype) · [Phone checklist](JOURNAL.md#0410-conversation-checks)
+
+The signed 0.4.9 update ran on the S23 Ultra. All 44 live Discuss prompts received a visible answer. Both models incorrectly used an older journal preference after an unrelated topic change. The 0.4.10 correction preserves an explicit update in that chat while allowing an authorized historical question to cite the original entry. This version also narrows the material, tool and journal prompts. [Phone results and limits](S23-RELIABILITY-0410.md)
+
+The [user-controlled memory design](MEMORY.md) includes the scope and revision rules and a SQLCipher prototype for disposable tests. It does not modify the live vault or create cross-chat memories. The phone still runs 0.4.9. Next, validate the signed 0.4.10 interface with both models, including ambiguous corrections and an extended thermal run. The proposed 0.5.0 work includes a review screen, real source and reply links, migration, backup and recovery tests before activation.
+
+## Historical delivery · 0.4.9
+
 **Edge 0.4.9 (16) and Models 0.3.3 (7)** · [Signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50660885914/artifacts/17380651592) · [Verification](VERIFICATION.md#empty-replies-and-longer-recall) · [Phone checklist](JOURNAL.md#049-conversation-checks)
 
 A controlled S23 replay reproduced Gemma 4 spending its entire output budget on non-display channel events. Edge now handles short standalone updates separately and distinguishes empty attempts from clipped replies. The new 100-turn diagnostic produced 100 visible first replies and found the expected value in all 16 targeted checks on the S23 in a separate test process. [Reproduction, timing and limits](S23-RELIABILITY-049.md)
 
-Next, exercise the signed build through Discuss on the S23, repeat the extended run with Qwen, review ambiguous corrections and measure thermal behavior and memory over an hour. The proposed user-managed memory screen belongs to a later release. Chat corrections in 0.4.9 never write a durable preference or change a journal entry.
+The [follow-up S23 validation](S23-RELIABILITY-0410.md) covered the signed update through Discuss and the Qwen diagnostic. The proposed user-managed memory screen belongs to a later release. Chat corrections in 0.4.9 never write a durable preference or change a journal entry.
 
 ## Historical delivery · 0.4.8
 
