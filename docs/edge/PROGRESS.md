@@ -2,6 +2,14 @@
 
 ## Current release and development order
 
+**Edge 0.4.9 (16) and Models 0.3.3 (7)** · [Signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50660885914/artifacts/17380651592) · [Verification](VERIFICATION.md#empty-replies-and-longer-recall) · [Phone checklist](JOURNAL.md#049-conversation-checks)
+
+A controlled S23 replay reproduced Gemma 4 spending its entire output budget on non-display channel events. Edge now handles short standalone updates separately and distinguishes empty attempts from clipped replies. The new 100-turn diagnostic produced 100 visible first replies and found the expected value in all 16 targeted checks on the S23 in a separate test process. [Reproduction, timing and limits](S23-RELIABILITY-049.md)
+
+Next, exercise the signed build through Discuss on the S23, repeat the extended run with Qwen, review ambiguous corrections and measure thermal behavior and memory over an hour. The proposed user-managed memory screen belongs to a later release. Chat corrections in 0.4.9 never write a durable preference or change a journal entry.
+
+## Historical delivery · 0.4.8
+
 **Edge 0.4.8 (15) and Models 0.3.3 (7)** · [Signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50646808452/artifacts/17374661464) · [Verification](VERIFICATION.md#conversation-facts-and-journal-evidence) · [Phone checklist](JOURNAL.md#048-conversation-checks)
 
 Discuss distinguishes prior facts from ordinary commands and questions. Direct lookups check the requested subject and avoid returning a bridge description as a price. An unsupported marker request can acknowledge missing information without disclosing whether a private entry exists. Both apps recommend Gemma 4 E2B for text chat, with manual model selection. The existing four files, context limits, catalog handoff and vault schema remain unchanged.

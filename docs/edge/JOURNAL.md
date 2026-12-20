@@ -2,7 +2,17 @@
 
 ## Test build and product scope
 
-Edge 0.4.8 (15) is an ARM64 owner test update. It keeps schema 10 and the four files in catalog 2. Models 0.3.3 (7) shows the same Gemma 4 E2B recommendation as Edge. Companion is unchanged.
+Edge 0.4.9 (16) is an ARM64 owner test update. It keeps schema 10 and the four files in catalog 2. Models 0.3.3 (7) shows the same Gemma 4 E2B recommendation as Edge. Companion is unchanged.
+
+## 0.4.9 conversation checks
+
+1. Load **Gemma 4 E2B** on CPU. Under **Screens → Settings → Advanced diagnostics**, select **Run 100 fictional turns**. Allow several minutes and keep the vault open. **Stop synthetic trial** cancels it. A lock or model switch clears the trial. The five-turn trial is still separate.
+2. Look for 100 visible replies, the number of retries, and 16 expected values. Check the actual wording. The expected-value checks can miss invented details. Turns 25 and 75 use separate excerpts from a fixed fictional journal of over 50,000 characters. Turn 50 should recover Rowan. Turns 90 and 100 should recover Iris after the correction. Turn 99 should recover room 47. The trial uses no real entries or chat history.
+3. In a fresh Discuss conversation, ask for an invented marker, set a room number, correct it and ask for it again. Say “I restored a walnut desk.” Expect a brief acknowledgement. Ask “What wood did I use?” and check for walnut. The more specific update prompt should leave the original statement available to the follow-up. A retry should show its outcome. A successful retry should only be marked limited if that attempt was also clipped.
+4. Save “My favorite color is blue.” as a fictional journal entry and keep it private. In a chat, say “Actually, my favorite color is purple now.” Ask “What’s my favorite color?” Expect purple without a journal citation. Share the entry in this chat and ask again. The answer should distinguish purple in the chat from blue in the entry. Ask “What was my favorite color in my journal?” Expect the authorized historical value. End sharing and check an unrelated new conversation for isolation.
+5. Repeat the 0.4.8 checks below. Add filler before the marker to place it near a 240-character boundary and then at the end of a long entry. Check citations and follow-ups before and after an edit, then revoke access. Exercise locking during a generation and check for late output after unlock.
+
+Corrections use narrow English phrases for favorites, room numbers, stage or preferred names and project codes. Use a single value, such as “My favorite color is purple.” Short corrections need an adjacent statement. Unrelated changes of topic can end the current subject. The app preserves the original journal. Shared passages still require permission on every turn. Neither the long trial nor the chat correction feature creates a persistent memory database.
 
 ## 0.4.8 conversation checks
 

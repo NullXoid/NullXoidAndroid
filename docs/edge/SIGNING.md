@@ -1,5 +1,9 @@
 # Android installation identities
 
+Edge **0.4.9 (16)** uses the original Android package and owner certificate. Install only the [signed Edge update](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50660885914/artifacts/17380651592) over 0.4.8. Keep the encrypted backup and use **Update**. The companion Models package is byte-identical to 0.3.3 (7). No new weights are needed. Schema 10 and catalog 2 remain unchanged. [Checksums and build results](VERIFICATION.md#empty-replies-and-longer-recall)
+
+## Earlier 0.4.8 update
+
 Edge **0.4.8 (15)** and Models **0.3.3 (7)** use the existing package IDs and owner certificate. Install the [signed updates](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50646808452/artifacts/17374661464) in place. Edge keeps schema 10 and catalog 2. Existing 0.4.7 build 14 model files stay valid. Models 0.3.3 adds the same recommendation to its chooser. [Checksums and build results](VERIFICATION.md#conversation-facts-and-journal-evidence)
 
 ## Earlier 0.4.7 update

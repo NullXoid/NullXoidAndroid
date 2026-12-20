@@ -1,5 +1,24 @@
 # Edge vault and model checkpoint evidence
 
+## Empty replies and longer recall
+
+[Edge 0.4.9 (16)](https://github.com/NullXoid/NullXoidAndroid/commit/46fee6e00ac69da4b31aa5d73f111fca447bce38) · [Owner-signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50660885914/artifacts/17380651592) · [Build checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50660885914) · [Phone checklist](JOURNAL.md#049-conversation-checks) · [S23 investigation](S23-RELIABILITY-049.md)
+
+| Signed APK | SHA-256 |
+| --- | --- |
+| Edge 0.4.9 (16) | `b7fd8d62fd14bb96d98103fd394466798fbb52ba9cfa4cc11b7fd65dbe991077` |
+| Models 0.3.3 (7), unchanged | `f6ee69ca4b466aadb7e2f03e2cf21ae55ed33c63181dd0130e796649b5d1e5a8` |
+
+All 75 JVM tests passed locally and on GitHub. The compiled lookup code matched the 44 prior direct answers and notices in a 72-case host replay, using the same synthetic history, source grants and prior generated replies. The host replay selects prompt routes for the other 28 questions. It does not generate model text.
+
+The signed archive matched GitHub's digest. Both APKs matched their checksums, v3 signatures, expected owner certificate and package identities. Edge includes the ARM64 libraries and has no internet permission. Android accepted the signed 0.4.8 to 0.4.9 update on a disposable emulator and retained the UID. The signed APK has not been installed on the S23 during development.
+
+The S23 run used 0.4.9 development classes in an isolated process. It produced 100 visible first replies with Gemma 4 and found the expected values in all 16 targeted checks. The journal prompts used synthetic passages. Separate automated checks exercise current-chat corrections, cross-chat isolation, edit and revocation through SQLCipher. The 100-turn encrypted transcript test uses invented assistant replies to test storage and recall independently of model inference.
+
+The new encrypted long-chat test passed on a disposable Android emulator. It reopened 200 message rows, checked an early stage-name correction across the old row and character cutoffs, resolved a favorite color against a journal value, and checked middle and end markers, chat isolation, source editing, invalidation and revocation. A separate 5,000-entry journal passed browsing and recovery checks. The emulator recorded 6,075 microseconds for a sample lookup among 625 authorized entries. This is an emulator measurement. In the independent upgrade tests the same-signer fixture retained the wrapping key record and vault data.
+
+All 15 GitHub jobs passed. The standard and large-text interface checks exercised lock redaction, drafts and navigation. The synthetic test markers were absent from the checked logs. Full accessibility and hour-long endurance qualification remain open.
+
 ## Conversation facts and journal evidence
 
 [Edge 0.4.8 (15) and Models 0.3.3 (7)](https://github.com/NullXoid/NullXoidAndroid/commit/b29043a93226f4778ad2e09f03998a50fa3fb7b1) · [Owner-signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50646808452/artifacts/17374661464) · [Build checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50646808452) · [Phone checklist](JOURNAL.md#048-conversation-checks)
@@ -18,6 +37,12 @@ All 15 GitHub jobs passed. The standard-size interface test initially timed out 
 Android accepted the owner-signed upgrade from 0.4.7 build 14 to 0.4.8 build 15 on a disposable emulator and kept the app's UID. A separate encrypted test vault exercised the repeated requests, private and shared marker, finished work, material, missing price, source edit, revocation and database reopen. The downloader test checked the Gemma 4 recommendation and manual selection of another model.
 
 I also replayed 72 synthetic inputs from the earlier S23 session through the compiled 0.4.8 lookup code on the host. The replay reconstructed chat history with supplied passages and prior synthetic replies for generated turns. It checked 44 direct answers and 28 prompt routes. Both repeated stage-name cases recovered Rowan. The price queries acknowledged missing information, and the label stayed out of all ten unavailable-marker replies. This replay did not run the models or install 0.4.8 on the S23.
+
+### Follow-up on the S23 Ultra
+
+Both 0.4.8 and Models 0.3.3 were subsequently installed and verified over wireless ADB. The 72 comparable Discuss cases included 44 direct responses matching the host replay and 28 model-generated replies. All ten restricted marker checks produced zero citations and withheld the value. Two extra price checks identified the $42 bridge cost alongside a separate $16 lunch. Across 75 sends, 74 replies were captured. One missing-price status was visible during scrolling without a verifiable answer or source count. An identical recheck with the same entry and a fresh one-chat grant succeeded.
+
+Gemma 4 required one retry after the walnut desk statement. Qwen3 returned an unrelated fragment. Both recovered walnut on the follow-up. The separate five-turn synthetic trials across three profiles produced 30 visible replies and 15 of 15 automatic matches for Gemma versus 9 of 15 for Qwen. See the [0.4.9 investigation](S23-RELIABILITY-049.md) for the controlled reproduction.
 
 ## Four model catalog
 
