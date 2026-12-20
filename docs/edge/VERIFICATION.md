@@ -1,5 +1,31 @@
 # Edge vault and model checkpoint evidence
 
+## Conversation and empty reply checks
+
+[Edge 0.4.6 (12)](https://github.com/NullXoid/NullXoidAndroid/commit/59906e308b184344af89aa06c9975cc198956230) · [Signed package](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50623488544/artifacts/17365391570) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50623488544) · [Retest guide](JOURNAL.md#046-conversation-checks)
+
+The SHA-256 of **NullXoidEdge.apk** is `f239a5413afbef48dc631822a685bc57889e6ebfff7f0316818a2f8e04ea98eb`. The package has version code 12, the existing owner certificate and ARM64 native libraries. Local verification covered the artifact digest, APK digest, v3 signature, package, version and permissions. The Edge manifest lists biometric use and an app-private receiver permission. Neither internet nor system calendar access is requested.
+
+**0.4.5 baseline.** On the Galaxy S23 Ultra, 1B returned 20/20 primary replies. The 270M model returned 12/20. On each profile it stopped at the fourth turn and did not reach the fifth. The interruption also occurred on all six repeat trials. Each stopped attempt reported one decoded token without first text. The two earlier eligible exchanges were in the rendered prompt at the material question. None of eight primary runs returned cedar. Previously unshared entries staying out of retrieval passed the permission test. A new grant corrected a previous wrong marker answer in the same conversation.
+
+**Controlled comparison.** The earlier system instruction plus the topic-change request alone reproduced an empty 270M completion. The same request without that instruction returned a color. Replaying earlier identity answers caused both models to repeat the identity even with the answer nearby. Presenting the writer’s original words with the question recovered the material. These experiments do not identify the decoded token or prove a general failure of the model runtime.
+
+**Method.** A temporary ADB test process loaded the signed 0.4.6 APK, its matching LiteRT native libraries and the catalog-verified model files on the S23. It exercised the actual prompt builder, inference session, native engine and the trial’s questions, using synthetic messages. It did not install an update, open the owner's vault, or test UI rendering. Recheck real UI and lock behavior separately. Use the emulator suite for isolated storage and upgrade coverage.
+
+| Signed S23 check | Measured result |
+| --- | --- |
+| Same five questions, two models and four profiles | 40/40 visible replies and 40/40 expected prompt order flags |
+| Material from the previous user message | Cedar in 8/8 primary trials. The WRITER path places the writer's relevant words in the current request. |
+| Topic change | 270M returned red. 1B returned blue. Both answered on all four profiles. |
+| Absent birthday | Both models declined to give a date in all profiles. |
+| Identity | Both named themselves. Neither fully described the difference between chat, private journal text and deliberately shared text. |
+| Separate standalone color request | 270M returned no text on the first attempt and produced Azure on the one permitted retry. 1B returned blue directly. |
+| Eight additional Prototype cases per model | Both models recovered the correct wood, park, group, suggested tool, backpack color and corrected room number. Both withheld an unknown family date and switched to naming a planet. |
+
+The 66 measurements comprise 40 fixed questions, 10 development controls and 16 additional checks. The controls include a different material, an earlier name, an assistant suggestion, the standalone color request and a synthetic authorized passage. This is a small, English-only sample. The model catalog and context default are unchanged. Evaluate longer conversations, unsupported claims and memory use on equal terms before replacing a model.
+
+All 15 GitHub Actions jobs passed, including 53 JVM tests. Android accepted the actual owner-signed 0.4.5 → 0.4.6 update in place and preserved the UID on a disposable emulator. The current build passed permission, private planner, recall, cancellation, model isolation, encrypted recovery, interface and large-text checks. The legacy M2 recovery job uses the older fixture APK. The first two attempts timed out at the emulator lock screen before different tests. The entire job passed on the third attempt without any code change.
+
 ## Private planner and conversation recall
 
 [Edge 0.4.5 (11)](https://github.com/NullXoid/NullXoidAndroid/commit/53f042b85b3715ee065448fe519639deb9084236) · [Owner-signed APK archive](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50613955744/artifacts/17361476308) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50613955744) · [Retest guide](JOURNAL.md#045-acceptance-additions)

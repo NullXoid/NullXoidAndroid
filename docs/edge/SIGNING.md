@@ -1,5 +1,9 @@
 # Android installation identities
 
+Edge 0.4.6 (12) updates the owner-signed 0.4.5 (11) app in place and keeps schema 9. The existing model files, journal grants and private calendar stay in the same vault. Back up first. Choose **Update** and cancel any signing conflict. Never uninstall to resolve an update failure. The workflow checks the exact 0.4.5 package before the upgrade.
+
+## Earlier schema change
+
 For 0.4.5 (11), keep the existing vault and install only the verified owner-signed ARM64 package over 0.4.4 (10). Make a backup before the first unlock upgrades schema 8 to 9. Check the certificate below and choose **Update**. Avoid downgrading or clearing storage. Leave Models and Companion in place.
 
 ## Prior launcher build

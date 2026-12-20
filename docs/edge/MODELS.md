@@ -1,6 +1,6 @@
 # Model acquisition and local chat
 
-In Edge, open **Screens → Settings** for model import, loading and diagnostics. An update keeps installed model files in place. The orb shows **Model ready** only after the local runtime loads a model. Both existing Gemma artifacts are experimental. The 1B artifact is the everyday-use candidate. The structured chat change and synthetic trial need real-weight qualification on the target phone. See [model profiles and the phone checklist](JOURNAL.md). Models 0.3.1 still supports a signed-in browser and the downloaded-file picker.
+In Edge, open **Screens → Settings** for model import, loading and diagnostics. An update keeps installed model files in place. The orb shows **Model ready** only after the local runtime loads a model. Both existing Gemma artifacts are experimental. Keep both available for comparison. The [0.4.6 phone checks](VERIFICATION.md#conversation-and-empty-reply-checks) distinguish completion, conversation recall, journal sharing and factual accuracy. A successful trial does not qualify a model for general use. See [model profiles and the phone checklist](JOURNAL.md). Models 0.3.1 still supports a signed-in browser and the downloaded-file picker.
 
 
 Install the owner-signed **NullXoid Edge Vault** APK. Install **NullXoid Models** if you want to download weights from the app. The downloader has its own Android ID and private files. The vault remains usable with the downloader removed.
