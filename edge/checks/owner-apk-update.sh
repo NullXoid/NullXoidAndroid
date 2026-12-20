@@ -7,7 +7,7 @@ set -euo pipefail
 previous=$1
 candidate=$2
 package=com.nullxoid.android.edge
-prior_digest=b7fd8d62fd14bb96d98103fd394466798fbb52ba9cfa4cc11b7fd65dbe991077
+prior_digest=a51835119c34e04fd1e7dd3c814c8d6b417f00171adf1457f91d589f018f69ac
 [[ "$(sha256sum "$previous" | cut -d' ' -f1)" == "$prior_digest" ]]
 [[ -z "$(adb shell pm list packages "$package" | tr -d '\r')" ]]
 abis=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')

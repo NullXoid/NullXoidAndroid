@@ -330,8 +330,8 @@ if not passed:
               "sample journal rendered","open synthetic source","open original words","back to journal","sample chat rendered",
               "private search ready","return to journal list","new entry action",
               "note draft retained on return", "lock from screen picker", "locked chat and dismissed picker",
-              *(f"{action} {page}" for action in ("destination", "screen choice") for page in ("Journal", "Discuss", "Search", "Calendar", "Settings")))
-    for stage in re.findall(r"Timed out waiting for (browse [A-Za-z0-9 ]{1,48}|off-page draft [a-z ]{1,20})", output):
+              *(f"{action} {page}" for action in ("destination", "screen choice") for page in ("Journal", "Discuss", "Search", "Calendar", "Settings", "Memory")))
+    for stage in re.findall(r"Timed out waiting for (browse [A-Za-z0-9 ]{1,48}|memory [A-Za-z ]{1,48}|off-page draft [a-z ]{1,20})", output):
         print("Synthetic browsing stage:", stage)
     for label in labels:
         if "Timed out waiting for " + label in output: print("UI stage:", label)
