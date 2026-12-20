@@ -1,5 +1,9 @@
 # Android installation identities
 
+Edge **0.5.0 (18)** keeps the Android package and owner certificate. Keep a current encrypted backup and its separate recovery code before updating. Choose **Update** with NullXoidEdge.apk from the [signed archive for commit 84f3540](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50675266938/artifacts/17385698248) to update 0.4.10 (17) in place. The first unlock migrates the database to schema 11. Models 0.3.3 (7) is unchanged. No model download is needed. [Checksums and build results](VERIFICATION.md#persistent-memory)
+
+## Earlier 0.4.10 update
+
 Edge **0.4.10 (17)** uses the same Android package and owner certificate. Use the [signed archive for commit 873e195](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/artifacts/17382900882) to update Edge in place over 0.4.9 (16). Keep your encrypted backup. Models 0.3.3 (7) is byte-identical and no model download is needed. Schema 10 and catalog 2 remain unchanged. The SQLCipher memory prototype is confined to instrumentation tests. [Checksums and build results](VERIFICATION.md#chat-corrections-and-memory-prototype)
 
 ## Earlier 0.4.9 update

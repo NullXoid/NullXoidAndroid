@@ -1,65 +1,45 @@
-# User-controlled memory for Edge
+# Memory in Edge 0.5.0
 
-**Status in 0.4.10** · The approval and retrieval rules are implemented. An Android test exercises an encrypted prototype. The installed app has no memory store, no memory screen and no path that turns a conversation or journal passage into a saved preference. Vault schema 10 stays in use. These are the foundations for the proposed 0.5.0 release.
+**Memory starts off.** Unlock the vault and go to **Screens → Memory**. This is the management center for the whole vault, including facts limited to individual conversations. You can review and forget existing memories while recall is off. Turning it on allows Discuss to use the approved facts listed here, subject to their scope and expiry.
 
-## What a correction means
+## Try it with a fictional project
 
-Suppose a journal entry says the writer likes blue. In a conversation, the writer says “Actually, my favorite color is purple now.” In 0.4.10 a supported current-color question can still use purple after a topic change in that same eligible chat. A question about the entry can report blue if the entry is authorized. Ending access removes the journal evidence. The correction never edits the journal or silently becomes a preference for other chats.
+1. Choose **Turn on memory** and confirm. Choose **Add memory**.
+2. Enter **Project code** as the topic and **HARBOR-573** as the fact. Pick **Projects**. The other categories are Identity, Preferences, Goals, Relationships and Decisions. Categories organize the list.
+3. New facts default to **Chat N only**. To try recall in a different conversation, choose **All chats**. Set an expiry of **1 day**, or choose 7, 30 or 90 days or **Never**.
+4. Choose **Review before saving**. Check the value, source, scope and time. **Back to editing** lets you revise it. Confirm with **Save across all chats**. For a private fact, the confirmation says **Save in Chat N** instead.
+5. In Discuss, start a new chat with a model ready and ask “What is my project code?” The answer should say “HARBOR-573” and carry the **Saved memory · project code** label. The exact lookup runs locally. For a generated answer, try “Draft a short heading using my project code.” Check whether the model followed the request separately.
+6. Open **Memory**, search for the topic and select **Review memory**. Edit the value and confirm the replacement. Look at **Version history** and ask the question again in a fresh chat. Use **Forget memory** and confirm when finished.
 
-The future review screen could offer to save purple. It must show the exact text, source, scope, expiry and any fact it replaces. The writer can cancel, save for this chat or deliberately allow use across chats. A journal grant by itself never authorizes a save. Saving something for a single chat never expands source permissions.
+You can also tap **Remember** below one of your own messages in Discuss. “My favorite color is turquoise.” can prefill a topic and value. Edit the suggestion before approving it. For other phrasing, enter the topic and value yourself. **View original message** opens the exact writer message from the review screen. A saved fact can differ from that message.
 
-## Implemented contracts
+## What Discuss can use
 
-[MemoryPolicy.kt](../../edge/src/main/java/com/nullxoid/android/edge/memory/MemoryPolicy.kt) contains the domain types, pure rules and the interface for an unlocked store.
+- A topic is a short English label beginning with a letter. Use ASCII letters, digits, spaces, hyphens or underscores, up to 64 bytes. The key ignores case, normalizes separators and accepts “favourite colour” as “favorite color”. The fact is one nonempty line, up to 256 UTF-16 code units. A few generic topics such as “journal” are reserved.
+- Ask about a single named topic. “What is my favorite color?” and “What should you call me?” for **Preferred name** are supported. This version uses phrase matching. Paraphrases, implicit references and questions about several topics can miss. Historical, journal and explicit chat-only questions follow separate routes.
+- A matching assignment in the eligible writer messages of this conversation takes precedence. Next comes an approved fact for this chat, then an approved all-chat fact. Editing a saved value does not rewrite a message. A chat correction does not edit the saved value.
+- A direct answer uses the value itself. A matching planning or writing request supplies the model with one quoted fact and the question. This path omits other history and journal passages. Generated wording can still be wrong. The topic label identifies replies tied to a saved revision.
+- The app saves only a reviewed manual entry or a reviewed fact originating in a writer message. Journal grants, journal edits, assistant messages and ordinary chat turns never create memories. Journal-to-memory extraction is deferred in the [backlog](BACKLOG.md).
 
-| Type | Meaning |
+## What changes or disappears
+
+| Action | Effect inside the current vault |
 | --- | --- |
-| `Proposal` | A normalized topic key, nonempty value of up to 256 UTF-16 code units without control characters, source, scope and optional expiry. A proposal is inert. |
-| `MemorySource` | Manual input, an exact journal entry and revision, or a writer's conversation and message sequence. The source types exclude assistant responses. A production adapter must verify the actual row and author. |
-| `MemoryScope` | One chat or all chats. A chat-scoped writer proposal must target its originating chat. |
-| `Approval` | Cancel, save in this chat or save across chats. The action has to match the proposed scope. A future UI must bind a single decision to the exact reviewed proposal and previous revision. |
-| `Revision` | A stable ID, increasing revision number, original creation time, confirmation time and immutable proposal. A correction adds a revision. |
-| `SourceAccess` | Live authorization for the requested chat. Denial prevents use. An all-chat fact requires all-chat source access. |
-| `MemoryLedger` | Confirm, read the current value, forget a specific head or revoke a source. Each implementation must belong to one unlocked vault session. |
+| Edit and approve | Keeps the prior revision in history and removes replies linked to the old value. Topic and source stay fixed. To rename a topic, save a new fact and forget the old one. |
+| Turn off memory | Keeps the saved facts for review. Removes linked replies across all chats and stops recall. Turning it on again allows future use. |
+| Forget memory | Removes the fact, its complete version history and linked replies across chats. |
+| Reach expiry | Blocks recall at the deadline. Cleanup runs on open and relevant reads. The open Memory and Discuss screens also watch the deadline. An expired current revision removes the entire chain and linked replies. Expiring a historical revision removes that revision. |
+| Delete a chat | Removes memories tied to its writer messages or scoped to that chat, including ties in older revisions. This can remove an all-chat memory and its replies in other chats. |
+| Restore a backup | Removes linked replies and pauses memory. Review the restored list before enabling it again. |
 
-Look up only the newest revision per ID. Reject future confirmations, expired values, missing access and the wrong scope. An eligible chat-specific value takes priority over a general one. If multiple eligible values have the same winning priority, return no result. An expired head cannot revive an older revision of that ID. No text search, embedding or model call is needed to select an approved fact by topic.
+**Original messages survive forgetting, expiry and disabling.** They may still answer questions through ordinary conversation history. Separate journal entries keep their existing permissions. Forgetting a fact cannot change an exported backup. Restoring an older archive can bring back a fact that was forgotten later. Forget unwanted records before re-enabling memory.
 
-## Proposed flow for 0.5.0
+## Storage and checks
 
-```mermaid
-flowchart TD
-    A[Manual text, writer message or authorized journal revision] --> B[Review exact proposal and scope]
-    B -->|Cancel| C[Discard proposal]
-    B -->|Confirm| D{Session, source and revision still valid?}
-    D -->|No| C
-    D -->|Yes| E[Invalidate affected replies and commit new revision together]
-    E --> F[(Encrypted vault)]
-    G[Question in an unlocked chat] --> H[Look up current revisions for the topic]
-    F --> H
-    H --> I{Scope, source and expiry still valid?}
-    I -->|No| J[Exclude the fact]
-    I -->|Yes| K{Single winner at highest eligible priority?}
-    K -->|No| J
-    K -->|Yes| L[Resolve any newer correction in this chat]
-    L --> M[Recheck access and link the reply to its evidence]
-    N[Forget, revoke, edit or expire] --> O[Invalidate linked replies and purge affected records]
-    O --> F
-```
+Back up the vault and keep its recovery code separately before the first unlock in 0.5.0. Opening schema 10 upgrades it to 11 within SQLCipher. Older builds cannot open the upgraded database. The portable archive format is unchanged.
 
-Only the pure rules and disposable database checks below run today. The review, prompt and reply integration in this diagram describes the intended production behavior.
+[MemoryData](../../edge/src/main/java/com/nullxoid/android/edge/vault/MemoryData.kt) stores the on/off state and change counter in `memory_state`, revisions in `memories`, and the reply-to-revision association in `memory_links`. The vault allows 256 current facts and 2,048 revisions total. A topic can have one current fact per scope. The [policy](../../edge/src/main/java/com/nullxoid/android/edge/memory/MemoryPolicy.kt) selects only eligible current revisions. A stale review, missing writer, mismatched scope approval or lost unlocked session prevents the write.
 
-## Encrypted prototype
+[Discuss](../../edge/src/main/java/com/nullxoid/android/edge/PrivateChat.kt) checks the active conversation, revision, change counter and eligibility again when saving a linked reply. It withholds generated text until the commit succeeds. A linked reply is excluded from later prompt history and one-tap journal saves. [Topic matching](../../edge/src/main/java/com/nullxoid/android/edge/memory/MemoryTopics.kt) and [turn construction](../../edge/src/main/java/com/nullxoid/android/edge/MemoryTurn.kt) are independent of the selected model.
 
-[DisposableMemoryLedger.kt](../../edge/src/androidTest/java/com/nullxoid/android/edge/vault/DisposableMemoryLedger.kt) lives in the Android test source set. It creates `memory_fixture` only in a disposable SQLCipher vault. The instrumentation test uses a separate `linked_fixture` table to simulate replies that depend on a saved fact. There is no production migration.
-
-A confirmation checks the approval, source, scope and previous ID and revision. It invalidates dependent records before a correction and rechecks eligibility and the unlocked session before commit. Losing the session during invalidation rolls back the entire write. Forget removes the entire revision chain. Revoking a journal source removes all chains that refer to that entry, including older revisions. Revoking a writer source targets a specific message. Expiry blocks reads. The fixture requires an explicit purge to delete expired rows.
-
-[Policy tests](../../edge/src/test/java/com/nullxoid/android/edge/memory/MemoryPolicyTest.kt) cover scope, sources, revisions, ambiguity and expiry. The [encrypted Android test](../../edge/src/androidTest/java/com/nullxoid/android/edge/vault/JournalBrowsingChecks.kt) exercises close and reopen, two chats, cancel, denied scope expansion, lock rollback, stale writes, expiry, forget, access changes and journal edits. The prototype denies writer sources in its database adapter until real message provenance is available.
-
-## Before enabling memory in 0.5.0
-
-1. **Review and management.** Start with memory off. Show current and historical values, sources, scopes and expiry. Provide edit, forget and disable controls. Require a fresh decision when the text, source, expiry, scope or prior revision changes. Never derive consent from a model reply. Treat memory text as data.
-2. **Source enforcement.** Resolve the journal revision and policy or the original writer message in the unlocked database. Stop on a missing, deleted, private or superseded source. Recheck at lookup, prompt construction, display and persistence. A live chat correction should win over an older saved value for current questions in that chat. Ask before changing the stored value. Use explicit historical evidence for historical questions.
-3. **Real dependencies.** Record the memory ID and revision on each derived reply. Invalidate dependent replies, indexes, caches and pending generations in the same operation as an edit, forget, expiry, source deletion or revocation. A lock must clear plaintext, pending review and outstanding work. Do not put fact text in logs, model settings or diagnostics.
-4. **Migration and recovery.** Version the production schema only when the UI and lifecycle are ready. Test an upgrade from schema 10, interrupted writes, backup and restore, clock changes and a purge of expired data before retrieval. Specify how older backups handle forgotten facts and renewed consent before enabling restore.
-5. **Acceptance.** Exercise real writer and journal permissions, scope changes, overlapping saves, chat deletion, grant removal during inference, model switches, lock and reopen, and both models on the S23. Repeat the long conversation and extended thermal test. Keep production activation gated until these checks pass.
+[Android checks](../../edge/src/androidTest/java/com/nullxoid/android/edge/vault/JournalBrowsingChecks.kt) exercise the production store and recovery on disposable data. The earlier [prototype](../../edge/src/androidTest/java/com/nullxoid/android/edge/vault/DisposableMemoryLedger.kt), including its simulated journal sources, remains in the test package. See the [device checklist](JOURNAL.md#050-memory-checks) and [build evidence](VERIFICATION.md#persistent-memory).

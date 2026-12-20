@@ -2,6 +2,14 @@
 
 December 20, 2026 · Galaxy S23 Ultra SM-S918U1 · Android 17 · CPU · LiteRT-LM 0.20.1 · Conservative profile, 1,024 context tokens and up to 256 output tokens
 
+## Installed 0.4.10 through Discuss
+
+After the isolated trials below, the owner-signed 0.4.10 update replaced 0.4.9 in place on this S23. The installed APK hashes matched the signed packages. The run used one synthetic entry with temporary grants and two new chats. All 30 Gemma 4 and 39 Qwen3 turns returned visible replies with no reported retry. The total includes direct lookups and generated answers.
+
+Both models kept the corrected color across topic changes. The eight marker checks behaved as expected before, during and after sharing. Five room-number answers carried an extra journal citation. Qwen missed the corrected room in a retrospective question, recovered it with direct phrasing and missed birch on three follow-ups. The cedar variant succeeded. The extra citations require investigation. This run alone cannot establish their cause.
+
+Test conversations and the test entry were removed, the model was unloaded and the vault was locked. The [six open follow-ups](BACKLOG.md) include sustained testing for one hour. This installed run used 0.4.10 and did not test the 0.5.0 memory feature.
+
 ## Installed 0.4.9 through Discuss
 
 The owner-signed 0.4.9 APK updated 0.4.8 in place. The installed digest matched the signed package. Models remained at 0.3.3. The test used one fictional journal entry and two fresh conversations. All 28 Gemma 4 E2B messages and 16 Qwen3 1.7B INT4 messages received visible replies without a reported retry. Discuss combines local lookups with generated text.
@@ -38,7 +46,7 @@ A separate host test varied the room number, preferred name, stage name, project
 
 The separate Android process invoked the actual long trial, prompt selection, inference session and CPU backend. These runs use generated replies for every turn, including questions that Discuss may answer directly. Each trial uses the same invented questions and its own generated history. No private conversation or entry is read. The two journal prompts use a fixed text exceeding 50,000 characters. Live grant enforcement is a separate check.
 
-The earlier [Gemma baseline](S23-RELIABILITY-049.md) used 0.4.9 development classes. The Qwen baseline used the installed 0.4.9 classes. Both 0.4.10 trials used the local ARM64 release build at [873e195](https://github.com/NullXoid/NullXoidAndroid/commit/873e19523f6a1079e0cc03f32418d8b50dd7f1f5). All four DEX files and all six ARM64 libraries in the signed APK matched the local build byte for byte. The phone stayed on the signed 0.4.9 APK.
+The earlier [Gemma baseline](S23-RELIABILITY-049.md) used 0.4.9 development classes. The Qwen baseline used the installed 0.4.9 classes. Both 0.4.10 trials used the local ARM64 release build at [873e195](https://github.com/NullXoid/NullXoidAndroid/commit/873e19523f6a1079e0cc03f32418d8b50dd7f1f5). All four DEX files and all six ARM64 libraries in the signed APK matched the local build byte for byte. During these isolated trials the phone stayed on the signed 0.4.9 APK.
 
 | Model and version | Visible | Built-in checks | Additional checks | Median first text | Median completion | Total after load |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -77,4 +85,4 @@ Both models found FLINT739 from the middle and PLUM285 near the end in all four 
 
 Android thermal status and battery temperature were sampled periodically in the three new runs. The battery reading does not measure processor temperature. Process PSS is proportional memory use sampled at the end of a turn. Higher peaks between samples are possible. The starting temperatures and device idle states differed. Early in the final Qwen trial the device entered idle mode and some turns slowed significantly. A temporary dim-screen wake lock kept the phone awake for most of that run and the Gemma run. The wake lock was released and the temporary phone files were removed. The two original model files stayed in Downloads.
 
-These runs establish behavior on this device for this fixed script. They do not establish a general accuracy rate or qualify 60 minutes of sustained use. The next validation is an in-place S23 installation of the signed 0.4.10 build, a repeat of the Discuss scenarios with new values, and an extended run with consistent screen, temperature and power conditions. See the [phone checklist](JOURNAL.md#0410-conversation-checks) and [memory architecture](MEMORY.md).
+These runs establish behavior on this device for this fixed script. They do not establish a general accuracy rate or qualify 60 minutes of sustained use. The [installed check](#installed-0410-through-discuss) followed these trials. An extended run with consistent screen, temperature and power conditions remains open. See the [phone checklist](JOURNAL.md#0410-conversation-checks) and [memory architecture](MEMORY.md).

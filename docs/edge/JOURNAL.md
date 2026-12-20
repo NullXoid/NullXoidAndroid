@@ -2,7 +2,19 @@
 
 ## Test build and product scope
 
-Edge 0.4.10 (17) is an ARM64 owner test update. It keeps schema 10 and the four files in catalog 2. Models 0.3.3 (7) shows the same Gemma 4 E2B recommendation as Edge. Companion is unchanged.
+Edge 0.5.0 (18) adds the [Memory management center](MEMORY.md) and uses vault schema 11. Back up before the first unlock. Models 0.3.3 (7), the four catalog files and the Gemma 4 E2B recommendation are unchanged.
+
+## 0.5.0 memory checks
+
+Use fictional facts in fresh conversations. Run each case with Gemma 4 E2B and Qwen3 1.7B INT4. Use separate test values for each run. Record the saved-memory label, journal references, visible answer and any retry separately. A response without a label can come from the current chat or model.
+
+1. After an in-place update, confirm the old journal, drafts, chats, plans and sharing settings are intact. Open **Screens → Memory** and confirm it is off and empty. Cancel the enable dialog before turning it on.
+2. In a new chat, send “My project code is SAIL-693.” Tap **Remember** on that message. Cancel the review and check that the list stays empty. Repeat, choose **Projects** and save for this chat only. Open the original message from the review screen. In a second fresh chat, ask “What is my project code?” Expect no access to the first chat’s value.
+3. Change the scope of the first record to **All chats**. In a fresh chat ask the same question, then “Draft a title using my project code.” Expect a labeled direct lookup and a labeled model reply. Check that neither carries a journal citation. Lock, reopen, verify the fact, switch models and ask in another fresh chat.
+4. Enter “My project code is BAY-927.” Ask again in this chat and in a separate new chat. Expect BAY-927 in the first and SAIL-693 in the second. Edit the approved fact to PIER-418. Check the version history and disappearance of replies linked to SAIL-693. Ask again in a fresh chat.
+5. Disable memory and check that linked replies disappear, original messages remain and the list is still reviewable. Re-enable, then delete only the fictional source chat. Check the fact and any linked replies disappear everywhere. Test a manual fact, category filter, scope collision, expiry and forgetting with the [walkthrough](MEMORY.md#try-it-with-a-fictional-project).
+6. Use a disposable vault for backup and recovery. Save a fact, export, forget, then restore the earlier snapshot. The earlier fact may return in the list. It must remain paused and the restored chat must have no linked replies. Confirm fresh approval is needed to turn memory on.
+7. With memory off, repeat the [conversation checks](#0410-conversation-checks). Keep the [open issues](BACKLOG.md) separate from the 0.5.0 results.
 
 ## 0.4.10 conversation checks
 
@@ -15,7 +27,7 @@ Use fresh fictional conversations. Run the sequence once with Gemma 4 E2B and on
 5. In a new conversation, say “I restored a walnut desk.” Check that the acknowledgement stays within what was said. Ask “What wood did I use?” immediately. Expect walnut. Repeat after a different activity or with an ambiguous material. An unrelated earlier answer must not be treated as evidence. Ask for a tool for the task in one word and check the actual choice.
 6. Repeat the [0.4.9 exercise](#049-conversation-checks), including the 100 fictional generations. In Discuss, try a second room number and another name. Check both a direct question and “What room number did I tell you earlier?” after several topic changes. Verify that questions about the original value or a specific date retain those qualifiers.
 
-The [persistent memory prototype](MEMORY.md) has no controls in this build. This checklist uses existing chat history and journal grants only.
+The original 0.4.10 run used chat history and journal grants only. See [the subsequent installed validation](S23-RELIABILITY-0410.md#installed-0410-through-discuss).
 
 ## 0.4.9 conversation checks
 

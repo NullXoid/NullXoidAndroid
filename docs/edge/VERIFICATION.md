@@ -1,5 +1,22 @@
 # Edge vault and model checkpoint evidence
 
+## Persistent memory
+
+[Source](https://github.com/NullXoid/NullXoidAndroid/commit/84f35401f44ccc4d4172d931add60a3a2cb44cf0) · [GitHub Actions](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50675266938) · [Owner-signed archive](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50675266938/artifacts/17385698248) · [Memory guide](MEMORY.md) · [S23 checklist](JOURNAL.md#050-memory-checks)
+
+| Signed APK | SHA-256 |
+| --- | --- |
+| Edge 0.5.0 (18) | `78875a55fc3940838c337aa1929792c52e3a89fd45b048d49e52e75e6e84a24e` |
+| Models 0.3.3 (7), unchanged | `f6ee69ca4b466aadb7e2f03e2cf21ae55ed33c63181dd0130e796649b5d1e5a8` |
+
+The GitHub archive digest, APK checksums, owner certificate, v3 signatures and package names were verified locally. Edge is a non-debuggable ARM64 release with no internet permission. The release DEX files and native libraries matched the local build. The earlier disposable memory implementation and fixture table were absent from the release bytecode.
+
+All 92 JVM tests passed locally and on GitHub, including 67 Edge tests and 25 downloader tests. All 15 workflow jobs passed. The schema 7 recovery and older upgrade and recovery jobs needed a fresh emulator on the same commit. Separate offline checks against the release classes passed 240 memory cases covering six topics and four history lengths up to 123 intervening exchanges, plus 120 chat and journal cases. The 116-prompt replay matched the 0.4.10 routes and direct answers, including 76 direct results. These are model-independent tests.
+
+Android accepted the owner-signed 0.4.10 to 0.5.0 update and kept the same UID on a disposable emulator. Separate instrumentation tests exercised upgrades from schemas 2, 3, 5, 7 and 10. They checked that memory starts off and empty. The encrypted memory tests covered writer provenance, chat scope, stale writes, expiry, deletion, removal of linked replies and paused recall after backup recovery. Discuss recalled a synthetic project code in another chat using a test session. The [standard](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50675266938/artifacts/17386596902) and [large-text](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50675266938/artifacts/17386750664) screen suites used fictional content.
+
+The last S23 installation was [0.4.10](S23-RELIABILITY-0410.md#installed-0410-through-discuss). Live 0.5.0 checks with Gemma 4 E2B and Qwen3 1.7B remain pending. The [backlog](BACKLOG.md) lists existing open issues.
+
 ## Chat corrections and memory prototype
 
 [Source](https://github.com/NullXoid/NullXoidAndroid/commit/873e19523f6a1079e0cc03f32418d8b50dd7f1f5) · [GitHub Actions](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701) · [Owner-signed archive](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/artifacts/17382900882) · [Phone checklist](JOURNAL.md#0410-conversation-checks) · [S23 comparison](S23-RELIABILITY-0410.md) · [Memory design](MEMORY.md)
@@ -15,7 +32,7 @@ All 86 JVM tests passed locally and in GitHub Actions, including 61 Edge tests a
 
 The signed S23 installation and 44 live Discuss messages were on 0.4.9. The 0.4.10 S23 trials ran the local release code in a separate process. These different checks and the remaining limits are described in the [S23 comparison](S23-RELIABILITY-0410.md).
 
-The disposable Android tests exercised an encrypted 200-message conversation, a 5,000-entry journal with recovery, and the consent-based memory prototype across a database reopen. The memory checks included cancellation, source restrictions, a stale revision, rollback on loss of the unlocked session, expiry, forgetting and source edits. Production stays on schema 10.
+The disposable Android tests exercised an encrypted 200-message conversation, a 5,000-entry journal with recovery, and the consent-based memory prototype across a database reopen. The memory checks included cancellation, source restrictions, a stale revision, rollback on loss of the unlocked session, expiry, forgetting and source edits. The 0.4.10 release uses schema 10.
 
 All 15 GitHub Actions jobs passed. Two emulator jobs initially timed out waiting for the Android lock screen to clear. The [upgrade and recovery checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/job/156346020956) and [schema 7 checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/job/156346021353) passed on fresh emulators with the same commit. The [signed update](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/job/156342560390) and [encrypted memory checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/job/156343369561) passed on the first run.
 

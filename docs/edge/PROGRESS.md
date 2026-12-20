@@ -2,11 +2,19 @@
 
 ## Current release and development order
 
+**Edge 0.5.0 (18) and Models 0.3.3 (7)** · [Signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50675266938/artifacts/17385698248) · [Verification](VERIFICATION.md#persistent-memory) · [Memory guide](MEMORY.md) · [Phone checklist](JOURNAL.md#050-memory-checks)
+
+Edge can now save reviewed facts in the encrypted vault. Open **Screens → Memory** after unlocking. Memory starts off. You choose which facts belong to one conversation or to all chats. Only manual input and your own messages can become saved facts. Restoring a backup pauses recall for review.
+
+The last installed S23 build is 0.4.10. Its [69-message follow-up](S23-RELIABILITY-0410.md#installed-0410-through-discuss) covered both models. The [backlog](BACKLOG.md) tracks the citation, history, material, suggestion, acknowledgement and endurance issues. The next device check is the 0.5.0 upgrade and memory lifecycle on the S23, including generated replies with both models.
+
+## Historical delivery · 0.4.10
+
 **Edge 0.4.10 (17) and Models 0.3.3 (7)** · [Signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50666734701/artifacts/17382900882) · [Verification](VERIFICATION.md#chat-corrections-and-memory-prototype) · [Phone checklist](JOURNAL.md#0410-conversation-checks)
 
 The signed 0.4.9 update ran on the S23 Ultra. All 44 live Discuss prompts received a visible answer. Both models incorrectly used an older journal preference after an unrelated topic change. The 0.4.10 correction preserves an explicit update in that chat while allowing an authorized historical question to cite the original entry. This version also narrows the material, tool and journal prompts. [Phone results and limits](S23-RELIABILITY-0410.md)
 
-The [user-controlled memory design](MEMORY.md) includes the scope and revision rules and a SQLCipher prototype for disposable tests. It does not modify the live vault or create cross-chat memories. The phone still runs 0.4.9. Next, validate the signed 0.4.10 interface with both models, including ambiguous corrections and an extended thermal run. The proposed 0.5.0 work includes a review screen, real source and reply links, migration, backup and recovery tests before activation.
+The 0.4.10 build included approval rules and a disposable SQLCipher prototype. Live persistent memory arrived in 0.5.0.
 
 ## Historical delivery · 0.4.9
 
