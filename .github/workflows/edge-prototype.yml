@@ -1,7 +1,7 @@
 name: Verify Edge milestones
 on:
   push:
-    branches: [codex/edge-runtime-prototype]
+    branches: [codex/edge-runtime-prototype, codex/edge-060-thought-organization]
     paths:
       - 'edge/**'
       - 'app/src/main/java/com/nullxoid/android/ui/theme/**'
@@ -14,7 +14,12 @@ permissions:
 jobs:
   signing-identity:
     # Only the public certificate leaves this job; project scripts never run here.
-    if: github.repository == 'NullXoid/NullXoidAndroid' && github.ref == 'refs/heads/codex/edge-runtime-prototype'
+    # Sign the isolated 0.6.0 candidate only on its branch-creation push.
+    if: >-
+      github.repository == 'NullXoid/NullXoidAndroid' &&
+      (github.ref == 'refs/heads/codex/edge-runtime-prototype' ||
+       (github.ref == 'refs/heads/codex/edge-060-thought-organization' &&
+        github.event_name == 'push' && github.event.created == true))
     runs-on: ubuntu-latest
     outputs:
       certificate: ${{ steps.owner.outputs.certificate }}
