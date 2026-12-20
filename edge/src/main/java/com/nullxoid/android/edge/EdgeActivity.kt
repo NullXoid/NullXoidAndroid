@@ -183,6 +183,10 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         title = { Text("This entry is unavailable") }, confirmButton = { TextButton(onClick = { openError = false }) { Text("Close") } })
     val open = vault.phase == VaultPhase.OPEN
     val chat = edge.chat.state.collectAsState()
+    var organizing by remember(vault.epoch) { mutableStateOf<OrganizeTarget?>(null) }
+    if (open && vault.allowsChat()) organizing?.let { target ->
+        ThoughtDialog(edge,target,state.phase) { organizing=null }
+    }
     val organization = edge.organizer.state.collectAsState()
     val trial = edge.trial.state.collectAsState()
     val processing by remember {
@@ -202,14 +206,15 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                 }
             } else when(page) {
                 EdgePage.JOURNAL -> if (editor) JournalEditor(edge, vault, if (returnPage == EdgePage.JOURNAL) "Journal home" else "Back to ${returnPage.title}", ::closeEditor,
-                    { id -> edge.chat.useEntry(id); navigate(EdgePage.DISCUSS) })
+                    { id -> edge.chat.useEntry(id); navigate(EdgePage.DISCUSS) },
+                    { id,rev -> organizing=OrganizeTarget.Entry(id,rev) })
                     else JournalBrowser(edge.vault, vault, browsing, false, { edit(it, EdgePage.JOURNAL) }, {
                         returnPage = EdgePage.JOURNAL; editor = true
                     })
-                EdgePage.DISCUSS -> PrivateChatPanel(edge.chat, edge.vault, state.phase, { edit(it, EdgePage.DISCUSS) }, openVault) { ref ->
+                EdgePage.DISCUSS -> PrivateChatPanel(edge.chat, edge.vault, state.phase, { edit(it, EdgePage.DISCUSS) }, openVault, { ref ->
                     navigate(EdgePage.MEMORY)
                     memorySource = ref
-                }
+                }, { id -> organizing=OrganizeTarget.Chat(id) })
                 EdgePage.MEMORY -> key(vault.epoch) {
                     MemoryCenter(edge.vault, memorySource) { memorySource = null }
                 }

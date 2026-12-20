@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nullxoid.android.edge.DiscussRecall
 import com.nullxoid.android.edge.memory.*
+import com.nullxoid.android.edge.organize.*
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,7 +32,14 @@ private val disposableContext get() = InstrumentationRegistry.getInstrumentation
     check(it.packageName == "com.nullxoid.android.edge.testbuild") { "Disposable installation required" }
 }
 
+private fun dropOrganizationSchema(db: SQLiteDatabase) {
+    db.execSQL("DROP TABLE org_cards")
+    db.execSQL("DROP TABLE org_writers")
+    db.execSQL("DROP TABLE org_sets")
+}
+
 private fun dropMemorySchema(db: SQLiteDatabase) {
+    dropOrganizationSchema(db)
     db.execSQL("DROP TABLE memory_links")
     db.execSQL("DROP TABLE memories")
     db.execSQL("DROP TABLE memory_state")
@@ -146,7 +154,7 @@ private fun seedBrowsingJournal(store: VaultStore, key: ByteArray, count: Int) {
     require(count in 1..5000)
     store.chatPage() // keep a selected chat when the fixture adds conversation-only grants
     fixtureDb(store, key) { db ->
-        check(db.version == 11)
+        check(db.version == 12)
         db.beginTransaction()
         try {
             for (i in 0 until count) {
@@ -275,7 +283,7 @@ class JournalBrowsingChecks {
         check(fresh.id !in listOf(first.id, chat, last.id) && fresh.total == 0 && fresh.draft.isEmpty())
         store.close()
         fixtureDb(store, key) { db ->
-            check(db.version == 11)
+            check(db.version == 12)
             for (table in listOf("messages", "empty_turns", "grants", "sources", "source_parts", "reply_status")) {
                 db.rawQuery("SELECT 1 FROM $table LIMIT 1", emptyArray<String>()).use { check(!it.moveToFirst()) }
             }
@@ -399,6 +407,89 @@ class JournalBrowsingChecks {
         check(store.messages(first.id).none { "PEAR482" in it })
     }
 
+    @Test fun organizationLifecycle() = withStore("thoughts") { store,key ->
+        val text = "Maybe I could build this. I finished the shelf."
+        val entry = store.commitEntry(null,text,"Workshop")
+        val earlier = Outline("Prior view",2,2,true)
+        store.journalWrite { it.outline(entry,1,earlier) }
+        store.close()
+        fixtureDb(store,key) { db -> dropOrganizationSchema(db); db.version=11 }
+        store.open(key)
+        val source = Source.Entry(entry,1)
+        fun read(from: Source=source) = store.readOrganization(from,OutputMode.GROUP)
+        fun commit(view: Review,change:Change) = store.changeOrganization(view,change) { it() }
+        fun stage(view:Review) {
+            val cards = ReviewPlan.excerpts(view.input)
+            commit(view,Change.Stage(cards,cards.size))
+        }
+        val initial = read()
+        check(initial.saved==null && initial.draft==null && store.entry(entry)?.outline==earlier)
+        stage(initial)
+        rejects { stage(initial) }
+        rejects { commit(read(),Change.Accept) }
+        rejects { commit(read(),Change.Edit(1,Tag(Label.DECISION,Stance.STATED),null)) }
+        commit(read(),Change.Decide(setOf(1,2),Choice.KEEP))
+        commit(read(),Change.Edit(1,Tag(Label.IDEA,Stance.TENTATIVE),"Discard this annotation"))
+        check(read().draft!!.remaining==1)
+        commit(read(),Change.Decide(setOf(1),Choice.SKIP))
+        val candidate = read()
+        rejects { store.changeOrganization(candidate,Change.Accept) { error("lock before commit") } }
+        check(read().draft!!.stamp==candidate.draft!!.stamp && read().saved==null)
+        commit(candidate,Change.Accept)
+        rejects { commit(candidate,Change.Accept) }
+        store.close()
+        store.open(key)
+        val accepted = read()
+        check(accepted.draft==null && accepted.saved!!.cards.single().number==2)
+        check(accepted.input.quote(accepted.saved.cards.single().span)=="I finished the shelf.")
+        check(store.entry(entry)!!.let { it.body==text && !it.recall && it.outline==earlier })
+        commit(accepted,Change.Reopen)
+        val both=read()
+        check(both.draft!!.cards.first().wording==null && both.saved!!.stamp==accepted.saved.stamp)
+        commit(both,Change.Remove(Slot.SAVED))
+        rejects { commit(both,Change.Remove(Slot.DRAFT)) }
+        check(read().draft!!.stamp==both.draft.stamp)
+        commit(read(),Change.Decide(setOf(1),Choice.KEEP))
+        commit(read(),Change.Accept)
+        stage(read())
+        val update = read()
+        check(update.draft!=null && update.saved!=null)
+        fixtureDb(store,key) { OrganizationData(it).validate(CancellationSignal()) }
+        store.journalWrite { it.policy(entry,true) }
+        rejects { stage(update) }
+        check(read(Source.Entry(entry,2)).let { it.saved==null && it.draft==null })
+        val chat = store.chatPage().id
+        fun send(message:String):Long {
+            store.chatDraft(chat,message) { it() }
+            return store.sendChatDraft(chat,message) { it() }
+        }
+        val first=send("Same.")
+        store.saveChatAnswer(chat,"Do not include the assistant.") { it() }
+        val answer=store.chatPage().sequences.last()
+        val last=send("Same.")
+        val selection=Source.Chat(chat,listOf(first,last))
+        rejects { read(Source.Chat(chat,listOf(first,answer))) }
+        check(store.writerPage(chat,0,CancellationSignal()).rows.map { it.id }==listOf(last,first))
+        stage(read(selection))
+        commit(read(selection),Change.Decide(setOf(1,2),Choice.KEEP))
+        commit(read(selection),Change.Accept)
+        check(read(selection).saved!!.cards.map { it.span.body }==listOf(0,1))
+        check(store.writerPage(chat,0,CancellationSignal()).selections.single().key==selection.key)
+        store.newChat()
+        val other=store.chatPage()
+        rejects { read(Source.Chat(other.id,listOf(last))) }
+        rejects { read(selection) }
+        fixtureDb(store,key) { OrganizationData(it).validate(CancellationSignal()) }
+        store.deleteChat(other.id) { it() }
+        check(read(selection).saved!=null)
+        store.deleteChat(chat) { it() }
+        fixtureDb(store,key) { db ->
+            listOf("org_cards","org_writers","org_sets").forEach {
+                db.rawQuery("SELECT 1 FROM $it LIMIT 1",emptyArray<String>()).use { check(!it.moveToFirst()) }
+            }
+        }
+    }
+
     @Test fun memoryLifecycle() = withStore("approved-memory") { store, key ->
         val first = store.chatPage()
         val topic = "favorite_color"
@@ -490,6 +581,43 @@ class JournalBrowsingChecks {
         rejects { store.saveChatAnswer(second.id,"late result",memory=localUse) { it() } }
         change(MemoryChange.Forget(store.memorySnapshot().heads.single().revision))
         check(store.memorySnapshot().items.isEmpty())
+    }
+
+    @Test fun organizationRecovery() = withStore("thought-archive") { store,key ->
+        val text="Maybe we should try cedar. What about pine?"
+        val id=store.commitEntry(null,text,"Workshop")
+        val source=Source.Entry(id,1)
+        fun read() = store.readOrganization(source,OutputMode.SUMMARY)
+        fun write(change:Change) = store.changeOrganization(read(),change) { it() }
+        val cards=ReviewPlan.excerpts(read().input)
+        write(Change.Stage(cards,cards.size))
+        write(Change.Decide(setOf(1,2),Choice.KEEP))
+        write(Change.Accept)
+        write(Change.Reopen)
+        write(Change.Edit(1,unclassified,"REVIEW-PINE-417"))
+        val prior=read()
+        val secret=VaultArchive.newSecret()
+        try {
+            val bytes=java.io.ByteArrayOutputStream()
+            store.backup(bytes,secret)
+            check(!bytes.toByteArray().toString(Charsets.ISO_8859_1).contains("REVIEW-PINE-417"))
+            fixtureDb(store,key) { db ->
+                db.beginTransaction()
+                try {
+                    db.execSQL("UPDATE org_cards SET start16=1 WHERE ordinal=1")
+                    rejects { OrganizationData(db).validate(CancellationSignal()) }
+                } finally { db.endTransaction() }
+            }
+            store.commitEntry(id,text,"Corrected title")
+            rejects { read() }
+            store.restore(bytes.toByteArray().inputStream(),secret,DeviceKeyring()::wrapNew)
+            val after=read()
+            check(after.draft!!.stamp==prior.draft!!.stamp && after.saved!!.stamp==prior.saved!!.stamp)
+            check(after.draft.cards.first().wording=="REVIEW-PINE-417" && after.draft.remaining==1)
+            check(after.input.bodies.single()==text && store.entry(id)?.recall==false)
+            store.deleteEntry(id)
+            rejects { read() }
+        } finally { secret.fill(0) }
     }
 
     @Test fun memoryRecovery() = withStore("memory-archive") { store, key ->
@@ -1009,7 +1137,7 @@ class JournalBrowsingChecks {
         }
         store.open(key)
         check(store.query { it.summary(browseFixtureId(42))?.sortKey } == "winter trail notebook")
-        fixtureDb(store, key) { check(it.version == 11) }
+        fixtureDb(store, key) { check(it.version == 12) }
 
         val signal = CancellationSignal().apply { cancel() }
         rejects { store.browse(signal) { it.page(all,0) } }

@@ -45,13 +45,11 @@ private fun dateLabel(ms: Long) = date(ms).format(DateTimeFormatter.ofLocalizedD
 @Composable private fun Heading(text: String) = Text(text,Modifier.semantics { heading() },style=MaterialTheme.typography.headlineLarge.copy(fontFamily=FontFamily.Serif))
 
 @Composable
-internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,back:()->Unit,discuss:(String)->Unit) {
+internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,back:()->Unit,discuss:(String)->Unit, organize:(String,Long)->Unit) {
     val d=v.draft
     val e=v.original
     var awaitingSave by remember { mutableStateOf(false) }
     var dialog by remember(d.id) { mutableStateOf("") }
-    val org by edge.organizer.state.collectAsState()
-    val runtime by edge.state.collectAsState()
     val milestoneSaved = LocalMilestoneSaved.current
     LaunchedEffect(v.busy,v.message) {
         if(!v.busy && awaitingSave) {
@@ -66,6 +64,8 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
         TextButton(onClick=back, modifier = Modifier.weight(1f, fill = false)) { Text(backLabel) }
         Button(enabled=!v.busy && d.body.isNotBlank(),onClick={edge.invalidateJournalWork(); awaitingSave=true; edge.vault.commitEntry()}) { Text("Save entry") }
     }
+    if (e!=null && v.dirty) Text("Saving these edits clears organized views for this entry.",
+        style=MaterialTheme.typography.bodySmall)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=8.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text(if(e==null) dateLabel(System.currentTimeMillis()) else dateLabel(e.date),style=MaterialTheme.typography.labelLarge)
@@ -89,24 +89,18 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
             TextButton(enabled=usable,onClick={discuss(e.id)}) { Text("Discuss this · Use in this conversation") }
             if(!e.recall) TextButton(enabled=usable,onClick={dialog="recall"}) { Text("Allow future recall") }
             HorizontalDivider()
-            if(org.active && org.entry==e.id) {
-                Text("Organizing passage ${minOf(org.done+1,org.total)} of ${org.total}")
-                OutlinedButton(onClick=edge.organizer::cancel) { Text("Stop organizing") }
-            } else {
-                if(org.entry==e.id && org.notice.isNotBlank()) Text(org.notice)
-                OutlinedButton(enabled=usable && runtime?.phase==InferenceSession.Phase.READY && !org.active,
-                    onClick={edge.organizer.start(e)}) { Text(if(e.outline==null) "Organize" else "Regenerate organized draft") }
-                if(runtime?.phase!=InferenceSession.Phase.READY && !org.active) Text("Load a model in Settings to organize this entry.")
-            }
+            OutlinedButton(enabled=usable,onClick={organize(e.id,e.revision)}) { Text("Organize") }
+            Text("Saving changes to this entry or changing recall permission clears its organized views and drafts.",
+                style=MaterialTheme.typography.bodySmall)
             e.outline?.let { draft ->
-                Text(if(draft.accepted) "Accepted organized draft" else "Organized draft",style=MaterialTheme.typography.titleLarge)
+                Text(if(draft.accepted) "Earlier outline · accepted" else "Earlier outline",style=MaterialTheme.typography.titleLarge)
                 Text("${draft.covered} of ${draft.total} passages processed")
                 var edited by remember(e.id,draft) { mutableStateOf(draft.text) }
                 PrivateField("Organized words",edited,false,usable,VaultStore.MAX_OUTLINE_BYTES,5) { edited=it }
                 Button(enabled=usable && edited.isNotBlank(),onClick={edge.organizer.cancel()
                     edge.vault.journalChange("Organized draft accepted.") { it.outline(e.id,e.revision,draft.copy(text=edited,accepted=true)) }
-                }) { Text("Accept organized draft") }
-                TextButton(enabled=usable,onClick={edge.organizer.cancel();edge.vault.journalChange("Organized draft dismissed.") { it.outline(e.id,e.revision,null) }}) { Text("Dismiss organized draft") }
+                }) { Text("Accept earlier outline") }
+                TextButton(enabled=usable,onClick={edge.organizer.cancel();edge.vault.journalChange("Organized draft dismissed.") { it.outline(e.id,e.revision,null) }}) { Text("Dismiss earlier outline") }
             }
             HorizontalDivider()
             e.star?.let { Text("★  "+it.title,style=MaterialTheme.typography.titleLarge); Text(dateLabel(it.day)) }
@@ -123,7 +117,7 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
         "delete","recall" -> {
             val deleting=dialog=="delete"
             AlertDialog(onDismissRequest={dialog=""},title={Text(if(deleting) "Delete this entry?" else "Allow future recall?")},
-                text={Text(if(deleting) "Its organized draft, milestone and linked responses will also be removed."
+                text={Text(if(deleting) "Its organized views, drafts, milestone and linked responses will also be removed."
                     else "Future conversations may use matching passages. You can revoke this in the editor.")},
                 confirmButton={TextButton(onClick={dialog="";edge.invalidateJournalWork()
                     if(deleting) {awaitingSave=true;edge.vault.deleteEntry(e.id)}

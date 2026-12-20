@@ -53,7 +53,7 @@ internal fun journalMarkdown(markdown: String) = buildAnnotatedString {
 
 @Composable
 internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:InferenceSession.Phase,
-    source:(String)->Unit,settings:()->Unit, rememberWriter:(WriterRef)->Unit) {
+    source:(String)->Unit,settings:()->Unit, rememberWriter:(WriterRef)->Unit, organize:((String)->Unit)?=null) {
     val protection by vault.state.collectAsState()
     val s by chat.state.collectAsState()
     val page=s.page
@@ -115,6 +115,8 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 page.previous?.let { TextButton(onClick={choose=false;chat.select(it)}) {Text("Previous chat")} }
                 page.next?.let { TextButton(onClick={choose=false;chat.select(it)}) {Text("Next chat")} }
+                if (organize!=null) TextButton(enabled=controls && !protection.busy && page.total>0,
+                    onClick={choose=false;organize(page.id)}) { Text("Organize my messages") }
                 TextButton(onClick={choose=false;chat.newChat()}) {Text("New conversation")}
                 TextButton(enabled=controls && !protection.busy, onClick={choose=false;confirmDelete=true}) {
                     Text("Delete conversation", color=MaterialTheme.colorScheme.error)
@@ -123,7 +125,7 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
         if (confirmDelete) AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete Chat ${page.number}?") },
-            text = { Text("This removes the conversation, its draft, grants and memories tied to this chat. Replies using those memories are removed across chats. Existing backups and journal entries stay intact.",
+            text = { Text("This removes the conversation, its draft, organized views, grants and memories tied to this chat. Replies using those memories are removed across chats. Existing backups and journal entries stay intact.",
                 Modifier.verticalScroll(rememberScrollState())) },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep chat") } },
             confirmButton = {

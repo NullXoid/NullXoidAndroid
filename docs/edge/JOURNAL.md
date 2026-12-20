@@ -2,6 +2,8 @@
 
 ## Test build and product scope
 
+Edge 0.6.0 (19) introduces [thought organization and review](THOUGHT-ORGANIZATION.md). This development branch upgrades vault schema 11 to 12 on first open. Preserve an encrypted backup before upgrading.
+
 Edge 0.5.0 (18) adds the [Memory management center](MEMORY.md) and uses vault schema 11. Back up before the first unlock. Models 0.3.3 (7), the four catalog files and the Gemma 4 E2B recommendation are unchanged.
 
 ## 0.5.0 memory checks
@@ -124,7 +126,7 @@ Tap **Newest first → Alphabetical** for title order. Drag the handle or tap **
 
 Journal opens after unlock. Tap **New entry**, write immediately, and optionally add a title. The encrypted automatic draft and the saved entry are separate. **Save entry** confirms a local commit. Return to Journal to resume an unfinished draft. The existing store allows 64 KiB per original. Long entries can be written offline with the model unloaded. Journal keeps an entry's original date on subsequent edits. Older entries use the date already present in the vault. Journal and Discuss are adjacent swipe destinations. Tap Screens, or hold and swipe up on the Journal list or bottom dock, to open the chooser.
 
-**Organize** acts on the saved version of the selected entry. It breaks the original into numbered passages and submits bounded batches to the installed local model. The model assigns section labels. Edge arranges the original excerpts under those labels. Unknown labels fall back to Your words. Tentative language and unconfirmed accomplishments are never promoted to completed milestones. The progress counter is the number of passages returned through the model. Acceptance saves a separate editable draft. Interruption preserves the previous completed draft and original.
+**Organize** opens a [source-linked review](THOUGHT-ORGANIZATION.md) for a saved entry. Keep or skip individual excerpts, edit their labels and add wording beside the original. Older outlines remain separate. In Discuss, choose **Organize my messages** from the chat menu to work with selected writer messages.
 
 A new entry starts with **Keep private**. The writer can search their entire unlocked journal. The **Shared with AI** filter shows entries authorized for future recall or a specific conversation. The editor lists those conversation numbers. Model retrieval runs a different query on the encrypted database.
 

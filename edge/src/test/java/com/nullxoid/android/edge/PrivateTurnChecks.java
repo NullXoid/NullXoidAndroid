@@ -37,6 +37,9 @@ final class PrivateTurnChecks {
         final List<Boolean> completions = new ArrayList<>();
         final List<Boolean> emptyAttempts = new ArrayList<>();
         final List<String> notices = new ArrayList<>();
+        boolean limited, clipped;
+        public void contextLimit() { limited = true; }
+        public void clipped() { clipped = true; }
         public void notice(String message) { notices.add(message); }
         public void emptyReply(boolean retrying) { emptyAttempts.add(retrying); }
         public void changed(String response) { privateUpdates.add(response); }
@@ -51,7 +54,12 @@ final class PrivateTurnChecks {
         String stopReason = "";
         public int channelEvents() { return channelEvents; }
         public String completionNotice() { return stopReason; }
-        public InferenceSession.Turn newTurn() { return this; }
+        boolean tooLarge, preflightError;
+        public InferenceSession.Turn newTurn() throws InferenceSession.ContextLimit {
+            if (preflightError) throw new InferenceSession.ContextLimit("Model preparation failed");
+            if (tooLarge) throw new InferenceSession.ContextLimit("Input limit", true);
+            return this;
+        }
         public void start(String prompt, InferenceSession.Output output) {
             prompts.add(prompt);
             this.output = output;
@@ -70,6 +78,45 @@ final class PrivateTurnChecks {
         Runtime() { session.select(new File("synthetic")); drain(); }
         void drain() { while (!queue.isEmpty()) queue.removeFirst().run(); }
         public void close() { clock.shutdownNow(); }
+    }
+
+    static void organizerSignals() {
+        try (Runtime r = new Runtime()) {
+            var prompt = new PrivatePrompt("Classify only", List.of(), "[\"1. Test\"]", false, false, PrivatePrompt.Mode.ORGANIZE);
+            Sink failed = new Sink();
+            r.nativeApi.preflightError = true;
+            check(r.session.runPrivate(prompt, failed), "preparation error start");
+            r.drain();
+            check(!failed.limited && failed.completions.equals(List.of(false)), "preparation failure treated as overflow");
+            r.nativeApi.preflightError = false;
+            Sink overflow = new Sink();
+            r.nativeApi.tooLarge = true;
+            check(r.session.runPrivate(prompt, overflow), "organizer preflight");
+            r.drain();
+            check(overflow.limited && overflow.completions.equals(List.of(false)) && overflow.emptyAttempts.isEmpty(),
+                "context rejection must split without retrying as an empty generation");
+            r.nativeApi.tooLarge = false;
+            Sink retry = new Sink();
+            check(r.session.runPrivate(prompt, retry), "organizer start");
+            r.drain();
+            r.nativeApi.output.ended(false);
+            r.drain();
+            check(r.nativeApi.prompts.equals(List.of(prompt.question,prompt.question)), "changed excerpts on retry");
+            r.nativeApi.stopReason = "Limit";
+            r.nativeApi.output.text("1 IDEA STATED");
+            r.nativeApi.output.ended(false);
+            r.drain();
+            check(retry.clipped && retry.completions.equals(List.of(true)), "truncated reply must be identifiable");
+            Sink next = new Sink();
+            check(r.session.runPrivate("different turn",next), "next turn");
+            r.drain();
+            r.session.stopPrivate(retry);
+            r.drain();
+            check(r.nativeApi.cancels == 0 && next.completions.isEmpty(), "stale cancel reached the new turn");
+            r.session.stopPrivate(next);
+            r.drain();
+            check(r.nativeApi.cancels == 1 && next.completions.equals(List.of(false)), "active cancel missed");
+        }
     }
 
     static void isolationAndCompletion() {
@@ -200,6 +247,7 @@ final class PrivateTurnChecks {
     }
 
     public static void main(String[] args) {
+        organizerSignals();
         emptyGeneration();
         promptBudget();
         isolationAndCompletion();

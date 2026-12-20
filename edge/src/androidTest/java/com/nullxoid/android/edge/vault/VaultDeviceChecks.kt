@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nullxoid.android.edge.EdgeApplication
+import com.nullxoid.android.edge.organize.*
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -163,7 +164,7 @@ class VaultDeviceChecks {
             val memory = store.memorySnapshot()
             check(!memory.enabled && memory.items.isEmpty()) { "Upgrade must leave memory off and empty" }
             store.close()
-            check(schemaVersion() == 11) { "Upgrade did not reach the memory schema" }
+            check(schemaVersion() == 12) { "Upgrade did not reach the organization schema" }
             check(store.wrappedKey().contentEquals(wrapped)) { "Upgrade changed the vault wrapper" }
             check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
             open(store, ring)
@@ -578,12 +579,13 @@ class VaultDeviceChecks {
             store.deleteEntry(id)
             check(store.entries().none { it.id==id } && store.entries().any { it.id==secret })
             rejected("deleted entry recreated by background job") {store.journalWrite {it.outline(id,1,Outline("late",1,1,false))}}
-            val parts=com.nullxoid.android.edge.OutlineSections.passages(longText)
+            val reading=Reading(Source.Entry("fixture",1),listOf(longText))
+            val parts=Ranges.plan(reading).map(reading::quote)
             check(parts.first().startsWith("Beginning") && parts.any{"MIDDLE" in it} && "END" in parts.last())
-            check(parts.flatMap { it.filterNot(Char::isWhitespace).toList() }==longText.filterNot(Char::isWhitespace).toList())
-            check(com.nullxoid.android.edge.OutlineSections.group("Maybe I should build it.","Decisions")=="Your words")
-            check(com.nullxoid.android.edge.OutlineSections.group("I hope we finished it.","Reported accomplishments")=="Your words")
-            check(com.nullxoid.android.edge.OutlineSections.group("I finished the bridge.","Reported accomplishments")=="Reported accomplishments")
+            check(parts.joinToString("")==longText)
+            check(!ThoughtRules.allowed("Maybe I should build it.",Tag(Label.DECISION,Stance.STATED)))
+            check(!ThoughtRules.allowed("I hope we finished it.",Tag(Label.REPORTED,Stance.STATED)))
+            check(ThoughtRules.allowed("I finished the bridge.",Tag(Label.REPORTED,Stance.STATED)))
             check(com.nullxoid.android.edge.journalMarkdown("**strong** [read](https://example.invalid)").text=="strong read")
         } finally { store.close();key.fill(0) }
     }
@@ -602,7 +604,7 @@ class VaultDeviceChecks {
                 override fun start(prompt:String,out:com.nullxoid.android.edge.InferenceSession.Output) {
                     if(fail.get()) {out.ended(true);return}
                     val n=org.json.JSONArray(prompt).length()
-                    out.text((1..n).joinToString("\n") { "$it Reported accomplishments" })
+                    out.text((1..n).joinToString("\n") { "$it REPORTED STATED" })
                     out.ended(false)
                 }
                 override fun close() {}
@@ -618,17 +620,19 @@ class VaultDeviceChecks {
         try {
             session.select(File(context.cacheDir,"synthetic-test-double"))
             waitFor {session.view().phase==com.nullxoid.android.edge.InferenceSession.Phase.READY}
-            instrument.runOnMainSync {organizer.start(source)}
-            waitFor {screenRead(app.vault) { it.entry(source.id) }?.outline != null}
-            val actual=checkNotNull(screenRead(app.vault) { it.entry(source.id) })
-            check(actual.body==source.body)
-            val outline=checkNotNull(actual.outline)
-            check(outline.total==3 && outline.covered==3 && !outline.accepted)
-            check(outline.text.contains("Your words\n") && outline.text.contains("Maybe I should") && outline.text.contains("Reported accomplishments\nI finished"))
+            fun view()=screenRead(app.vault) { it.readOrganization(Source.Entry(source.id,source.revision),OutputMode.GROUP) }
+            val initial=view()
+            instrument.runOnMainSync {organizer.start(initial,true)}
+            waitFor {!organizer.state.value.active}
+            val actual=view()
+            val draft=checkNotNull(actual.draft)
+            check(draft.total==3 && draft.fallback==2 && draft.remaining==3)
+            check(draft.cards.first().tag.label==Label.REPORTED)
+            check(actual.input.quote(draft.cards.last().span).startsWith("Maybe I should"))
             fail.set(true)
-            instrument.runOnMainSync {organizer.start(actual)}
+            instrument.runOnMainSync {organizer.start(actual,true)}
             waitFor {organizer.state.value.notice.contains("Stopped after")}
-            check(screenRead(app.vault) { it.entry(source.id) } == actual)
+            check(view().draft!!.stamp==draft.stamp && screenRead(app.vault) { it.entry(source.id) }==source)
         } finally {
             instrument.runOnMainSync {organizer.cancel()}
             session.select(null)

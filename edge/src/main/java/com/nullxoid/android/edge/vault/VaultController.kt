@@ -441,6 +441,21 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     }
     internal fun refreshJournal(notice: String) { change(notice) {} }
 
+    internal fun changeOrganization(view: com.nullxoid.android.edge.organize.Review,
+                                    change: com.nullxoid.android.edge.organize.Change,
+                                    permit: (() -> Unit) -> Unit, done: (Boolean) -> Unit) {
+        if (!isOpen.value || states.value.busy) { done(false); return }
+        val ticket = epoch
+        withUnlockedStore({ active ->
+            active.changeOrganization(view,change) { commit ->
+                synchronized(gate) {
+                    check(ticket == epoch && authorized)
+                    permit(commit)
+                }
+            }
+        }) { ok -> if (ticket == epoch && authorized) done(ok) }
+    }
+
     internal fun changeMemory(view: com.nullxoid.android.edge.memory.MemorySnapshot,
                               change: com.nullxoid.android.edge.memory.MemoryChange, done: (Boolean) -> Unit) {
         if (!isOpen.value || states.value.busy) { done(false); return }

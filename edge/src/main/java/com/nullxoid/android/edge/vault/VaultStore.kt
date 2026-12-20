@@ -1,6 +1,7 @@
 package com.nullxoid.android.edge.vault
 
 import com.nullxoid.android.edge.memory.*
+import com.nullxoid.android.edge.organize.*
 import android.system.Os
 import android.system.OsConstants
 import android.os.CancellationSignal
@@ -157,6 +158,24 @@ class VaultStore(val root: File) {
 
     @Synchronized internal fun memorySource(ref: WriterRef): String = MemoryData(database()).source(ref)
 
+    @Synchronized internal fun readOrganization(source: Source, mode: OutputMode, signal: CancellationSignal = CancellationSignal()) =
+        OrganizationData(database(),signal).read(source,mode)
+
+    @Synchronized internal fun checkOrganizationSource(expected: Reading, signal: CancellationSignal) =
+        OrganizationData(database(),signal).checkSource(expected)
+
+    @Synchronized internal fun writerPage(id: String, page: Int, signal: CancellationSignal) =
+        OrganizationData(database(),signal).writerPage(id,page)
+
+    @Synchronized internal fun changeOrganization(view: Review, change: Change, commit: (() -> Unit) -> Unit) {
+        val db = database()
+        val ticket = epoch.get()
+        fencedChatWrite(db,commit) {
+            OrganizationData(db).applyChange(view,change)
+            checkEpoch(ticket)
+        }
+    }
+
     @Synchronized internal fun changeMemory(view: MemorySnapshot, change: MemoryChange, commit: (() -> Unit) -> Unit) {
         val db = database()
         val ticket = epoch.get()
@@ -177,11 +196,6 @@ class VaultStore(val root: File) {
         val db = database()
         tx(db) { operation(JournalData(db)) }
         revision++
-    }
-
-    @Synchronized internal fun writeOutline(id:String,version:Long,draft:Outline,commit:(()->Unit)->Unit) {
-        val db=database()
-        fencedChatWrite(db,commit) { JournalData(db).outline(id,version,draft) }
     }
 
     @Synchronized fun saveEntry(id: String?, body: String) = writeEntry(id, body, null, false)
@@ -389,6 +403,7 @@ class VaultStore(val root: File) {
         fencedChatWrite(db, commit) {
             val number = db.rawQuery("SELECT number FROM chats WHERE conversation_id=? AND selected=1",
                 arrayOf(id)).use { check(it.moveToFirst()); it.getLong(0) }
+            db.delete("org_sets","chat=?",arrayOf(id))
             MemoryData(db).deleteChat(id)
             db.delete("messages", "conversation_id=?", arrayOf(id))
             check(db.delete("chats", "conversation_id=? AND selected=1", arrayOf(id)) == 1)
@@ -751,6 +766,7 @@ class VaultStore(val root: File) {
                 validateRecordLimits(db, validation)
                 validateIndexRecords(db, validation)
                 Planner(db).validate(validation)
+                OrganizationData(db).validate(validation)
             }
             val memory = MemoryData(db)
             memory.validate(validation ?: CancellationSignal())
@@ -789,7 +805,7 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3, 4, 5, 6, 7, 8, 9, 10, 11 -> Unit
+                3, 4, 5, 6, 7, 8, 9, 10, 11, 12 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -853,7 +869,14 @@ class VaultStore(val root: File) {
             signal.throwIfCanceled()
             db.version = 11
         }
-        verifySchema(db, versionTen + memorySchema)
+        val versionEleven = versionTen + memorySchema
+        if (db.version == 11) tx(db) {
+            verifySchema(db,versionEleven)
+            organizationSchema.values.forEach { db.execSQL(it) }
+            signal.throwIfCanceled()
+            db.version = 12
+        }
+        verifySchema(db, versionEleven + organizationSchema)
         if (JournalIndex.needsRebuild(db, signal)) tx(db) {
             validateRecordLimits(db, signal)
             db.execSQL("DELETE FROM journal_order")

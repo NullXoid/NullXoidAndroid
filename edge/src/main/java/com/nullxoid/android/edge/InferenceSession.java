@@ -45,6 +45,8 @@ public final class InferenceSession {
         void changed(String response);
         default void notice(String message) {}
         default void emptyReply(boolean retrying) {}
+        default void contextLimit() {}
+        default void clipped() {}
         void finished(boolean completed);
     }
     public static final class View {
@@ -155,6 +157,10 @@ public final class InferenceSession {
 
     public synchronized void stopPrivate() {
         if (privateOutput != null) stop();
+    }
+
+    synchronized void stopPrivate(PrivateOutput owner) {
+        if (privateOutput == owner) stop();
     }
 
     private PrivateOutput detachPrivate() {
@@ -290,6 +296,9 @@ public final class InferenceSession {
                 @Override public void ended(boolean failed) { worker.execute(() -> finish(id, failed)); }
             });
         } catch (ContextLimit limit) {
+            synchronized (this) {
+                if (limit.splittable && isGenerating(id) && privateOutput != null) privateOutput.contextLimit();
+            }
             notice(id, limit.getMessage());
             finish(id, false);
         } catch (Exception | LinkageError | OutOfMemoryError failure) {
@@ -299,7 +308,13 @@ public final class InferenceSession {
     }
 
     public static final class ContextLimit extends Exception {
-        public ContextLimit(String reason) { super(reason); }
+        // A tokenizer or engine error is not evidence that a smaller request would fit.
+        private final boolean splittable;
+        public ContextLimit(String reason) { this(reason, false); }
+        public ContextLimit(String reason, boolean measuredOverflow) {
+            super(reason);
+            splittable = measuredOverflow;
+        }
     }
 
     private synchronized void notice(long id, String message) {
@@ -382,6 +397,7 @@ public final class InferenceSession {
                 }
                 completed = false;
             } else if (completed && privateOutput != null) {
+                if (outputClipped || !completion.isEmpty()) privateOutput.clipped();
                 if (!outputClipped && completion.isEmpty()) {
                     String formatted = context.displayReply(privateText);
                     if (!formatted.equals(privateText)) {

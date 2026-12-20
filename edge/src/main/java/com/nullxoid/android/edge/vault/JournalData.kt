@@ -168,6 +168,7 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
             db.delete("entries","id=?",arrayOf(id))
         }
         invalidateReplies(entry)
+        db.delete("org_sets","entry=?",arrayOf(entry))
         db.execSQL("DELETE FROM outlines WHERE entry=?",arrayOf(entry))
         db.execSQL("UPDATE journal SET revision=revision+1 WHERE entry=?",arrayOf(entry))
     }

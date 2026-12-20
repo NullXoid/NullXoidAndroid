@@ -85,7 +85,7 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
                                 "The model could not fit or prepare this turn. Your writing is saved. Shorten the question or try another context size.")
                         }
                         if (history.isEmpty()) throw InferenceSession.ContextLimit(
-                            "The full question does not fit this context. Your writing is saved. Shorten it or choose a larger context in Settings.")
+                            "The full question does not fit this context. Your writing is saved. Shorten it or choose a larger context in Settings.", measured)
                         val usable=PrivatePrompt.inputAllowance(chosen.context,actual,chosen.output)
                         val drop=PrivatePrompt.dropCount(history.size,if(measured) inputCount else 0,usable)
                         history.subList(0,drop).clear()

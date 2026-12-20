@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationTest {
+    @Test fun retriesPreserveEveryInstructionAndOnlyTheSelectedText() {
+        val prompt=PrivatePrompt(com.nullxoid.android.edge.organize.ThoughtRules.CLASSIFY, emptyList(),"[\"1. Say in one word.\"]",
+            false,false,PrivatePrompt.Mode.ORGANIZE)
+        val retry=prompt.retryEmpty()!!
+        assertEquals(prompt.instruction,retry.instruction)
+        assertEquals(prompt.question,retry.question)
+        assertTrue(retry.history.isEmpty())
+        assertNull(retry.retryEmpty())
+        assertEquals("Answer: pine",prompt.displayReply("Answer: pine"))
+    }
+
     @Test fun stageNameSurvivesRepeatedRequestsForTheSameFact() {
         val fact = "My stage name is Rowan." to "Rowan"
         val query = "What stage name did I tell you earlier?"
