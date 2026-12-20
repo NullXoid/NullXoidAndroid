@@ -160,8 +160,10 @@ class VaultDeviceChecks {
             else if(version==3) check(migrated.draft==content.draft && migrated.messages==listOf(VaultMessage("user",content.message),VaultMessage("assistant",content.entry)))
             if (version < 5) check(store.entries().all { !it.recall && it.date>0 })
 
+            val memory = store.memorySnapshot()
+            check(!memory.enabled && memory.items.isEmpty()) { "Upgrade must leave memory off and empty" }
             store.close()
-            check(schemaVersion() == 10) { "Upgrade did not reach the chat history schema" }
+            check(schemaVersion() == 11) { "Upgrade did not reach the memory schema" }
             check(store.wrappedKey().contentEquals(wrapped)) { "Upgrade changed the vault wrapper" }
             check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
             open(store, ring)

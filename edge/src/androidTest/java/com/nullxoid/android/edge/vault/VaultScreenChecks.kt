@@ -885,9 +885,14 @@ private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
     }
     swipe(ui, bounds("Journal"), .78f, .72f, .22f, .72f)
     swipe(ui, bounds("Discuss"), .22f, .72f, .78f, .72f)
-    swipe(ui, bounds("Journal"), .76f, .80f, .76f, .38f)
-    check(rendered.pane("Journal") != null && rendered.pane("Choose a screen") == null)
+    // The pager must settle before comparing a short drag with a held drag.
+    val journal = bounds("Journal")
     ui.waitForIdle(250,3000)
+    swipe(ui, journal, .76f, .80f, .76f, .38f, shortDrag = true)
+    ui.waitForIdle(250,3000)
+    await("browse journal after short drag") {
+        rendered.pane("Journal") != null && rendered.pane("Choose a screen") == null
+    }
     swipe(ui, bounds("Journal"), .76f, .80f, .76f, .38f, hold = true)
     await("held upward swipe opened picker") { rendered.pane("Choose a screen") != null }
     check(listOf("Journal", "Discuss", "Settings", "Search", "Calendar").all(rendered::visible))
@@ -944,12 +949,16 @@ private fun checkUtilityDock(ui: UiAutomation, screen: RenderedVault, afterUnloc
     })
 }
 
-private fun swipe(ui: UiAutomation, bounds: Rect, x1: Float, y1: Float, x2: Float, y2: Float, hold: Boolean = false, beforeUp: () -> Unit = {}) {
+private fun swipe(ui: UiAutomation, bounds: Rect, x1: Float, y1: Float, x2: Float, y2: Float, hold: Boolean = false, shortDrag: Boolean = false, beforeUp: () -> Unit = {}) {
     val down = SystemClock.uptimeMillis()
     fun send(action: Int, t: Float) {
         val x = bounds.left + bounds.width() * (x1 + (x2 - x1) * t)
         val y = bounds.top + bounds.height() * (y1 + (y2 - y1) * t)
-        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+        // Synchronous injection can stall on a loaded AVD. Give the ordinary
+        // swipe its intended event times so that it cannot turn into a long press.
+        val now = SystemClock.uptimeMillis()
+        val time = if (shortDrag) minOf(now, down + (192 * t).toLong()) else now
+        val event = MotionEvent.obtain(down, time, action, x, y, 0)
         event.source = InputDevice.SOURCE_TOUCHSCREEN
         try { check(ui.injectInputEvent(event, true)) } finally { event.recycle() }
     }
