@@ -29,7 +29,7 @@ internal object DiscussRecall {
     private val tentative = Regex("""\b(?:maybe|might|could|should|considering|possibly|perhaps|planning to)\b""")
     private val generatedDetail = Regex("""^(?:who|where|when|how many)\b|\b(?:colou?r|date|time|location|size|weight|height|distance)\b""")
     private val material = Regex("""\b(?:made (?:of|from)|material|wood(?:en)?|cedar|maple|oak|walnut|pine|steel|stone|metal|brick|glass|concrete|plastic|iron|copper|bamboo)\b""")
-    private val assignment = Regex("""^(.{1,120}?)(?:\s+is\s+|\s*[:=]\s*)([\p{L}\p{N}][\p{L}\p{N}_-]{0,63})[.!]?$""", RegexOption.IGNORE_CASE)
+    private val assignment = Regex("""^(.{1,120}?)(?:\s+is\s+(?:now\s+)?|\s*[:=]\s*)([\p{L}\p{N}][\p{L}\p{N}_-]{0,63})(?:\s+now)?[.!]?$""", RegexOption.IGNORE_CASE)
     private val filler = setOf("write", "wrote", "reply", "respond", "only", "just", "please",
         "return", "answer", "which", "where", "who", "from", "this", "its", "tell", "more",
         "my", "our", "we", "earlier", "give", "one", "word", "words", "told", "say", "said", "about")
@@ -60,6 +60,18 @@ internal object DiscussRecall {
                 "I can’t browse your private entries, calendar, device or the internet.",
             "Edge access information.")
         val previous = page.getOrNull(page.lastIndex - 1)
+        if (sources.isEmpty()) {
+            ChatPrompts.acknowledgeWork(question)?.let { return Answer(it, "Restated your update.") }
+            // The previous exchange must be the actual adjacent, eligible pair.
+            // Never jump over a cancelled, cited, unrelated or revoked turn.
+            val statement = page.getOrNull(page.lastIndex - 2)
+            if (statement?.role == "user" && previous?.role == "assistant" && previous.sources.isEmpty() &&
+                eligible.takeLast(3).map { it.body } == listOf(statement.body, previous.body, question)) {
+                ChatPrompts.mentionedWood(q, statement.body)?.let {
+                    return Answer(it, "Quoted from your earlier message.")
+                }
+            }
+        }
         if (ChatPrompts.asksAboutReply(q)) {
             // Never jump over an unanswered question or re-publish a sourced reply without its grant.
             val prior = previous?.takeIf { it.role == "assistant" && it.sources.isEmpty() }
@@ -77,6 +89,9 @@ internal object DiscussRecall {
         // Only the store can supply a standalone user row after a clean empty generation.
         // Keep it in chronological order, separate from the model's complete role pairs.
         val history = eligible.dropLast(1)
+        ChatPrompts.priorWork(question, history.filter { it.role == "user" }.map { it.body })?.let {
+            return Answer("You wrote “$it”", "Quoted from your earlier message.")
+        }
         val start = history.indexOfLast { it.role == "user" && JournalData.changesTopic(it.body) }
         val recent = if (ChatPrompts.asksAboutWriter(q)) history else history.drop(start.coerceAtLeast(0))
         val statements = recent.filter { it.role == "user" }.map { it.body }

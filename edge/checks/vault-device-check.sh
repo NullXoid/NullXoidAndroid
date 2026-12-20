@@ -443,7 +443,7 @@ fi
 if [[ "$suite" == browsing ]]; then
   install_pair
   checks=com.nullxoid.android.edge.vault.JournalBrowsingChecks
-  for test in chatDeletionAndEmptyTurns repeatedRequestsAndMissingEvidence longChatAndJournal privatePlanningAndRecall largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
+  for test in chatDeletionAndEmptyTurns repeatedRequestsAndMissingEvidence longChatAndJournal memoryPrototype privatePlanningAndRecall largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
     independent_check "$test"
   done
   [[ ${#failures[@]} == 0 ]]

@@ -60,7 +60,14 @@ class LongConversationTest {
         assertEquals("gold", answer(q, updated + user("Actually, gold.") + reply("Purple.")))
         assertEquals("purple", answer(q, updated + user("My room number is 21.") + reply("21") +
             user("Actually, 47.") + reply("47")))
-        assertEquals("blue", answer(q, updated + user("Change topic. Name a fruit.") + reply("Pear."), grant))
+        val changed = updated + user("Change topic. Name a fruit.") + reply("Pear.")
+        assertTrue(answer(q, changed, grant)!!.startsWith("purple."))
+        assertEquals("purple", answer(q, changed))
+        assertTrue("blue" in answer(history, changed, grant)!!)
+        assertEquals("purple", answer(q, changed + user("Actually, gold.") + reply("Okay.")))
+        assertEquals("dark green", answer(q, changed + user("My favorite color is dark green now.") + reply("Okay.")))
+        assertTrue("don’t know" in answer(q, changed + user("My favorite color is red or gold.") + reply("Okay."))!!)
+        assertEquals("blue", answer(q, emptyList(), grant))
         assertEquals("My favorite color is blue.", old.text)
     }
 
@@ -124,6 +131,8 @@ class LongConversationTest {
             assertTrue(prompt.history.none { it.model() in listOf("FLINT739", "PLUM285") || it.model().isBlank() })
             if (turn == 25 || turn == 75) {
                 assertEquals(PrivatePrompt.Mode.JOURNAL, prompt.mode)
+                assertTrue(prompt.history.isEmpty())
+                assertTrue(prompt.omittedHistory)
                 assertTrue(LongTrial.expected(turn)!! in prompt.question)
                 assertFalse((if (turn == 25) "PLUM285" else "FLINT739") in prompt.question)
             }
@@ -132,5 +141,82 @@ class LongConversationTest {
         }
         assertFalse(LongTrial.matches(90, "Rowan or Iris"))
         assertFalse(LongTrial.matches(99, "147"))
+    }
+
+    @Test fun journalUsesRelevantWriterEvidenceWithinABoundedHistory() {
+        val pairs = mutableListOf(PrivatePrompt.Pair("My favorite color is purple.", "Okay."))
+        repeat(90) { pairs += PrivatePrompt.Pair("Describe unrelated project $it.", "A stale guess.") }
+        val base = PrivatePrompt(PrivatePrompt.IDENTITY, pairs, "Compare my favorite color with my journal.", false, false)
+        val request = ChatPrompts.journal(base, "[approved]")
+        assertEquals(listOf(pairs.first()), request.history)
+        assertTrue(request.omittedHistory)
+        assertEquals(request.history, request.retryEmpty().history)
+        assertTrue(request.retryEmpty().question.contains("[approved]"))
+        val follow = PrivatePrompt(PrivatePrompt.IDENTITY, pairs, "What about that?", false, false)
+        assertEquals(pairs.last(), ChatPrompts.journal(follow, "[]").history.last())
+    }
+
+    @Test fun aToolRequestHasALocalSubjectAndANounConstraint() {
+        val history = listOf(PrivatePrompt.Pair("My room is 47.", "47"), PrivatePrompt.Pair("Change topic.", "Okay."),
+            PrivatePrompt.Pair("I restored a walnut desk.", "A desk."))
+        val request = ChatPrompts.prepare(PrivatePrompt(PrivatePrompt.IDENTITY, history,
+            "Name a tool for that job in one word.", false, false))
+        assertTrue(request.instruction.contains("physical tool"))
+        assertTrue(request.history.isEmpty())
+        assertTrue("walnut desk" in request.question)
+        assertFalse(request.history.any { "47" in it.user() })
+    }
+
+    @Test fun groundedWorkUsesOnlyTheAdjacentWritersWords() {
+        val line = user("I restored a walnut desk.")
+        val question = "What wood did I use?"
+        assertEquals("You restored a walnut desk.", answer(line.body, emptyList()))
+        assertEquals("walnut", answer(question, listOf(line, reply("An oak desk is ready to use."))))
+        assertNull(answer(question, listOf(line, reply("Ok."), user("I play drums."), reply("Drums."))))
+        assertNull(answer(question, listOf(user("I restored a desk without oak."), reply("Oak."))))
+        assertNull(answer(question, listOf(user("I restored a maple walnut desk."), reply("Maple."))))
+        assertNull(answer("I restored my walnut desk.", emptyList()))
+        assertNull(answer("I restored it.", emptyList()))
+        assertNull(answer(question, listOf(user("I planted a cherry tree."), reply("Cherry."))))
+        assertNull(answer(question, listOf(user("I painted a walnut colored desk."), reply("Walnut."))))
+    }
+
+    @Test fun oneWordFormattingNeverStripsMeaningFromAnAnswer() {
+        val request = PrivatePrompt(PrivatePrompt.IDENTITY, emptyList(), "Name a color in one word.", false, false)
+        assertEquals("Blue", request.displayReply("The answer is: Blue."))
+        assertEquals("Hammer", request.displayReply("Tool: Hammer"))
+        for (text in listOf("The answer is: light blue.", "I don't know.", "Answer:", "Tool: A hammer."))
+            assertEquals(text, request.displayReply(text))
+        assertEquals("Answer: Blue", request.withEvidence("[]").displayReply("Answer: Blue"))
+        val plain = PrivatePrompt(PrivatePrompt.IDENTITY, emptyList(), "Tell me about it.", false, false)
+        assertEquals("Tool: Hammer", plain.displayReply("Tool: Hammer"))
+    }
+
+    @Test fun repeatedWriterQueryCarriesTheActualCorrectionAcrossTopics() {
+        val pairs = listOf(PrivatePrompt.Pair("My room number is 21.", "21"),
+            PrivatePrompt.Pair("My room number is now 47.", "47"),
+            PrivatePrompt.Pair("Change topic. Name one fruit.", "Apple"))
+        val question = "What room number did I tell you earlier?"
+        val p = ChatPrompts.prepare(ChatPrompts.currentHistory(
+            PrivatePrompt(PrivatePrompt.IDENTITY, pairs, question, false, true)))
+        assertEquals(PrivatePrompt.Mode.WRITER, p.mode)
+        assertTrue("My room number is now 47." in p.question && "21" !in p.question)
+        assertTrue("Extract only the room number" in p.question)
+        val rows = pairs.flatMap { listOf(user(it.user()), reply(it.model())) }
+        assertEquals("You wrote “My room number is now 47.”", answer(question, rows))
+    }
+
+    @Test fun explicitWorkQueryCanReopenItsOwnTopicWithoutTrustingTheReply() {
+        val rows = listOf(PrivatePrompt.Pair("I restored a maple bench.", "Okay."),
+            PrivatePrompt.Pair("Change topic. Name a fruit.", "Apple"),
+            PrivatePrompt.Pair("I painted a box.", "A box."),
+            PrivatePrompt.Pair("What did I restore? Reply in a few words.", "I restored the past."))
+        val statements = rows.map { it.user() }
+        assertEquals(statements.first(), ChatPrompts.priorWork(rows.last().user(), statements.dropLast(1)))
+        assertNull(ChatPrompts.priorWork("What did I just restore?", statements))
+        val request = ChatPrompts.prepare(PrivatePrompt(PrivatePrompt.IDENTITY, rows,
+            "Name a tool for that job in one word.", false, true))
+        assertTrue("maple bench" in request.question && "past" !in request.question && "box" !in request.question)
+        assertTrue(request.history.isEmpty())
     }
 }

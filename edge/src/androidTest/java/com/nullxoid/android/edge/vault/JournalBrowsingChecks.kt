@@ -8,6 +8,7 @@ import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nullxoid.android.edge.DiscussRecall
+import com.nullxoid.android.edge.memory.*
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -365,6 +366,10 @@ class JournalBrowsingChecks {
         store.journalWrite { it.grant(first.id, id) }
         val updated = ask(color, true)
         check(updated.startsWith("purple.") && "blue" in updated)
+        send("Change topic. Name a fruit.")
+        store.saveChatAnswer(first.id, "Apple") { it() }
+        check(ask(color, true).startsWith("purple."))
+        check("blue" in ask("What was my favorite color in my journal?", true))
         check(ask("What is the lighthouse marker? Reply with only the marker.", true) == "FLINT739")
         check(ask(marker, true) == "PLUM285")
         store.newChat()
@@ -384,6 +389,91 @@ class JournalBrowsingChecks {
         store.journalWrite { it.policy(id, false) }
         check("don’t know" in ask(marker, false))
         check(store.messages(first.id).none { "PEAR482" in it })
+    }
+
+    @Test fun memoryPrototype() = withStore("memory-prototype") { store, key ->
+        val first = store.chatPage().id
+        val entry = store.commitEntry(null, "My favorite color is blue.", "Synthetic")
+        store.journalWrite { it.grant(first, entry) }
+        store.newChat()
+        val second = store.chatPage().id
+        store.close()
+        val source = MemorySource.Journal(entry, 1)
+        val chatOnly = Proposal("color", "blue", source, MemoryScope.Chat(first))
+        val future = Proposal("color", "blue", source, MemoryScope.AllChats)
+        var stamp = 10L
+        var live = true
+        var cancelOnInvalidation = false
+        fun ledger(db: SQLiteDatabase, chat: String) = DisposableMemoryLedger(db, chat,
+            { stamp }, { live }, { origin ->
+                when (origin) {
+                    MemorySource.Manual -> SourceAccess.ALL_CHATS
+                    is MemorySource.Writer -> SourceAccess.DENIED
+                    is MemorySource.Journal -> {
+                        val journal = JournalData(db)
+                        val allowed = journal.recall(chat, "favorite color").any {
+                            it.id == origin.entry && it.revision == origin.revision
+                        }
+                        when {
+                            !allowed -> SourceAccess.DENIED
+                            journal.scope(chat) != null -> SourceAccess.THIS_CHAT
+                            else -> SourceAccess.ALL_CHATS
+                        }
+                    }
+                }
+            }, { id ->
+                db.delete("linked_fixture", "id=?", arrayOf(id))
+                if (cancelOnInvalidation) live = false
+            })
+        val before = fixtureDb(store, key) { db ->
+            DisposableMemoryLedger.install(db)
+            db.execSQL("CREATE TABLE linked_fixture(id TEXT PRIMARY KEY)")
+            val repo = ledger(db, first)
+            rejects { repo.confirm(chatOnly, Approval.CANCEL) }
+            rejects { repo.confirm(future, Approval.SAVE_ACROSS_CHATS) }
+            check(repo.current("color") == null)
+            val firstRevision = repo.confirm(chatOnly, Approval.SAVE_IN_THIS_CHAT)
+            db.execSQL("INSERT INTO linked_fixture VALUES(?)", arrayOf(firstRevision.id))
+            firstRevision
+        }
+        fixtureDb(store, key) { db ->
+            val repo = ledger(db, first)
+            fun links() = db.rawQuery("SELECT count(*) FROM linked_fixture", emptyArray<String>()).use {
+                check(it.moveToFirst()); it.getInt(0)
+            }
+            check(repo.current("color")?.fact?.value == "blue")
+            check(ledger(db, second).current("color") == null)
+            stamp = 20
+            val corrected = Proposal("color", "purple", MemorySource.Manual, MemoryScope.Chat(first), 40)
+            cancelOnInvalidation = true
+            rejects { repo.confirm(corrected, Approval.SAVE_IN_THIS_CHAT, before) }
+            rejects { repo.current("color") }
+            live = true
+            cancelOnInvalidation = false
+            check(repo.current("color")?.number == 1L && links() == 1)
+            val next = repo.confirm(corrected, Approval.SAVE_IN_THIS_CHAT, before)
+            check(next.createdAt == 10L && next.confirmedAt == 20L && next.number == 2L && links() == 0)
+            check(repo.current("color")?.fact?.value == "purple")
+            rejects { repo.confirm(corrected, Approval.SAVE_IN_THIS_CHAT, before) }
+            rejects { repo.forget(before) }
+            stamp = 40
+            check(repo.current("color") == null)
+            repo.forget(next)
+            check(repo.current("color") == null)
+            val journal = JournalData(db)
+            journal.grant(first, null)
+            journal.policy(entry, true)
+            val version = journal.recall(first, "favorite color").single().revision
+            val revised = MemorySource.Journal(entry, version)
+            repo.confirm(Proposal("color", "blue", revised, MemoryScope.AllChats), Approval.SAVE_ACROSS_CHATS)
+            check(ledger(db, second).current("color")?.fact?.value == "blue")
+            journal.policy(entry, false)
+            check(ledger(db, second).current("color") == null)
+            repo.revoke(revised)
+            db.rawQuery("SELECT count(*) FROM memory_fixture", emptyArray<String>()).use {
+                check(it.moveToFirst() && it.getInt(0) == 0)
+            }
+        }
     }
 
     @Test fun privatePlanningAndRecall() = withStore("planner") { store, key ->

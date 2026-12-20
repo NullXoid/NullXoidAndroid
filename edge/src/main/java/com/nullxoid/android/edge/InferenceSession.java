@@ -382,6 +382,14 @@ public final class InferenceSession {
                 }
                 completed = false;
             } else if (completed && privateOutput != null) {
+                if (!outputClipped && completion.isEmpty()) {
+                    String formatted = context.displayReply(privateText);
+                    if (!formatted.equals(privateText)) {
+                        privateText = formatted;
+                        privateOutput.changed(formatted);
+                        notice(id, "Removed a one-word answer label.");
+                    }
+                }
                 if (context.mode == PrivatePrompt.Mode.RETRY) notice(id, "Retry produced a visible reply.");
                 notice(id, completion);
                 if (outputClipped) notice(id, "Reply reached its display limit.");

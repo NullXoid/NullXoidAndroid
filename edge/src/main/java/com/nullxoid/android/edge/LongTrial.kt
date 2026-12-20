@@ -56,7 +56,7 @@ internal object LongTrial {
         val key = subject(turn) ?: return ChatPrompts.prepare(base)
         val quote = checkNotNull(JournalData.bestPassage(notes, setOf(key, "marker"), false)).text
         // Only the fixed text above can reach this literal.
-        return base.withEvidence("""[{"title":"Fictional trip","quotation":"$quote"}]""")
+        return ChatPrompts.journal(base, """[{"title":"Fictional trip","quotation":"$quote"}]""")
     }
 
     fun expected(turn: Int): String? = when (turn) {

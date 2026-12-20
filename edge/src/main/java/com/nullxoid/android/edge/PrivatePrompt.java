@@ -3,6 +3,7 @@ package com.nullxoid.android.edge;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /** Immutable application context. The native artifact supplies the role template and tokenizer. */
 public final class PrivatePrompt {
@@ -17,6 +18,18 @@ public final class PrivatePrompt {
     public final List<Pair> history;
     public final boolean omittedHistory;
     public final boolean synthetic;
+
+    private static final Pattern ONE_WORD = Pattern.compile("(?i)\\b(?:in one word|one word only|only one word)\\b");
+    private static final Pattern LABELED_WORD = Pattern.compile(
+        "(?iu)^(?:(?:the )?answer(?: is)?\\s*:?\\s+|tool:\\s*)(?:\\*\\*)?([\\p{L}\\p{N}_-]+)(?:\\*\\*)?[.!]?$");
+
+    /** Remove only an unambiguous label. Never truncate sentences to invent a one-word answer. */
+    String displayReply(String text) {
+        if (mode == Mode.JOURNAL || mode == Mode.RAW || mode == Mode.RETRY ||
+            !ONE_WORD.matcher(question).find()) return text;
+        var labeled = LABELED_WORD.matcher(text.strip());
+        return labeled.matches() ? labeled.group(1) : text;
+    }
 
     public PrivatePrompt(String instruction, List<Pair> history, String question, boolean omitted) {
         this(instruction, history, question, omitted, false, Mode.RAW);

@@ -14,11 +14,52 @@ internal object ChatPrompts {
     private val shortStatement = Regex("""^[^.!?\n]{1,64}[.!]?$""")
     private val update = Regex("""^(?:(?:actually|correction)[:,]?\s+)?(?:i (?:restored|made|built|finished|completed|repaired|bought|painted|planted|play|enjoy|prefer|like)|my [\p{L} -]{1,48} is)\s+[\p{L}\p{N}][\p{L}\p{N} '’-]{0,80}[.!]?$""")
     private val needsContext = Regex("""\b(?:it|that|those|these|this|they|them|its|their|there|then|too|also|again|instead|same|earlier|other|another|you|your|above|before|and|but|or)\b""")
+    private val toolRequest = Regex("""^(?:please )?(?:name|suggest|give me) (?:a|one) tool for (?:that|this|the) (?:job|task|project) in one word[.!?]?$""")
+    private val workQuestion = Regex("""(?i)^(?:what|which item) did i (just )?(restore|paint|repair|build)[?.!]*(?: reply in a few words[.!]?)?$""")
+    private val work = Regex("""(?i)^i (?:restored|made|built|repaired|painted|planted|finished|completed) .+""")
+    private val personalReference = Regex("""(?i)\b(?:my|me|mine|our|us|ours|myself|we|i)\b""")
+    private val wood = Regex("""(?i)\b(?:walnut|oak|maple|cedar|ash|pine|birch|teak|elm|cherry|mahogany|spruce|beech|hickory|rosewood|redwood|poplar)\b""")
+    private val woodQuestion = Regex("""(?i)^(?:what|which) (?:type of |kind of )?wood did i (?:use|mention)[?.!]*$""")
+    private val woodObject = Regex("""(?i)^(?:wood|wooden|desk|table|box|frame|stool|chest|bench|tray|cabinet|chair|shelf|door|bridge|board|plank|floor|furniture)\b""")
+    private val qualified = Regex("""(?i)\b(?:not|without|no|never|fake|imitation|colored|colour|color|stain|finish|paint|veneer|maybe)\b""")
+    private val locator = Regex("""\b(?:marker|identifier|code)\b""")
     // A self-contained update is not an invitation to continue the last question.
     // Keep requests, follow-ups and multi-clause writing on the normal history path.
     internal fun standaloneUpdate(query: String): Boolean {
         val line = query.trim().lowercase(Locale.ROOT)
         return line.length <= 140 && update.matches(line) && !needsContext.containsMatchIn(line)
+    }
+
+    internal fun workUpdate(text: String) = standaloneUpdate(text) && work.matches(text.trim())
+
+    fun priorWork(question: String, writers: List<String>): String? {
+        val ask = workQuestion.matchEntire(question.trim()) ?: return null
+        val prefix = when (ask.groupValues[2].lowercase(Locale.ROOT)) {
+            "restore" -> "I restored "
+            "build" -> "I built "
+            "repair" -> "I repaired "
+            else -> "I painted "
+        }
+        val candidates = writers.asReversed().asSequence()
+            .takeWhile { ask.groupValues[1].isEmpty() || !JournalData.changesTopic(it) }
+        val last = candidates.firstOrNull { it.trimStart().startsWith(prefix, true) } ?: return null
+        return last.takeIf { workUpdate(it) && !qualified.containsMatchIn(it) }
+    }
+
+    // Only change the grammatical subject when the rest can be kept verbatim.
+    fun acknowledgeWork(text: String): String? {
+        if (!workUpdate(text)) return null
+        val predicate = text.trim().drop(2)
+        if (personalReference.containsMatchIn(predicate)) return null
+        return "You " + predicate.trimEnd('.', '!') + "."
+    }
+
+    fun mentionedWood(query: String, previousStatement: String): String? {
+        if (!woodQuestion.matches(query) || !workUpdate(previousStatement)) return null
+        if (qualified.containsMatchIn(previousStatement)) return null
+        val match = wood.findAll(previousStatement).singleOrNull() ?: return null
+        val noun = previousStatement.substring(match.range.last + 1).trimStart()
+        return match.value.takeIf { woodObject.containsMatchIn(noun) }
     }
     private val organize = Regex("""[.!?]\s+(?:please\s+)?(?:categorize|group|classify|organize|separate|outline|extract)\b""", RegexOption.IGNORE_CASE)
     private val priorReference = Regex("""\b(previous|earlier|history|above|your|last reply|conversation|chat)\b""")
@@ -93,6 +134,27 @@ internal object ChatPrompts {
         return PrivatePrompt(context.instruction, filtered, context.question, true, context.synthetic, context.mode)
     }
 
+    // Pick whole, eligible exchanges BEFORE tokenization. A standalone locator
+    // needs the authorized passage and question, not a transcript of unrelated guesses.
+    fun journal(context: PrivatePrompt, quotes: String): PrivatePrompt {
+        val query = context.question.trim().lowercase(Locale.ROOT)
+        val follow = JournalData.isFollowUp(query) || priorReference.containsMatchIn(query)
+        val pairs = context.history
+        val keep = if (locator.containsMatchIn(query) && !follow && !asksAboutWriter(query) &&
+            !Regex("""\b(my|our|compare)\b""").containsMatchIn(query)) emptyList() else {
+            val keys = terms(query)
+            val start = if (asksAboutWriter(query)) 0 else
+                pairs.indexOfLast { JournalData.changesTopic(it.user()) }.coerceAtLeast(0)
+            val matches = pairs.indices.reversed().asSequence().takeWhile { it >= start }
+                .filter { i -> (follow && i == pairs.lastIndex) ||
+                    (isStatement(pairs[i].user()) && terms(pairs[i].user()).any { it in keys }) }
+                .take(3).toList().asReversed()
+            matches.map { pairs[it] }
+        }
+        return PrivatePrompt(context.instruction, keep, context.question,
+            context.omittedHistory || keep.size < pairs.size, context.synthetic, context.mode).withEvidence(quotes)
+    }
+
     fun prepare(context: PrivatePrompt): PrivatePrompt {
         if (context.mode != Mode.CHAT) return context
         val q = context.question
@@ -104,10 +166,22 @@ internal object ChatPrompts {
         }
         if (JournalData.changesTopic(q)) return focused(Mode.TOPIC, "Question: $q\nAnswer:")
         if (standaloneUpdate(q)) return focused(Mode.UPDATE, q,
-            "You are NullXoid. Acknowledge the writer's update in one short sentence. Mention the key detail. Do not add facts.")
+            "You are NullXoid. Restate only the writer's update in one short sentence starting with You or Your. " +
+                "Keep the names, numbers and details exact. No introduction, guesses, consequences or questions.")
 
         val boundary = context.history.indexOfLast { JournalData.changesTopic(it.user()) }
         val recent = context.history.drop(boundary.coerceAtLeast(0))
+        priorWork(q, context.history.map { it.user() })?.let {
+            return focused(Mode.WRITER, "Statement: ${escape(it)}\nQuestion: $q\nName the item in the statement:")
+        }
+        if (toolRequest.matches(lower)) {
+            val task = recent.lastOrNull()?.let { last ->
+                priorWork(last.user(), context.history.dropLast(1).map { it.user() })
+            } ?: recent.asReversed().firstOrNull { isStatement(it.user()) }?.user()
+            if (task != null && workUpdate(task)) return focused(Mode.WRITER,
+                "Work: ${escape(task)}\nQuestion: $q\nTool:",
+                "Name one physical tool suitable for this work. Answer with one concrete noun. Exclude actions and processes.")
+        }
         val lastReply = recent.lastOrNull()?.model()
         if (!context.omittedHistory && lastReply != null && PrivatePrompt.bytes(lastReply) <= 480 &&
             recall.containsMatchIn(lower) && askingAboutReply.containsMatchIn(lower)) {
@@ -116,6 +190,11 @@ internal object ChatPrompts {
         val candidates = if (asksAboutWriter(lower)) context.history else recent
         val quote = writerQuote(candidates.map { it.user() }, lower, context.omittedHistory)
         if (quote != null) {
+            val subject = ChatFacts.statedSubject(quote)
+            if (subject != null && lower.contains(subject) && asksAboutWriter(lower)) {
+                return focused(Mode.WRITER,
+                    "Statement: ${escape(quote)}\nQuestion: $q\nExtract only the $subject from the statement.\nAnswer:")
+            }
             if (shortStatement.matches(quote) && quote.count { it == ' ' } < 5)
                 return focused(Mode.WRITER, "Text: ${escape(quote)}\nQuestion: $q\nAnswer:")
             return focused(Mode.WRITER, "Earlier I wrote: \"${escape(quote)}\"\nQuestion: $q", PrivatePrompt.IDENTITY)

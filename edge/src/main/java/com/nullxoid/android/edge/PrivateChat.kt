@@ -183,7 +183,7 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
                     if (refs.isEmpty()) ChatPrompts.prepare(clean) else {
                         val quotes = JSONArray()
                         for (p in refs) quotes.put(JSONObject().put("title", p.title).put("quotation", p.text))
-                        clean.withEvidence(quotes.toString())
+                        ChatPrompts.journal(clean, quotes.toString())
                     }
                 } catch (_: IllegalArgumentException) { null }
             }

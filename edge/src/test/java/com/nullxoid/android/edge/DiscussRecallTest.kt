@@ -139,7 +139,10 @@ class DiscussRecallTest {
             turns += user(line)
             turns += reply(answer)
         }
-        assertNull(lookup("Tell me my stage name in one word.", *turns.toTypedArray(),
-            user("Change topic. Name a color."), reply("Blue")))
+        val switched = (turns + user("Change topic. Name a color.") + reply("Blue")).toTypedArray()
+        // Explicitly reopening the same subject is distinct from following a pronoun.
+        assertEquals("Rowan", lookup("Tell me my stage name in one word.", *switched))
+        assertNull(lookup("What was it?", *switched))
+        assertNull(lookup("Tell me my stage name in one word."))
     }
 }
