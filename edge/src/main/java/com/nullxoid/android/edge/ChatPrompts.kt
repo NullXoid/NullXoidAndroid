@@ -191,9 +191,12 @@ internal object ChatPrompts {
         val quote = writerQuote(candidates.map { it.user() }, lower, context.omittedHistory)
         if (quote != null) {
             val subject = ChatFacts.statedSubject(quote)
-            if (subject != null && lower.contains(subject) && asksAboutWriter(lower)) {
-                return focused(Mode.WRITER,
-                    "Statement: ${escape(quote)}\nQuestion: $q\nExtract only the $subject from the statement.\nAnswer:")
+            // With one assignment in hand, asking the model to search an absent
+            // transcript again can produce a denial or a guessed number.
+            // Only recast exact, unqualified requests about that same assignment.
+            if (subject != null && lower.removeSuffix("?") == "what $subject did i tell you earlier") {
+                return focused(Mode.WRITER, "Earlier I wrote: \"${escape(quote)}\"\nQuestion: What is my $subject?",
+                    PrivatePrompt.IDENTITY)
             }
             if (shortStatement.matches(quote) && quote.count { it == ' ' } < 5)
                 return focused(Mode.WRITER, "Text: ${escape(quote)}\nQuestion: $q\nAnswer:")

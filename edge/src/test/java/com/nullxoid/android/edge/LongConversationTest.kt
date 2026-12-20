@@ -201,9 +201,28 @@ class LongConversationTest {
             PrivatePrompt(PrivatePrompt.IDENTITY, pairs, question, false, true)))
         assertEquals(PrivatePrompt.Mode.WRITER, p.mode)
         assertTrue("My room number is now 47." in p.question && "21" !in p.question)
-        assertTrue("Extract only the room number" in p.question)
+        assertTrue(p.question.endsWith("Question: What is my room number?"))
+        assertEquals(PrivatePrompt.IDENTITY, p.instruction)
+        val current = ChatPrompts.prepare(ChatPrompts.currentHistory(
+            PrivatePrompt(PrivatePrompt.IDENTITY, pairs.take(2), "What is my room number?", false, false)))
+        assertEquals(current.question, p.question)
+        assertEquals(current.instruction, p.instruction)
+        assertTrue(p.history.isEmpty())
         val rows = pairs.flatMap { listOf(user(it.user()), reply(it.model())) }
         assertEquals("You wrote “My room number is now 47.”", answer(question, rows))
+    }
+
+    @Test fun questionRewritePreservesSourceAndDoesNotEraseQualifiers() {
+        fun lookup(q: String) = ChatPrompts.prepare(PrivatePrompt(PrivatePrompt.IDENTITY, listOf(
+            PrivatePrompt.Pair("My project code is now QA-803.", "An incorrect guess."),
+            PrivatePrompt.Pair("Change topic.", "Fine.")), q, false, false))
+        val exact = lookup("What project code did I tell you earlier?")
+        assertEquals("Earlier I wrote: \"My project code is now QA-803.\"\nQuestion: What is my project code?", exact.question)
+        for (q in listOf("What project code did I tell you earlier this year?",
+                "What project code did I tell you earlier? Explain what it means.",
+                "What was my original project code?")) {
+            assertTrue(q in lookup(q).question)
+        }
     }
 
     @Test fun explicitWorkQueryCanReopenItsOwnTopicWithoutTrustingTheReply() {
