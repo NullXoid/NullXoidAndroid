@@ -5,6 +5,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationTest {
+    @Test fun stageNameSurvivesRepeatedRequestsForTheSameFact() {
+        val fact = "My stage name is Rowan." to "Rowan"
+        val query = "What stage name did I tell you earlier?"
+        val request = "Give the stage name I told you in one word."
+        val history = arrayOf(fact, query to "Rowan", request to "NullXoid")
+        for (q in listOf(query, request, "Tell me my stage name in one word.")) {
+            val prompt = ChatPrompts.prepare(chat(q, *history))
+            assertEquals(Mode.WRITER, prompt.mode)
+            assertTrue(fact.first in prompt.question)
+            assertFalse("NullXoid" in prompt.question)
+        }
+        val corrected = ChatPrompts.prepare(chat(query, *history,
+            "Correction: my stage name is Iris." to "Got it.", "Please repeat my stage name." to "Rowan"))
+        assertTrue("Iris" in corrected.question && "Rowan" !in corrected.question)
+    }
+
+    @Test fun questionsAndCommandsAreNotWriterFactsEvenWithoutQuestionMarks() {
+        val query = "What stage name did I tell you earlier?"
+        for (line in listOf("What is my stage name", "Could you repeat my stage name.",
+            "Please give me the stage name.", "Tell me my stage name", "Repeat my stage name!",
+            "Can you remind me of my stage name?", "New topic. Guess my stage name.")) {
+            assertNull(line, ChatPrompts.writerQuote(listOf(line), query, false))
+            assertNull(line, ChatPrompts.writerQuote(listOf(line), "What was it?", false))
+        }
+        val fact = "My stage name is Rowan."
+        assertEquals(fact, ChatPrompts.writerQuote(listOf(fact, "My band name is Harbor."), query, true))
+        assertEquals("Actually, Iris.", ChatPrompts.writerQuote(listOf(fact, "Actually, Iris."), query, false))
+    }
+
     private fun chat(q: String, vararg pairs: Pair<String, String>) = PrivatePrompt(
         PrivatePrompt.IDENTITY, pairs.map { PrivatePrompt.Pair(it.first, it.second) }, q, false, false)
 

@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "catalogVersion": 2,
+  "recommendedModelId": "gemma-4-e2b-it",
   "models": [
     {
       "id": "gemma-3-270m-q8",

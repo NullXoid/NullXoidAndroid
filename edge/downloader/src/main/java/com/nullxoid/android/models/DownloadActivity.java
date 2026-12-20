@@ -148,7 +148,7 @@ public final class DownloadActivity extends Activity {
             choices = new RadioGroup(this); choices.setOrientation(RadioGroup.VERTICAL); page.addView(choices);
             for (ModelCatalog.Artifact a : ModelCatalog.MODELS) {
                 RadioButton radio = new RadioButton(this);
-                radio.setId(View.generateViewId()); radio.setText(a.title); radio.setTextColor(INK);
+                radio.setId(View.generateViewId()); radio.setText(displayTitle(a)); radio.setTextColor(INK);
                 choices.addView(radio); radio.setChecked(a == selected);
                 radio.setOnClickListener(v -> { if (job == null) { selected = a; token.getText().clear(); refresh(); } });
             }
@@ -257,13 +257,16 @@ public final class DownloadActivity extends Activity {
         remove.setText(complete ? "Delete downloader copy" : "Discard partial download");
         handoff.setVisibility(!busy && recipient != null && complete ? View.VISIBLE : View.GONE);
     }
+    private static String displayTitle(ModelCatalog.Artifact model) {
+        return model.id.equals(ModelCatalog.RECOMMENDED_ID) ? model.title + " · Recommended for chat" : model.title;
+    }
     private void refresh() {
         String help = selected.license.equals("apache-2.0")
                 ? "No sign-in is required for this public file. "
                 : "Use the browser where you accepted the model agreement. ";
         browserHelp.setText(help + "After your browser saves " + selected.filename
                 + ", return here and choose the file from Downloads.");
-        detail.setText(selected.title + "\n" + size(selected.bytes) + " download  ·  " + selected.license
+        detail.setText(displayTitle(selected) + "\n" + size(selected.bytes) + " download  ·  " + selected.license
                 + " license\n" + size(2 * selected.bytes + TransferStore.FREE_RESERVE)
                 + " free for both apps after the browser saves its copy\nhuggingface.co/" + selected.repository);
         long partial = store.partialBytes(HandoffProvider.spec(selected));

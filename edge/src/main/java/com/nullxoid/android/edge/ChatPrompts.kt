@@ -15,26 +15,63 @@ internal object ChatPrompts {
     private val organize = Regex("""[.!?]\s+(?:please\s+)?(?:categorize|group|classify|organize|separate|outline|extract)\b""", RegexOption.IGNORE_CASE)
     private val priorReference = Regex("""\b(previous|earlier|history|above|your|last reply|conversation|chat)\b""")
     private val word = Regex("""[\p{L}\p{N}]+""")
+    private val request = Regex(
+        """^(?:(?:please|kindly)[,\s]+)?(?:what|when|which|whose|where|who|why|how|is|are|was|were|do|does|did|""" +
+        """can|could|would|will|should|give|show|tell|return|name|list|say|answer|respond|reply|repeat|recall|""" +
+        """remind|remember|guess|explain|describe|summarize|suggest|write|rewrite|use|find|check|read|quote|""" +
+        """extract|print|provide|state|restate|share|format|translate|display)\b(?!\s*[:=])""")
+    private val shortCorrection = Regex("""^(?:actually|correction|i meant|sorry,? i meant)[:,]?\s+[\p{L}\p{N}_-]+[.!]?$""")
+    private val directRequest = Regex("""^(?:please\s+)?(?:tell|give|show|repeat|recall|remind|return)\s+(?:(?:me|us)\s+)?(?:my\b|our\b|.*\bi (?:told|mentioned|said|wrote)\b)""")
     private val common = setOf("earlier", "said", "mention", "mentioned", "what", "where", "when",
-        "which", "just", "that", "tell", "told", "wrote", "this", "about", "from", "with", "your", "have", "please")
+        "which", "just", "that", "tell", "told", "wrote", "this", "about", "from", "with", "your", "have", "please",
+        "give", "show", "word", "words", "only", "reply", "answer", "repeat", "previously", "again")
     private fun terms(text: String) = word.findAll(text.lowercase(Locale.ROOT)).map { it.value }
         .filter { it.length > 3 && it !in common }.toSet()
 
     internal fun asksAboutReply(query: String): Boolean =
         recall.containsMatchIn(query) && askingAboutReply.containsMatchIn(query)
 
-    internal fun writerQuote(statements: List<String>, query: String, omitted: Boolean): String? {
-        if (!recall.containsMatchIn(query) || askingAboutReply.containsMatchIn(query)) return null
-        val explicit = writer.containsMatchIn(query)
+    // A request can end in a period. Apply the same filter to matched, fallback
+    // and clean-empty turns so an instruction cannot become the writer's fact.
+    internal fun isStatement(text: String): Boolean {
+        val line = text.trim().lowercase(Locale.ROOT)
+        return line.isNotEmpty() && !line.endsWith('?') && !JournalData.changesTopic(line) &&
+            !request.containsMatchIn(line)
+    }
+
+    internal fun asksAboutWriter(query: String) = writer.containsMatchIn(query)
+
+    internal fun requestsFact(query: String) = directRequest.containsMatchIn(query)
+
+    internal fun writerQuote(statements: List<String>, question: String, omitted: Boolean): String? {
+        val query = question.trim().lowercase(Locale.ROOT)
+        if ((!recall.containsMatchIn(query) && !directRequest.containsMatchIn(query)) ||
+            askingAboutReply.containsMatchIn(query)) return null
+        val explicit = asksAboutWriter(query)
         val keys = terms(query)
-        val candidates = statements.asReversed().map { it.trim() }
-        // Prefer the latest matching statement, never promote an assistant guess to a fact.
-        val match = candidates.firstOrNull { prior ->
-            !prior.endsWith("?") && terms(prior).any { it in keys }
+        // Prefer subject coverage, then recency. "Band name" shouldn't
+        // displace "stage name" solely because the word "name" overlaps.
+        var best = 0
+        var index = -1
+        for (i in statements.indices.reversed()) {
+            val prior = statements[i]
+            if (!isStatement(prior)) continue
+            val score = terms(prior).count { it in keys }
+            if (score > best) {
+                best = score
+                index = i
+                if (best == keys.size) break
+            }
         }
-        val text = match ?: candidates.firstOrNull()?.takeIf {
-            !omitted && !JournalData.changesTopic(it) && (explicit || (reference.containsMatchIn(query) && !it.endsWith("?")))
-        } ?: return null
+        if (index < 0) {
+            if (omitted || (!explicit && !reference.containsMatchIn(query))) return null
+            index = statements.lastIndex
+            if (index < 0 || !isStatement(statements[index])) return null
+        }
+        // A short correction belongs only to the immediately preceding fact.
+        while (index < statements.lastIndex &&
+            shortCorrection.matches(statements[index + 1].trim().lowercase(Locale.ROOT))) index++
+        val text = statements[index].trim()
         if (PrivatePrompt.bytes(text) > 480) return null // Keep long exchanges in the normal token budget.
         return text
     }
@@ -60,7 +97,7 @@ internal object ChatPrompts {
             recall.containsMatchIn(lower) && askingAboutReply.containsMatchIn(lower)) {
             return focused(Mode.ASSISTANT, "Text: ${escape(lastReply)}\nQuestion: $q\nAnswer:")
         }
-        val candidates = if (writer.containsMatchIn(lower)) context.history else recent
+        val candidates = if (asksAboutWriter(lower)) context.history else recent
         val quote = writerQuote(candidates.map { it.user() }, lower, context.omittedHistory)
         if (quote != null) {
             if (shortStatement.matches(quote) && quote.count { it == ' ' } < 5)

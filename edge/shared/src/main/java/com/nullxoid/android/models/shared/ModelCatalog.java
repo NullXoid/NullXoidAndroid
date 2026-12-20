@@ -9,6 +9,7 @@ public final class ModelCatalog {
     private ModelCatalog() {}
 
     public static final int VERSION = 2;
+    public static final String RECOMMENDED_ID = "gemma-4-e2b-it";
     public static final class Artifact {
         public final String id, title, repository, revision, filename, sha256, license;
         public final long bytes;

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.nullxoid.android.edge.vault.VaultPanel
 import com.nullxoid.android.edge.vault.VaultPhase
 import com.nullxoid.android.edge.vault.rememberVaultDocuments
+import com.nullxoid.android.models.shared.ModelCatalog
 
 class EdgeActivity : ComponentActivity() {
     private val edge get() = application as EdgeApplication
@@ -217,11 +218,15 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
             val selected = edge.store.file(model) == state.selected
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(model.title, style = MaterialTheme.typography.titleMedium)
+                if (model.id == ModelCatalog.RECOMMENDED_ID) {
+                    Text("Recommended for chat · Start with Conservative",
+                        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                }
                 Text(when (model.id) {
                     GEMMA_4_E2B -> "Experimental · 1,024 tokens minimum · text only"
                     QWEN_3_INT4 -> "Experimental · 1,024 tokens minimum · thinking off"
                     "gemma-3-270m-q8" -> "Experimental · topic changes can be unreliable"
-                    else -> "Experimental · candidate for everyday use"
+                    else -> "Experimental · compact text model"
                 })
                 if (selected) {
                     val active = model.effectiveProfile(edge.contextProfile)

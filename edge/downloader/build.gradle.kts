@@ -9,8 +9,8 @@ android {
         testInstrumentationRunner = "com.nullxoid.android.models.test.DownloaderBoundaryProbe"
         minSdk = 31
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.3.2"
+        versionCode = 7
+        versionName = "0.3.3"
         manifestPlaceholders["edgePackage"] = "com.nullxoid.android.edge"
     }
     buildTypes.named("debug") {

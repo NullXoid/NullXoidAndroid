@@ -1,9 +1,16 @@
 package com.nullxoid.android.edge
 
+import com.nullxoid.android.models.shared.ModelCatalog
 import org.junit.Assert.*
 import org.junit.Test
 
 class ModelProfileTest {
+    @Test fun onlyGemma4IsRecommendedAndPrototypeStillUsesConservativeForIt() {
+        val model = ModelStore.CATALOG.single { it.id == ModelCatalog.RECOMMENDED_ID }
+        assertEquals(GEMMA_4_E2B, model.id)
+        assertEquals(ContextProfile.CONSERVATIVE, model.effectiveProfile(ContextProfile.BASELINE))
+    }
+
     @Test fun checkNewModelTemplatesWithSeparateSystemTurns() {
         val p = PrivatePrompt("instruction", listOf(PrivatePrompt.Pair("cedar", "OK")), "material?", false, true)
         for ((start, end, role) in listOf(Triple("<|turn>", "<turn|>", "model"),

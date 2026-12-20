@@ -5,9 +5,11 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 out = root / "shared/src/main/java/com/nullxoid/android/models/shared/ModelCatalog.java"
-catalog = json.loads((root / "catalog/models.json").read_text())
+catalog = json.loads((root / "catalog/models.json").read_text(encoding="utf-8"))
 if catalog["schemaVersion"] != 1:
     raise ValueError("Unsupported catalog schema")
+if sum(m["id"] == catalog["recommendedModelId"] for m in catalog["models"]) != 1:
+    raise ValueError("Recommendation must identify one catalog artifact")
 fields = ("id", "title", "repository", "revision", "filename", "bytes", "sha256", "license")
 
 def java_value(value):
@@ -26,6 +28,7 @@ public final class ModelCatalog {
     private ModelCatalog() {}
 
     public static final int VERSION = %d;
+    public static final String RECOMMENDED_ID = %s;
     public static final class Artifact {
         public final String id, title, repository, revision, filename, sha256, license;
         public final long bytes;
@@ -57,11 +60,11 @@ public final class ModelCatalog {
         return null;
     }
 }
-""" % (catalog["catalogVersion"], ",\n".join(records))
+""" % (catalog["catalogVersion"], java_value(catalog["recommendedModelId"]), ",\n".join(records))
 parser = argparse.ArgumentParser()
 parser.add_argument("--check", action="store_true")
 if parser.parse_args().check:
-    if out.read_text() != java:
+    if out.read_text(encoding="utf-8") != java:
         raise SystemExit("The compiled model catalog does not match models.json")
 else:
-    out.write_text(java)
+    out.write_text(java, encoding="utf-8")

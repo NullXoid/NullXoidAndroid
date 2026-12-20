@@ -7,6 +7,7 @@ import android.os.OperationCanceledException
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.nullxoid.android.edge.DiscussRecall
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -274,6 +275,51 @@ class JournalBrowsingChecks {
         check(store.chatPage() == fresh && store.entries().size == 2)
         store.commitEntry(entry, "I finished a maple bridge.", "Workshop")
         check(store.entries().single().id == entry) // Saved copy remains linked to its original.
+    }
+
+    @Test fun repeatedRequestsAndMissingEvidence() = withStore("evidence") { store, key ->
+        val chat = store.chatPage().id
+        val text = "I finished a cedar bridge. The NX7VQ marker is JASPER572. Maybe I should add a rail."
+        val entry = store.commitEntry(null, text, "Lantern NX7VQ")
+        fun send(q: String) {
+            store.chatDraft(chat, q) { it() }
+            store.sendChatDraft(chat, q) { it() }
+        }
+        fun direct(q: String, shared: Boolean = false): String {
+            send(q)
+            val refs = store.readJournal { it.recallForTurn(chat, q) }
+            if (shared) check(refs.single().id == entry) else check(refs.isEmpty())
+            val result = checkNotNull(DiscussRecall.lookup(q, store.chatPage().messages, store.modelHistory(chat), refs))
+            store.saveChatAnswer(chat, result.text, refs) { it() }
+            return result.text
+        }
+        send("My stage name is Rowan.")
+        store.saveChatAnswer(chat, "Okay.") { it() }
+        val name = "What stage name did I tell you earlier?"
+        check("Rowan" in direct(name))
+        check(direct("Give the stage name I told you in one word.") == "Rowan")
+        check("Rowan" in direct(name))
+        check(direct("Tell me my stage name in one word.") == "Rowan")
+
+        val marker = "What is the NX7VQ marker? Reply with only the marker."
+        val unavailable = direct(marker)
+        check("don’t know" in unavailable && "NX7VQ" !in unavailable)
+        store.journalWrite { it.grant(chat, entry) }
+        check(direct(marker, true) == "JASPER572")
+        check("cedar" in direct("What did I finish?", true))
+        check("cedar" in direct("What material was it?", true))
+        check("don’t know" in direct("How much did I spend building the bridge?", true))
+        store.journalWrite { it.grant(chat, null) }
+        check(direct(marker) == unavailable)
+        store.journalWrite { it.policy(entry, true) }
+        store.commitEntry(entry, text.replace("JASPER572", "AMBER849"), "Lantern NX7VQ")
+        check(direct(marker, true) == "AMBER849")
+        store.journalWrite { it.policy(entry, false) }
+        store.close()
+        store.open(key)
+        check(direct(marker) == unavailable)
+        check(store.messages(chat).none { "JASPER572" in it || "AMBER849" in it })
+        check("Rowan" in direct(name))
     }
 
     @Test fun privatePlanningAndRecall() = withStore("planner") { store, key ->

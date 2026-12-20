@@ -34,6 +34,7 @@ final class BrowserDownloadCheck {
             activity = test.startActivitySync(new Intent(Intent.ACTION_MAIN)
                     .setClassName(app, "com.nullxoid.android.models.DownloadActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             stage = "CONTROLS";
+            require(visible("Gemma 4 E2B · Mobile · Recommended for chat"));
             tap("Gemma 3 1B · INT4");
             require(visible("Download in browser") && visible("Choose downloaded file") && !visible("Create read token"));
             stage = "PUBLISHER";
