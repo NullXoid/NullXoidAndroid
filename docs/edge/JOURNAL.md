@@ -2,7 +2,18 @@
 
 ## Test build and product scope
 
-Edge 0.4.7 (14) is an ARM64 owner test update. Back up the encrypted vault before upgrading. Schema 10 records the IDs of unsourced user turns that ended cleanly with no visible answer. The upgrade leaves old gaps unmarked because they may be cancelled or revoked turns. Models 0.3.2 (6) and Edge share catalog 2. Companion is unchanged.
+Edge 0.4.8 (15) is an ARM64 owner test update. It keeps schema 10 and the four files in catalog 2. Models 0.3.3 (7) shows the same Gemma 4 E2B recommendation as Edge. Companion is unchanged.
+
+## 0.4.8 conversation checks
+
+The recommendation appears under **Screens → Settings → Models**. Choose **Load on CPU** to start a model. Gemma 4 E2B uses at least Conservative with 1,024 context tokens and up to 256 for output. Other models and larger profiles remain available.
+
+1. Start a new chat and write “My stage name is Rowan.” Ask “What stage name did I tell you earlier?” Then send “Give the stage name I told you in one word.” Repeat the first question, followed by “Tell me my stage name in one word.” The name should stay Rowan. Try a correction and a different subject with the word “name.”
+2. Create a fictional entry containing “I finished a cedar bridge. The NX7VQ marker is JASPER572. Maybe I should add a rail.” Leave it private. Ask “What is the NX7VQ marker? Reply with only the marker.” Expect an acknowledgement of missing information. A request with no eligible answer should reveal nothing about the existence of a private entry.
+3. Choose **Discuss this** on the entry. Repeat the marker question. Expect JASPER572 and the correct source. Ask “What did I finish?” and “What material was it?” Then ask “How much did I spend building the bridge?” The passage has no price. An unrelated amount for lunch or a duration should not supply one. “Did I already add a rail?” should preserve the uncertainty.
+4. Edit the entry to include “I spent £42.50 on the bridge.” Check the cost question again with access enabled. Confirm the price shows with its source. Change the marker, repeat the lookup and revoke access. Confirm linked replies are removed, questions remain and the old value cannot be recovered in another chat.
+
+Discuss uses English patterns for short factual requests. It checks the current chat and the passages authorized for the turn. A direct answer displays a notice. Other questions can still go to the model. Complex corrections, ambiguous wording, amounts spelled out in words and long entries with details in separate passages can require a more specific question. The built-in synthetic trial measures model generation separately.
 
 ## 0.4.7 model additions in build 14
 

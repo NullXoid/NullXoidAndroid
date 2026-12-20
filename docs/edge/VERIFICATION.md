@@ -1,5 +1,24 @@
 # Edge vault and model checkpoint evidence
 
+## Conversation facts and journal evidence
+
+[Edge 0.4.8 (15) and Models 0.3.3 (7)](https://github.com/NullXoid/NullXoidAndroid/commit/b29043a93226f4778ad2e09f03998a50fa3fb7b1) · [Owner-signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50646808452/artifacts/17374661464) · [Build checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50646808452) · [Phone checklist](JOURNAL.md#048-conversation-checks)
+
+| Signed APK | SHA-256 |
+| --- | --- |
+| NullXoidEdge.apk | `26a91c3e054c687aeba8393d710db98fcd773060354e35fbc928cefbebfdffde` |
+| NullXoidModels.apk | `f6ee69ca4b466aadb7e2f03e2cf21ae55ed33c63181dd0130e796649b5d1e5a8` |
+
+The preceding 0.4.7 build 14 S23 Ultra tests exposed two reproducible problems. A request for a stage name in one word could displace the name itself. A price query could quote a sentence about a completed bridge with no price. Both appeared with Gemma 4 E2B and Qwen3 1.7B. The 0.4.8 tests include both sequences, corrections, clean empty turns, an amount tied to a different purchase, durations, tentative work, marker edits and missing information.
+
+All 69 JVM tests passed locally and on GitHub. The two release APKs passed archive, checksum, package identity, v3 signature and owner certificate checks. Edge is ARM64 and has no internet permission. Only Models requests internet access.
+
+All 15 GitHub jobs passed. The standard-size interface test initially timed out waiting for the emulator's Android credential field to gain focus. It passed on a fresh emulator with the same code. The large-text interface test passed on the first run.
+
+Android accepted the owner-signed upgrade from 0.4.7 build 14 to 0.4.8 build 15 on a disposable emulator and kept the app's UID. A separate encrypted test vault exercised the repeated requests, private and shared marker, finished work, material, missing price, source edit, revocation and database reopen. The downloader test checked the Gemma 4 recommendation and manual selection of another model.
+
+I also replayed 72 synthetic inputs from the earlier S23 session through the compiled 0.4.8 lookup code on the host. The replay reconstructed chat history with supplied passages and prior synthetic replies for generated turns. It checked 44 direct answers and 28 prompt routes. Both repeated stage-name cases recovered Rowan. The price queries acknowledged missing information, and the label stayed out of all ten unavailable-marker replies. This replay did not run the models or install 0.4.8 on the S23.
+
 ## Four model catalog
 
 [Edge 0.4.7 (14) and Models 0.3.2 (6)](https://github.com/NullXoid/NullXoidAndroid/commit/543cfa8feda2b7d630a598648b61bb8616f7f948) · [Owner-signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50637053618/artifacts/17370278974) · [Build checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50637053618) · [S23 comparison](S23-MODELS-047.md)

@@ -1,5 +1,9 @@
 # Android installation identities
 
+Edge **0.4.8 (15)** and Models **0.3.3 (7)** use the existing package IDs and owner certificate. Install the [signed updates](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50646808452/artifacts/17374661464) in place. Edge keeps schema 10 and catalog 2. Existing 0.4.7 build 14 model files stay valid. Models 0.3.3 adds the same recommendation to its chooser. [Checksums and build results](VERIFICATION.md#conversation-facts-and-journal-evidence)
+
+## Earlier 0.4.7 update
+
 Edge **0.4.7 (14)** and Models **0.3.2 (6)** use the existing owner certificate and package IDs. Install both [signed updates](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50637053618/artifacts/17370278974) in place for catalog 2. Confirm the version codes if Edge already reports 0.4.7. Build 13 has the earlier two-model catalog. Build 14 keeps schema 10 and adds two model options. Keep an encrypted backup before the first vault unlock on 0.4.7, which upgrades older schema 9 vaults. [Installation results](VERIFICATION.md#four-model-catalog)
 
 ## Earlier 0.4.6 update

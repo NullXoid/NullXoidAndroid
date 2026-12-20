@@ -2,6 +2,12 @@
 
 ## Current release and development order
 
+**Edge 0.4.8 (15) and Models 0.3.3 (7)** · [Signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50646808452/artifacts/17374661464) · [Verification](VERIFICATION.md#conversation-facts-and-journal-evidence) · [Phone checklist](JOURNAL.md#048-conversation-checks)
+
+Discuss distinguishes prior facts from ordinary commands and questions. Direct lookups check the requested subject and avoid returning a bridge description as a price. An unsupported marker request can acknowledge missing information without disclosing whether a private entry exists. Both apps recommend Gemma 4 E2B for text chat, with manual model selection. The existing four files, context limits, catalog handoff and vault schema remain unchanged.
+
+## Historical delivery · Four models
+
 **Edge 0.4.7 (14) and Models 0.3.2 (6)** · [Signed packages](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50637053618/artifacts/17370278974) · [Verification](VERIFICATION.md#four-model-catalog) · [Installation](MODELS.md) · [S23 model comparison](S23-MODELS-047.md)
 
 Catalog 2 adds Gemma 4 E2B and Qwen3 1.7B INT4. Both use at least the Conservative profile and leave Gemma 3 preferences intact. The S23 Ultra loaded all four models and generated sample replies with the vault locked. Next, compare longer conversations, mixed languages and memory use before choosing any default.

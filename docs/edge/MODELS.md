@@ -1,10 +1,10 @@
 # Model acquisition and local chat
 
-**Edge 0.4.7 (14) and Models 0.3.2 (6)** share catalog 2. Update both apps in place to use the downloader. Edge can also import files directly from Downloads. The existing Gemma 3 files remain available.
+**Edge 0.4.8 (15) and Models 0.3.3 (7)** share catalog 2. Both label Gemma 4 E2B **Recommended for chat**. The recommendation is display metadata. It leaves the selected model, download permissions and all four file identities unchanged. An existing installation of the same model needs no new download.
 
 Start with **Gemma 4 E2B · Mobile** for text conversations on the [tested S23 Ultra](S23-MODELS-047.md). **Qwen3 1.7B · INT4** is a smaller download. Edge disables thinking for Qwen3 during both token counting and generation. Both use at least 1,024 tokens with 256 reserved for output at that size. Larger selected profiles still apply. Neither changes the stored preference for Gemma 3.
 
-In Edge, open **Screens → Settings** for model import, loading and diagnostics. An update keeps installed model files in place. The orb shows **Model ready** only after the local runtime loads a model. All four models are experimental. The [0.4.6 phone checks](VERIFICATION.md#conversation-and-empty-reply-checks) distinguish completion, conversation recall, journal sharing and factual accuracy. A successful trial does not qualify a model for general use. See [model profiles and the phone checklist](JOURNAL.md). Models 0.3.2 supports browser downloads and the downloaded-file picker.
+In Edge, open **Screens → Settings** for model import, loading and diagnostics. The orb shows **Model ready** only after the local runtime loads a model. All four models are experimental. See the [conversation and journal checklist](JOURNAL.md#048-conversation-checks) for tests of accuracy, corrections and sharing. Models 0.3.3 supports browser downloads and the downloaded-file picker.
 
 Install the owner-signed **NullXoid Edge Vault** APK. Install **NullXoid Models** if you want to download weights from the app. The downloader has its own Android ID and private files. The vault remains usable with the downloader removed.
 
@@ -25,7 +25,7 @@ In **Screens → Settings → Models**, tap **Import model file** under the matc
 
 **You can install the file directly in Edge.** In Edge, tap **Screens → Settings** and scroll to **Models**. On the older 0.3.1 screen chooser, tap **Models**. Open the following link in the phone browser where your Hugging Face account accepted access to **Gemma3-1B-IT**. Once the download finishes, tap **Import model file** under **Gemma 3 1B · INT4** in Edge. If the Android picker opens on **Recent**, open its menu and select **Downloads**, then choose `gemma3-1b-it-int4.litertlm`. When the row reads **Load on CPU**, the model is installed. [Download the 1B file](https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/6d54daa71cfbffba6b2843c08eeb1a27e7430bf0/gemma3-1b-it-int4.litertlm?download=true)
 
-**NullXoid Models 0.3.2** includes the browser route for all four catalog models. Install the owner-signed Models update over the existing downloader. Keep the installed Edge app and its vault.
+**NullXoid Models 0.3.3** includes the browser route for all four catalog models. Install the owner-signed Models update over the existing downloader. Keep the installed Edge app and its vault.
 
 1. In Edge, find the model you want. Tap **Download with NullXoid Models**, then **Download in browser**. If you already have the file in Downloads, skip directly to step 3.
 2. Use the signed-in browser to save the file. If the publisher denies access there, open the matching model page in that browser and check which account has access. Then retry **Download in browser**. [1B model page](https://huggingface.co/litert-community/Gemma3-1B-IT) · [270M model page](https://huggingface.co/litert-community/gemma-3-270m-it) · [Publisher’s gated download instructions](https://huggingface.co/docs/hub/main/en/models-gated#download-files)
