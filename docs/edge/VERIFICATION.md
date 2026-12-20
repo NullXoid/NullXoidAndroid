@@ -1,5 +1,17 @@
 # Edge vault and model checkpoint evidence
 
+## Conversation deletion and direct recall
+
+[Edge 0.4.7 (13)](https://github.com/NullXoid/NullXoidAndroid/commit/b5169ba40924b57863a7ac0704fd46e5d63a51c1) · [Owner-signed package](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50633063439/artifacts/17369181415) · [Build checks](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50633063439) · [Retest guide](JOURNAL.md#047-conversation-checks) · [S23 model comparison](S23-MODELS-047.md)
+
+The owner APK SHA-256 is `5f060ad8d2dec80e4296bc61d2ab4f0a2bf000dabcd5ab5c0e9a498cbd7e56ce`. I checked the signed archive digest, v3 signature, owner certificate, ARM64 package, permissions and version. Android accepted the previous owner-signed 0.4.6 release followed by 0.4.7 on a disposable emulator and preserved its application UID. Vault schema 10 adds a table of message references. It cannot distinguish the reason for old missing answers, so no old gaps are automatically marked for recall.
+
+The [first run](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50631978789) passed 58 JVM tests and the encrypted deletion, empty turn, schema migration, recovery and model boundary checks. Both interface tests reached a fresh chat after cancellation and confirmation checks. They later expected a sample transcript that the test worker wrote directly to storage while the UI retained its empty page. The fixture now releases that page after seeding. The second build produced the same signed APK byte for byte.
+
+All 15 jobs in the final workflow passed, including the 58 JVM tests, the encrypted schema 9 to 10 upgrade fixture, clean empty turns, individual chat deletion, cancellation, journal permissions, planning, recovery, model boundaries and both text sizes. Two jobs passed on a fresh emulator retry without code changes. The legacy M2 test initially timed out at Android's credential editor. The large-text test initially failed a Journal swipe assertion after the new chat checks. The separate signed update check verifies package installation and UID continuity. The encrypted fixture exercises the data migration.
+
+The S23 comparison used a temporary program with synthetic text and the current LiteRT-LM runtime. It did not install 0.4.7, authenticate to the owner's vault or qualify a third catalog model. Retest on a backed-up device after upgrading.
+
 ## Conversation and empty reply checks
 
 [Edge 0.4.6 (12)](https://github.com/NullXoid/NullXoidAndroid/commit/59906e308b184344af89aa06c9975cc198956230) · [Signed package](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50623488544/artifacts/17365391570) · [Workflow](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50623488544) · [Retest guide](JOURNAL.md#046-conversation-checks)

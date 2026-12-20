@@ -2,7 +2,7 @@
 
 ## Current release and development order
 
-**0.4.7 (13) · Owner test candidate**. [Conversation deletion and recall checks](JOURNAL.md#047-conversation-checks)
+**0.4.7 (13) · Owner test candidate**. [Signed package](https://github.com/NullXoid/NullXoidAndroid/actions/runs/50633063439/artifacts/17369181415) · [Verification](VERIFICATION.md#conversation-deletion-and-direct-recall) · [Conversation deletion and recall checks](JOURNAL.md#047-conversation-checks) · [S23 model comparison](S23-MODELS-047.md)
 
 Discuss can remove one confirmed conversation and quote eligible writer statements after empty replies. It uses direct evidence for focused journal questions and verifies attribution against the preceding reply. Schema 10 preserves existing records. The two catalog models and default context are unchanged.
 
