@@ -315,11 +315,11 @@ class VaultStore(val root: File) {
         database().rawQuery("""SELECT m.role,CASE WHEN EXISTS(
             SELECT 1 FROM sources s WHERE s.message=m.sequence) THEN NULL ELSE m.body END,
             EXISTS(SELECT 1 FROM empty_turns e WHERE e.message=m.sequence)
-            FROM messages m WHERE m.conversation_id=? ORDER BY m.sequence DESC LIMIT 128""",
+            FROM messages m WHERE m.conversation_id=? ORDER BY m.sequence DESC LIMIT $CHAT_MAX_MESSAGES""",
             arrayOf(chat)).use { c ->
             if (!c.moveToFirst() || c.getString(0) != "user" || c.isNull(1)) return emptyList()
             rows += VaultMessage("user", c.getString(1))
-            var chars = rows.first().body.length
+            // Scan the bounded transcript for facts before budgeting role pairs for generation.
             var answer: String? = null
             while (c.moveToNext()) {
                 if (c.getString(0) == "assistant") {
@@ -332,8 +332,6 @@ class VaultStore(val root: File) {
                 // user rows include cancellations, old gaps and invalidated sources.
                 if (reply == null && c.getInt(2) == 0) continue
                 val question = c.getString(1)
-                chars += question.length + reply.orEmpty().length
-                if (chars > 32768) break
                 if (reply != null) rows += VaultMessage("assistant", reply)
                 rows += VaultMessage("user", question)
             }

@@ -322,6 +322,70 @@ class JournalBrowsingChecks {
         check("Rowan" in direct(name))
     }
 
+    @Test fun longChatAndJournal() = withStore("long-chat") { store, key ->
+        val first = store.chatPage()
+        val body = "My favorite color is blue. " + "Morning light. ".repeat(1900) +
+            "The lighthouse marker is FLINT739. " + "Evening walk. ".repeat(2000) +
+            "The orchard marker is PLUM285."
+        val id = store.commitEntry(null, body, "A long walk")
+        store.commitEntry(null, "The orchard marker is SECRET951.", "Private orchard")
+        fun send(text: String) {
+            val chat = store.chatPage().id
+            store.chatDraft(chat, text) { it() }
+            store.sendChatDraft(chat, text) { it() }
+        }
+        fun ask(q: String, shared: Boolean): String {
+            send(q)
+            val page = store.chatPage()
+            val refs = store.readJournal { it.recallForTurn(page.id, q) }
+            if (shared) check(refs.single().id == id) else check(refs.isEmpty())
+            val direct = checkNotNull(DiscussRecall.lookup(q, page.messages, store.modelHistory(page.id), refs))
+            store.saveChatAnswer(page.id, direct.text, refs) { it() }
+            return direct.text
+        }
+        val color = "What's my favorite color?"
+        val marker = "What is the orchard marker? Reply with only the marker."
+        // A real encrypted 200-row transcript, with fictional assistant replies.
+        repeat(100) { i ->
+            val line = when (i) {
+                0 -> "My stage name is Rowan."
+                1 -> "Actually, my favorite color is purple now."
+                2 -> "My stage name is Iris."
+                else -> "Describe project $i."
+            }
+            send(line)
+            store.saveChatAnswer(first.id, "A guess about blue. " + "Filler. ".repeat(50)) { it() }
+        }
+        store.close()
+        store.open(key)
+        check(store.chatPage().total == 200)
+        check(ask("Give the stage name I told you in one word.", false) == "Iris")
+        check(ask(color, false) == "purple")
+        check("don’t know" in ask(marker, false))
+        store.journalWrite { it.grant(first.id, id) }
+        val updated = ask(color, true)
+        check(updated.startsWith("purple.") && "blue" in updated)
+        check(ask("What is the lighthouse marker? Reply with only the marker.", true) == "FLINT739")
+        check(ask(marker, true) == "PLUM285")
+        store.newChat()
+        check("don’t know" in ask(color, false))
+        check("don’t know" in ask(marker, false))
+        store.selectChat(first.number)
+        store.journalWrite { it.grant(first.id, null) }
+        check(ask(color, false) == "purple")
+        check("don’t know" in ask(marker, false))
+        check(store.messages(first.id).none { "FLINT739" in it || "PLUM285" in it || "SECRET951" in it })
+        check(store.entry(id)?.body == body)
+        store.journalWrite { it.policy(id, true) }
+        check(ask(marker, true) == "PLUM285")
+        store.commitEntry(id, body.replace("PLUM285", "PEAR482"), "A long walk")
+        check(ask(marker, true) == "PEAR482")
+        check(store.messages(first.id).none { "PLUM285" in it })
+        store.journalWrite { it.policy(id, false) }
+        check("don’t know" in ask(marker, false))
+        check(store.messages(first.id).none { "PEAR482" in it })
+    }
+
     @Test fun privatePlanningAndRecall() = withStore("planner") { store, key ->
         val chat = store.chatPage().id
         val id = store.commitEntry(null, "Rain on the summit. ".repeat(24) + "I finished a cedar bridge.", "Workshop")

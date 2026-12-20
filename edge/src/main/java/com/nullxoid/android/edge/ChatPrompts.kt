@@ -12,6 +12,14 @@ internal object ChatPrompts {
     private val personal = Regex("""^(?:what|when|where|which|who|how (?:old|many|much))\b.*\b(?:my|our)\b""")
     private val reference = Regex("""\b(?:it|that|those|they|them|its|this)\b""")
     private val shortStatement = Regex("""^[^.!?\n]{1,64}[.!]?$""")
+    private val update = Regex("""^(?:(?:actually|correction)[:,]?\s+)?(?:i (?:restored|made|built|finished|completed|repaired|bought|painted|planted|play|enjoy|prefer|like)|my [\p{L} -]{1,48} is)\s+[\p{L}\p{N}][\p{L}\p{N} '’-]{0,80}[.!]?$""")
+    private val needsContext = Regex("""\b(?:it|that|those|these|this|they|them|its|their|there|then|too|also|again|instead|same|earlier|other|another|you|your|above|before|and|but|or)\b""")
+    // A self-contained update is not an invitation to continue the last question.
+    // Keep requests, follow-ups and multi-clause writing on the normal history path.
+    internal fun standaloneUpdate(query: String): Boolean {
+        val line = query.trim().lowercase(Locale.ROOT)
+        return line.length <= 140 && update.matches(line) && !needsContext.containsMatchIn(line)
+    }
     private val organize = Regex("""[.!?]\s+(?:please\s+)?(?:categorize|group|classify|organize|separate|outline|extract)\b""", RegexOption.IGNORE_CASE)
     private val priorReference = Regex("""\b(previous|earlier|history|above|your|last reply|conversation|chat)\b""")
     private val word = Regex("""[\p{L}\p{N}]+""")
@@ -20,7 +28,7 @@ internal object ChatPrompts {
         """can|could|would|will|should|give|show|tell|return|name|list|say|answer|respond|reply|repeat|recall|""" +
         """remind|remember|guess|explain|describe|summarize|suggest|write|rewrite|use|find|check|read|quote|""" +
         """extract|print|provide|state|restate|share|format|translate|display)\b(?!\s*[:=])""")
-    private val shortCorrection = Regex("""^(?:actually|correction|i meant|sorry,? i meant)[:,]?\s+[\p{L}\p{N}_-]+[.!]?$""")
+    internal val shortCorrection = Regex("""^(?:actually|correction|i meant|sorry,? i meant)[:,]?\s+([\p{L}\p{N}_-]{1,64})[.!]?$""", RegexOption.IGNORE_CASE)
     private val directRequest = Regex("""^(?:please\s+)?(?:tell|give|show|repeat|recall|remind|return)\s+(?:(?:me|us)\s+)?(?:my\b|our\b|.*\bi (?:told|mentioned|said|wrote)\b)""")
     private val common = setOf("earlier", "said", "mention", "mentioned", "what", "where", "when",
         "which", "just", "that", "tell", "told", "wrote", "this", "about", "from", "with", "your", "have", "please",
@@ -79,6 +87,12 @@ internal object ChatPrompts {
     private fun escape(text: String) = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
             .replace("\r", "\\r").replace("<", "\\u003c")
 
+    fun currentHistory(context: PrivatePrompt): PrivatePrompt {
+        val filtered = ChatFacts.withoutSuperseded(context.history)
+        if (filtered.size == context.history.size) return context
+        return PrivatePrompt(context.instruction, filtered, context.question, true, context.synthetic, context.mode)
+    }
+
     fun prepare(context: PrivatePrompt): PrivatePrompt {
         if (context.mode != Mode.CHAT) return context
         val q = context.question
@@ -89,6 +103,8 @@ internal object ChatPrompts {
                 context.synthetic, mode)
         }
         if (JournalData.changesTopic(q)) return focused(Mode.TOPIC, "Question: $q\nAnswer:")
+        if (standaloneUpdate(q)) return focused(Mode.UPDATE, q,
+            "You are NullXoid. Acknowledge the writer's update in one short sentence. Mention the key detail. Do not add facts.")
 
         val boundary = context.history.indexOfLast { JournalData.changesTopic(it.user()) }
         val recent = context.history.drop(boundary.coerceAtLeast(0))

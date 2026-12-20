@@ -186,20 +186,33 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
             }
         }
         val trial by edge.trial.state.collectAsState()
-        if(trial.running) TextButton(onClick=edge.trial::reset) {Text("Stop synthetic trial")}
-        else Button(enabled=status?.phase==InferenceSession.Phase.READY,onClick=edge.trial::start) {Text("Run synthetic conversation trial")}
+        if (trial.running) {
+            if (trial.extended) Text("Long trial · ${trial.results.size} of ${LongTrial.count} turns complete")
+            TextButton(onClick=edge.trial::reset) {Text("Stop synthetic trial")}
+        } else {
+            Button(enabled=status?.phase==InferenceSession.Phase.READY,onClick={edge.trial.start()}) {Text("Run synthetic conversation trial")}
+            OutlinedButton(enabled=status?.phase==InferenceSession.Phase.READY,onClick={edge.trial.start(true)}) {
+                Text("Run 100 fictional turns")
+            }
+            Text("Uses made-up chat and journal text. Keep Edge open for several minutes. You can stop at any time.",
+                style = MaterialTheme.typography.bodySmall)
+        }
         if(trial.notice.isNotBlank()) Text(trial.notice)
         for ((index, row) in trial.results.withIndex()) {
+            val expected = if (trial.extended) LongTrial.expected(index + 1) else null
+            if (trial.extended && expected == null && row.response.isNotBlank() && row.firstEmpty == null) continue
             val result = when {
                 row.response.isBlank() -> "No text"
+                trial.extended -> if (LongTrial.matches(index + 1, row.response)) "Value found" else "Review"
                 TrialChecks.matches(index, row.response) -> "Match"
                 else -> "Review"
             }
-            Text("${TrialChecks.goals[index]} · $result", color = MaterialTheme.colorScheme.primary)
+            val goal = if (trial.extended) "Turn ${index+1}" + (expected?.let { " · expect $it" } ?: "") else TrialChecks.goals[index]
+            Text("$goal · $result", color = MaterialTheme.colorScheme.primary)
             Text(row.question,style=MaterialTheme.typography.titleSmall)
             if (row.response.isNotBlank()) Text(journalMarkdown(row.response))
             row.firstEmpty?.let {
-                Text("First attempt · ${it.mode} · ${it.input} in / ${it.output} out · ${it.elapsedMs} ms · no visible text",
+                Text("First attempt · ${it.mode} · ${it.input} in / ${it.output} out · ${it.elapsedMs} ms · ${it.channelEvents} channel events · no visible text",
                     style = MaterialTheme.typography.labelMedium)
             }
             if(row.notice.isNotEmpty()) Text(row.notice)
@@ -212,7 +225,7 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
         }
         metrics?.let { m -> Text("Last turn · ${m.profile.title}\n${m.input} input tokens · ${m.output} output tokens\n"+
             "Runtime context ${m.actualContext} · first text ${m.firstMs ?: "—"} ms · elapsed ${m.elapsedMs} ms\n"+
-            "Process PSS at completion ${m.endPssKiB} KiB") }
+            "Process PSS at completion ${m.endPssKiB} KiB · ${m.channelEvents} channel events") }
     }
 }
 @OptIn(ExperimentalLayoutApi::class)

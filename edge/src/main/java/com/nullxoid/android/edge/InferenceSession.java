@@ -32,6 +32,7 @@ public final class InferenceSession {
     public interface Turn {
         void start(String prompt, Output output) throws Exception;
         default String completionNotice() { return ""; }
+        default int channelEvents() { return 0; }
         void cancel() throws Exception;
         void close() throws Exception;
     }
@@ -327,7 +328,7 @@ public final class InferenceSession {
         }
     }
 
-    private static boolean visible(String text) {
+    static boolean visible(String text) {
         return text.codePoints().anyMatch(c -> !Character.isWhitespace(c) && !Character.isSpaceChar(c)
             && !Character.isISOControl(c) && Character.getType(c) != Character.FORMAT);
     }
@@ -336,12 +337,16 @@ public final class InferenceSession {
     private void finish(long id, boolean failed) {
         if (!isActive(id)) return;
         boolean dispatched = turn != null;
+        String completion = "";
+        int channels = 0;
         if (turn != null) {
             try {
                 if (!failed && isGenerating(id)) {
-                    try { notice(id, turn.completionNotice()); } catch (RuntimeException ignored) { /* Still release native state. */ }
+                    try {
+                        channels = turn.channelEvents();
+                        completion = turn.completionNotice();
+                    } catch (RuntimeException ignored) { /* Diagnostics never prevent cleanup. */ }
                 }
-                if (outputClipped) notice(id, "Reply reached its display limit.");
                 bounded(() -> { turn.close(); return null; });
                 turn = null;
             } catch (Exception | LinkageError | OutOfMemoryError failure) {
@@ -364,6 +369,10 @@ public final class InferenceSession {
                 // The JNI callback can finish normally with just a stop token. The old
                 // handle is closed. Use a fresh sequence so late deltas cannot cross attempts.
                 PrivatePrompt retry = context.retryEmpty();
+                // A first attempt's stop reason must not mark a recovered answer as truncated.
+                String reason = channels > 0 ? "Only non-display channel data" :
+                    privateText.isEmpty() ? "No text callbacks" : "Only invisible characters";
+                notice(id, reason + (completion.isEmpty() ? "." : " at the token cap."));
                 privateOutput.emptyReply(retry != null);
                 if (retry != null && isGenerating(id)) {
                     privateText = "";
@@ -372,6 +381,10 @@ public final class InferenceSession {
                     return;
                 }
                 completed = false;
+            } else if (completed && privateOutput != null) {
+                if (context.mode == PrivatePrompt.Mode.RETRY) notice(id, "Retry produced a visible reply.");
+                notice(id, completion);
+                if (outputClipped) notice(id, "Reply reached its display limit.");
             }
             completedSink = detachPrivate();
             active = 0;

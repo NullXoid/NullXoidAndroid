@@ -84,8 +84,8 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
             if (!c.moveToFirst() || (only == null && c.getInt(1) != 1)) return emptyList()
             if (!c.isNull(4)) {
                 val part = c.getInt(4)
-                val quote = pieces(c.getString(3), 240).onEach { signal?.throwIfCanceled() }
-                    .elementAtOrNull(part) ?: return emptyList()
+                val quote = linkedPassage(c.getString(3), part) { signal?.throwIfCanceled() }
+                    ?: return emptyList()
                 return listOf(Passage(id, c.getLong(0), c.getString(2), quote, part))
             }
         }
@@ -135,22 +135,10 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
                     val body = c.getString(3)
                     val titleTokens = recallTerms(title)
                     val titleScore = words.count { it in titleTokens }
-                    var score = -1
-                    var hit = ""
-                    var part = -1
-                    var multiple = false
-                    for ((index, piece) in pieces(body, 240).withIndex()) {
-                        multiple = index > 0
-                        signal?.throwIfCanceled()
-                        val tokens = recallTerms(piece)
-                        val weight = words.count { it in tokens } * 2 + titleScore
-                        if (weight > score) { score = weight; hit = piece; part = index }
-                    }
-                    // A title matches every part equally. Never guess the first part of a long entry.
-                    val bodyHit = score > titleScore
-                    if (hit.isNotBlank() && (bodyHit || !multiple && (score > 0 || only != null))) {
-                        best += score to Passage(c.getString(0), c.getLong(1),
-                            title.ifBlank { body.lineSequence().first().take(48) }, hit, part)
+                    val hit = bestPassage(body, words, only != null || titleScore > 0) { signal?.throwIfCanceled() }
+                    if (hit != null) {
+                        best += (hit.score + titleScore) to Passage(c.getString(0), c.getLong(1),
+                            title.ifBlank { body.lineSequence().first().take(48) }, hit.text, hit.part)
                         best.sortByDescending { it.first }
                         if (best.size > 2) best.removeAt(2)
                     }
@@ -270,14 +258,43 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
         }
         /** Preserve every non-whitespace character, including surrogate pairs, across bounded passages. */
         fun passages(text: String, max: Int): List<String> = pieces(text, max).toList()
-        private fun pieces(text: String, max: Int): Sequence<String> = sequence {
+        // Old links are indices into the original space-first chunks. Use the upper
+        // half of the existing part field for sentence-aware chunks, never reinterpret
+        // a stored citation. Entry size is capped at 65,536 UTF-8 bytes.
+        private const val SENTENCE_PART = 32768
+        internal data class Hit(val score: Int, val text: String, val part: Int)
+        internal fun linkedPassage(body: String, part: Int, check: () -> Unit = {}): String? =
+            pieces(body, 240, part >= SENTENCE_PART).onEach { check() }
+                .elementAtOrNull(part % SENTENCE_PART)
+
+        internal fun bestPassage(body: String, words: Set<String>, allowSingle: Boolean,
+                                 check: () -> Unit = {}): Hit? {
+            var best: Hit? = null
+            var multiple = false
+            for ((index, piece) in pieces(body, 240, true).withIndex()) {
+                check()
+                multiple = index > 0
+                val tokens = recallTerms(piece)
+                val score = words.count { it in tokens } * 2
+                if (score > (best?.score ?: -1)) best = Hit(score, piece, SENTENCE_PART + index)
+            }
+            // A title matches every part equally. Never guess the first part of a long entry.
+            return best?.takeIf { it.score > 0 || !multiple && allowSingle }
+        }
+
+        private fun pieces(text: String, max: Int, sentences: Boolean = false): Sequence<String> = sequence {
             var start=0
             while (start < text.length) {
                 var end=minOf(start+max,text.length)
                 if(end < text.length && text[end].isLowSurrogate()) end--
                 if(end < text.length) {
-                    val split=text.lastIndexOfAny(charArrayOf('\n','.','?','!',' '),end-1)
-                    if(split >= start+max/2) end=split+1
+                    val boundary = if (sentences) (end - 1 downTo start).firstOrNull { index ->
+                        text[index] == '\n' || text[index] in ".?!" && text[index+1].isWhitespace()
+                    } else null
+                    if (boundary != null) end = boundary + 1 else {
+                        val split=text.lastIndexOfAny(charArrayOf('\n','.','?','!',' '),end-1)
+                        if(split >= start+max/2) end=split+1
+                    }
                 }
                 val piece=text.substring(start,end).trim()
                 if(piece.isNotEmpty()) yield(piece)

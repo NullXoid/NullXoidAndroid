@@ -1,6 +1,5 @@
 package com.nullxoid.android.edge
 
-import com.nullxoid.android.edge.vault.VaultMessage
 import com.nullxoid.android.edge.vault.Passage
 import org.json.JSONArray
 import org.json.JSONObject
@@ -162,15 +161,31 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         var sent: ChatPage? = null
         var sequence = -1L
         var refs = emptyList<Passage>()
-        var eligible = emptyList<VaultMessage>()
+        var direct: DiscussRecall.Answer? = null
+        var prepared: PrivatePrompt? = null
         val signal = android.os.CancellationSignal()
         recallSignal = signal
         vault.withUnlockedStore({ db ->
             sequence = db.sendChatDraft(page.id, s.draft, fence(ticket, generation))
             sent = db.chatPage()
-            eligible = db.modelHistory(page.id)
+            val eligible = db.modelHistory(page.id)
             if (!DiscussRecall.chatOnly(s.draft)) {
                 refs = db.readJournal(signal) { it.recallForTurn(page.id, s.draft) }
+            }
+            signal.throwIfCanceled()
+            // Keep the transcript on the unlocked worker during selection.
+            val current = checkNotNull(sent)
+            direct = DiscussRecall.lookup(s.draft, current.messages, eligible, refs)
+            if (direct == null) {
+                prepared = try {
+                    val context = PrivatePrompt.build(eligible.map { it.role }, eligible.map { it.body }, current.total)
+                    val clean = ChatPrompts.currentHistory(context)
+                    if (refs.isEmpty()) ChatPrompts.prepare(clean) else {
+                        val quotes = JSONArray()
+                        for (p in refs) quotes.put(JSONObject().put("title", p.title).put("quotation", p.text))
+                        clean.withEvidence(quotes.toString())
+                    }
+                } catch (_: IllegalArgumentException) { null }
             }
         }) { ok ->
             if (recallSignal === signal) recallSignal = null
@@ -180,19 +195,13 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
                 load(0, "Could not start this turn. Check the transcript and draft before retrying.")
                 return@withUnlockedStore
             }
-            val direct = DiscussRecall.lookup(s.draft, saved.messages, eligible, refs)
-            if (direct != null) {
+            direct?.let { answer ->
                 states.value = ChatView(saved, "", true, phase = ChatPhase.SAVING)
-                saveAnswer(saved.id, ticket, generation, refs, direct.text, direct.notice)
+                saveAnswer(saved.id, ticket, generation, refs, answer.text, answer.notice)
                 return@withUnlockedStore
             }
-            val prompt = try {
-                // Re-resolve permission each turn. Previously sourced replies are never recycled as implicit memory.
-                val context = PrivatePrompt.build(eligible.map { it.role }, eligible.map { it.body }, saved.total)
-                val quotes = JSONArray()
-                for (p in refs) quotes.put(JSONObject().put("title", p.title).put("quotation", p.text))
-                if (refs.isEmpty()) ChatPrompts.prepare(context) else context.withEvidence(quotes.toString())
-            } catch (_: IllegalArgumentException) {
+            val prompt = prepared
+            if (prompt == null) {
                 load(0, "Message saved. Its text could not be used as a model prompt.")
                 return@withUnlockedStore
             }
@@ -226,8 +235,9 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
 
         override fun emptyReply(retrying: Boolean) {
             empty = !retrying
-            notice(if (retrying) "The first attempt returned no text. One local retry."
-                else "The model returned no text. Try rephrasing or switching models.")
+            changed("")
+            notice(if (retrying) "One local retry."
+                else "No visible reply. Try rephrasing or switching models.")
         }
 
         override fun finished(completed: Boolean) {

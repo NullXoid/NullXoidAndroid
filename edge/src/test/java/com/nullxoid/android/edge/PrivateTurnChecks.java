@@ -36,6 +36,8 @@ final class PrivateTurnChecks {
         final List<String> privateUpdates = new ArrayList<>();
         final List<Boolean> completions = new ArrayList<>();
         final List<Boolean> emptyAttempts = new ArrayList<>();
+        final List<String> notices = new ArrayList<>();
+        public void notice(String message) { notices.add(message); }
         public void emptyReply(boolean retrying) { emptyAttempts.add(retrying); }
         public void changed(String response) { privateUpdates.add(response); }
         public void finished(boolean completed) { completions.add(completed); }
@@ -45,6 +47,10 @@ final class PrivateTurnChecks {
         InferenceSession.Output output;
         final List<String> prompts = new ArrayList<>();
         int cancels;
+        int channelEvents;
+        String stopReason = "";
+        public int channelEvents() { return channelEvents; }
+        public String completionNotice() { return stopReason; }
         public InferenceSession.Turn newTurn() { return this; }
         public void start(String prompt, InferenceSession.Output output) {
             prompts.add(prompt);
@@ -131,16 +137,22 @@ final class PrivateTurnChecks {
             r.session.runPrivate(p, sink);
             r.drain();
             InferenceSession.Output original = r.nativeApi.output;
+            r.nativeApi.channelEvents = 253;
+            r.nativeApi.stopReason = "Reply reached the generation limit.";
             original.text(" \n\u200b");
             original.ended(false);
             r.drain();
             check(r.nativeApi.prompts.equals(List.of(p.question, p.question)) && !p.retryEmpty().instruction.equals(p.instruction),
                     "retry must keep the question and change the instruction");
             original.text("stale"); original.ended(true);
+            r.nativeApi.channelEvents = 0;
+            r.nativeApi.stopReason = "";
             r.nativeApi.output.text("new answer"); r.nativeApi.output.ended(false);
             r.drain();
             check(sink.completions.equals(List.of(true)) && sink.emptyAttempts.equals(List.of(true)), "one completion");
             check(sink.privateUpdates.get(sink.privateUpdates.size()-1).equals("new answer"), "retry isolated");
+            check(sink.notices.equals(List.of("Only non-display channel data at the token cap.",
+                    "Retry produced a visible reply.")), "first cap confused with a clipped final reply");
             check(r.session.view().phase==InferenceSession.Phase.READY, "engine usable");
         }
         try (Runtime r = new Runtime()) {
@@ -148,6 +160,7 @@ final class PrivateTurnChecks {
             r.session.runPrivate(p, sink); r.drain();
             for (int i=0; i<2; i++) { r.nativeApi.output.ended(false); r.drain(); }
             check(sink.completions.equals(List.of(false)) && sink.emptyAttempts.equals(List.of(true,false)), "double blank");
+            check(sink.notices.equals(List.of("No text callbacks.", "No text callbacks.")), "missing attempt reasons");
             check(r.nativeApi.prompts.size()==2 && r.session.view().phase==InferenceSession.Phase.READY, "bounded retry");
         }
         try (Runtime r = new Runtime()) {
@@ -164,6 +177,25 @@ final class PrivateTurnChecks {
             r.nativeApi.output.ended(true); r.drain();
             check(r.nativeApi.prompts.size()==1 && sink.emptyAttempts.isEmpty(), "native error was retried");
             check(sink.completions.equals(List.of(false)), "error saved");
+        }
+        try (Runtime r = new Runtime()) {
+            Sink sink = new Sink();
+            r.session.runPrivate(p, sink); r.drain();
+            r.nativeApi.output.ended(false); r.drain();
+            r.nativeApi.stopReason = "Reply reached the generation limit.";
+            r.nativeApi.output.text("A visible but partial answer");
+            r.nativeApi.output.ended(false); r.drain();
+            check(sink.notices.contains(r.nativeApi.stopReason), "the final attempt's cap must be retained");
+        }
+        try (Runtime r = new Runtime()) {
+            Sink sink = new Sink();
+            r.session.runPrivate(p, sink); r.drain();
+            r.nativeApi.output.ended(false); r.drain();
+            InferenceSession.Output retry = r.nativeApi.output;
+            r.session.select(new File("second"));
+            retry.text("late"); retry.ended(false); r.drain();
+            check(sink.completions.equals(List.of(false)) && sink.privateUpdates.isEmpty(), "switch leaked a retry");
+            check(r.nativeApi.prompts.size()==2 && r.session.view().phase==InferenceSession.Phase.READY, "switch failed");
         }
     }
 

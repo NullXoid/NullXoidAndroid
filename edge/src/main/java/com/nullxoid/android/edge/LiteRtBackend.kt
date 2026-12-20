@@ -23,7 +23,8 @@ internal fun ModelStore.Model.effectiveProfile(requested: ContextProfile) = when
 /** Only numeric diagnostics are retained and only while the vault is visible. */
 internal data class TurnMetrics(val profile: ContextProfile, val input: Int, val output: Int, val actualContext: Int,
     val firstMs: Long?, val elapsedMs: Long, val endPssKiB: Int,
-    val prefill: Int, val pairs: Int, val rendered: Boolean?, val mode: PrivatePrompt.Mode)
+    val prefill: Int, val pairs: Int, val rendered: Boolean?, val mode: PrivatePrompt.Mode,
+    val channelEvents: Int = 0)
 
 @OptIn(ExperimentalApi::class)
 internal class LiteRtBackend(private val store: ModelStore, private val profile: () -> ContextProfile,
@@ -93,6 +94,7 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
                 }
                 val conversation = native.createConversation(config(messages(), false))
                 var first: Long? = null
+                var channels = 0
                 var rendered: Boolean? = null
                 return object : InferenceSession.Turn {
                     override fun start(prompt: String, output: InferenceSession.Output) {
@@ -106,8 +108,11 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
                         }
                         conversation.sendMessageAsync(prompt, object : MessageCallback {
                             override fun onMessage(message: Message) {
+                                // Count events only. Never display, store or log channel content.
+                                if (message.channels.isNotEmpty()) channels++
                                 for (part in message.contents.contents) if (part is Content.Text && part.text.isNotEmpty()) {
-                                    if (first == null) first = SystemClock.elapsedRealtime() - start
+                                    if (first == null && InferenceSession.visible(part.text))
+                                        first = SystemClock.elapsedRealtime() - start
                                     output.text(part.text)
                                 }
                             }
@@ -115,13 +120,15 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
                             override fun onError(throwable: Throwable) = output.ended(true)
                         })
                     }
+                    override fun channelEvents() = channels
                     override fun completionNotice(): String {
                         val stats = conversation.getBenchmarkInfo()
                         val decoded = stats.lastDecodeTokenCount
                         metrics(TurnMetrics(chosen, inputCount.takeIf { it > 0 } ?: stats.lastPrefillTokenCount,
                             decoded, stats.maxNumTokens.takeIf { it > 0 } ?: actual, first,
                             SystemClock.elapsedRealtime() - start, Debug.getPss().toInt(),
-                            stats.lastPrefillTokenCount, history.size, rendered, request?.mode ?: PrivatePrompt.Mode.RAW))
+                            stats.lastPrefillTokenCount, history.size, rendered, request?.mode ?: PrivatePrompt.Mode.RAW,
+                            channels))
                         return if (decoded >= chosen.output || conversation.getTokenCount() >= actual - 1)
                             "Reply reached the generation limit." else ""
                     }

@@ -47,7 +47,8 @@ internal object DiscussRecall {
 
     fun chatOnly(question: String): Boolean {
         val q = lower(question)
-        return access.matches(q) || (!JournalData.changesTopic(q) && ChatPrompts.asksAboutReply(q))
+        return access.matches(q) || ChatPrompts.standaloneUpdate(q) || ChatPrompts.shortCorrection.matches(q) ||
+            (!JournalData.changesTopic(q) && ChatPrompts.asksAboutReply(q))
     }
 
     fun lookup(question: String, page: List<VaultMessage>, eligible: List<VaultMessage>,
@@ -69,6 +70,7 @@ internal object DiscussRecall {
             }
             return Answer(text, "Checked the previous reply in this chat.")
         }
+        ChatFacts.answer(q, eligible, sources)?.let { return it }
         if (sources.isNotEmpty()) return journal(q, page, sources)
         if ((!factual.containsMatchIn(q) && !ChatPrompts.requestsFact(q)) || openEnded.containsMatchIn(q)) return null
 
