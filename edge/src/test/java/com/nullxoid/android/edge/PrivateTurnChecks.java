@@ -35,6 +35,8 @@ final class PrivateTurnChecks {
     static final class Sink implements InferenceSession.PrivateOutput {
         final List<String> privateUpdates = new ArrayList<>();
         final List<Boolean> completions = new ArrayList<>();
+        final List<Boolean> emptyAttempts = new ArrayList<>();
+        public void emptyReply(boolean retrying) { emptyAttempts.add(retrying); }
         public void changed(String response) { privateUpdates.add(response); }
         public void finished(boolean completed) { completions.add(completed); }
     }
@@ -122,7 +124,51 @@ final class PrivateTurnChecks {
         }
     }
 
+    static void emptyGeneration() {
+        PrivatePrompt p = PrivatePrompt.build(List.of("user"), List.of("A synthetic question"), 1);
+        try (Runtime r = new Runtime()) {
+            Sink sink = new Sink();
+            r.session.runPrivate(p, sink);
+            r.drain();
+            InferenceSession.Output original = r.nativeApi.output;
+            original.text(" \n\u200b");
+            original.ended(false);
+            r.drain();
+            check(r.nativeApi.prompts.equals(List.of(p.question, p.question)) && !p.retryEmpty().instruction.equals(p.instruction),
+                    "retry must keep the question and change the instruction");
+            original.text("stale"); original.ended(true);
+            r.nativeApi.output.text("new answer"); r.nativeApi.output.ended(false);
+            r.drain();
+            check(sink.completions.equals(List.of(true)) && sink.emptyAttempts.equals(List.of(true)), "one completion");
+            check(sink.privateUpdates.get(sink.privateUpdates.size()-1).equals("new answer"), "retry isolated");
+            check(r.session.view().phase==InferenceSession.Phase.READY, "engine usable");
+        }
+        try (Runtime r = new Runtime()) {
+            Sink sink = new Sink();
+            r.session.runPrivate(p, sink); r.drain();
+            for (int i=0; i<2; i++) { r.nativeApi.output.ended(false); r.drain(); }
+            check(sink.completions.equals(List.of(false)) && sink.emptyAttempts.equals(List.of(true,false)), "double blank");
+            check(r.nativeApi.prompts.size()==2 && r.session.view().phase==InferenceSession.Phase.READY, "bounded retry");
+        }
+        try (Runtime r = new Runtime()) {
+            Sink sink = new Sink();
+            r.session.runPrivate(p, sink); r.drain();
+            r.nativeApi.output.ended(false);
+            r.queue.removeFirst().run(); // First handle closed, retry queued.
+            r.session.stopPrivate(); r.drain();
+            check(r.nativeApi.prompts.size()==1 && sink.completions.equals(List.of(false)), "cancel between tries");
+        }
+        try (Runtime r = new Runtime()) {
+            Sink sink = new Sink();
+            r.session.runPrivate(p, sink); r.drain();
+            r.nativeApi.output.ended(true); r.drain();
+            check(r.nativeApi.prompts.size()==1 && sink.emptyAttempts.isEmpty(), "native error was retried");
+            check(sink.completions.equals(List.of(false)), "error saved");
+        }
+    }
+
     public static void main(String[] args) {
+        emptyGeneration();
         promptBudget();
         isolationAndCompletion();
         stopSwitchAndFailure();

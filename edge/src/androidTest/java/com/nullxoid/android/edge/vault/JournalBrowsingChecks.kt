@@ -208,7 +208,7 @@ class JournalBrowsingChecks {
         fun answer(text: String, refs: List<Passage>) = store.saveChatAnswer(chat, text, refs) { it() }
         fun day(date: LocalDate) = store.agenda(date, CancellationSignal())
         answer("Okay, Rowan.", ask("Call me Rowan.").also { check(it.isEmpty()) })
-        val direct = ask("What did I finish on the bridge?")
+        val direct = ask("What did I finish?")
         check(direct.single().id == id && "cedar" in direct.single().text)
         answer("An unsupported guess.", direct)
         store.close()
@@ -230,6 +230,7 @@ class JournalBrowsingChecks {
         answer("Blue", emptyList())
         store.journalWrite { it.policy(id, false); it.grant(chat, id) }
         check(store.readJournal { it.recall(chat, "What material was in Workshop?") }.isEmpty())
+        check(store.readJournal { it.recall(chat, "What did I finish?") }.single().id == id)
         val single = ask("What about the bridge?")
         check(single.single().id == id)
         answer("A bridge", single)

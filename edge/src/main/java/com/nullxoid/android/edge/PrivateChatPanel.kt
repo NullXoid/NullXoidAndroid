@@ -111,7 +111,7 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
         if(page.scope!=null && !compact) Row(verticalAlignment=Alignment.CenterVertically) {
             Text("Using this entry only.",Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
             TextButton(enabled=controls,onClick={chat.useEntry(null)}) {Text("End sharing")}
-        } else if (!compact) Text("Only entries allowed for future recall are searchable.",style=MaterialTheme.typography.labelMedium)
+        } else if (!compact) Text("Offline · This chat and matching entries you allow for recall.",style=MaterialTheme.typography.labelMedium)
         LazyColumn(state=list,modifier=Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             item {
                 if (compact && !keyboard) TextButton(enabled=controls,onClick={choose=true}) { Text("Chat ${page.number} ▾") }

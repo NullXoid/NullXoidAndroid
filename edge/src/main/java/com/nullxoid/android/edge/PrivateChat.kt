@@ -170,13 +170,13 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
                 val context = PrivatePrompt.build(eligible.map { it.role }, eligible.map { it.body }, saved.total)
                 val quotes = JSONArray()
                 for (p in refs) quotes.put(JSONObject().put("title", p.title).put("quotation", p.text))
-                if (refs.isEmpty()) context else context.withEvidence(quotes.toString())
+                if (refs.isEmpty()) ChatPrompts.prepare(context) else context.withEvidence(quotes.toString())
             } catch (_: IllegalArgumentException) {
                 load(0, "Message saved. Its text could not be used as a model prompt.")
                 return@withUnlockedStore
             }
             states.value = ChatView(saved, "", true, phase = ChatPhase.GENERATING,
-                notice = if (refs.isEmpty()) "No matching journal sources." else "Using ${refs.size} journal source(s).")
+                notice = if (refs.isEmpty()) "No journal passage used." else "Using ${refs.size} journal source(s).")
             val started = session.view().selected == selected.selected &&
                 session.runPrivate(prompt, listener(saved.id, ticket, generation, refs))
             if (!started) load(0, "Message saved. The model was unavailable for a reply.")
@@ -192,6 +192,11 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
 
         override fun notice(message: String) {
             synchronized(gate) { if (live(ticket,generation)) states.value=states.value.copy(notice=listOf(states.value.notice,message).filter { it.isNotBlank() }.joinToString(" ")) }
+        }
+
+        override fun emptyReply(retrying: Boolean) {
+            notice(if (retrying) "The first attempt returned no text. One local retry."
+                else "The model returned no text. Try rephrasing or switching models.")
         }
 
         override fun finished(completed: Boolean) {

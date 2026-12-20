@@ -15,7 +15,7 @@ internal enum class ContextProfile(val title: String, val context: Int, val outp
 /** Only numeric diagnostics are retained and only while the vault is visible. */
 internal data class TurnMetrics(val profile: ContextProfile, val input: Int, val output: Int, val actualContext: Int,
     val firstMs: Long?, val elapsedMs: Long, val endPssKiB: Int,
-    val prefill: Int, val pairs: Int, val rendered: Boolean?)
+    val prefill: Int, val pairs: Int, val rendered: Boolean?, val mode: PrivatePrompt.Mode)
 
 @OptIn(ExperimentalApi::class)
 internal class LiteRtBackend(private val store: ModelStore, private val profile: () -> ContextProfile,
@@ -40,7 +40,7 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
                 val history = request?.history.orEmpty().toMutableList()
                 fun messages() = history.flatMap { listOf(Message.user(it.user()), Message.model(it.model())) }
                 fun config(rows: List<Message>, prefill: Boolean) = ConversationConfig(
-                    systemInstruction = request?.let { Contents.of(it.instruction) },
+                    systemInstruction = request?.instruction?.takeIf { it.isNotEmpty() }?.let { Contents.of(it) },
                     initialMessages = rows, prefillPrefaceOnInit = prefill,
                     maxOutputToken = chosen.output, automaticToolCalling = false)
                 if (request != null) {
@@ -109,7 +109,7 @@ internal class LiteRtBackend(private val store: ModelStore, private val profile:
                         metrics(TurnMetrics(chosen, inputCount.takeIf { it > 0 } ?: stats.lastPrefillTokenCount,
                             decoded, stats.maxNumTokens.takeIf { it > 0 } ?: actual, first,
                             SystemClock.elapsedRealtime() - start, Debug.getPss().toInt(),
-                            stats.lastPrefillTokenCount, history.size, rendered))
+                            stats.lastPrefillTokenCount, history.size, rendered, request?.mode ?: PrivatePrompt.Mode.RAW))
                         return if (decoded >= chosen.output || conversation.getTokenCount() >= actual - 1)
                             "Reply reached the generation limit." else ""
                     }

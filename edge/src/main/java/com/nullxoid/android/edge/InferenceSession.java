@@ -43,6 +43,7 @@ public final class InferenceSession {
     public interface PrivateOutput {
         void changed(String response);
         default void notice(String message) {}
+        default void emptyReply(boolean retrying) {}
         void finished(boolean completed);
     }
     public static final class View {
@@ -128,7 +129,7 @@ public final class InferenceSession {
 
     public synchronized boolean runPrivate(String prompt, PrivateOutput sink) {
         if (prompt == null || prompt.isBlank() || PrivatePrompt.bytes(prompt) > PrivatePrompt.MAX_QUESTION_BYTES) return false;
-        return runPrivate(new PrivatePrompt(PrivatePrompt.IDENTITY, List.of(), prompt, false), sink);
+        return runPrivate(new PrivatePrompt(PrivatePrompt.IDENTITY, List.of(), prompt, false, false), sink);
     }
 
     public synchronized boolean runPrivate(PrivatePrompt request, PrivateOutput sink) {
@@ -326,9 +327,15 @@ public final class InferenceSession {
         }
     }
 
+    private static boolean visible(String text) {
+        return text.codePoints().anyMatch(c -> !Character.isWhitespace(c) && !Character.isSpaceChar(c)
+            && !Character.isISOControl(c) && Character.getType(c) != Character.FORMAT);
+    }
+
     /** Runs after native onDone/onError, on a different thread from the JNI callback. */
     private void finish(long id, boolean failed) {
         if (!isActive(id)) return;
+        boolean dispatched = turn != null;
         if (turn != null) {
             try {
                 if (!failed && isGenerating(id)) {
@@ -352,7 +359,20 @@ public final class InferenceSession {
                 desired = null;
                 error = "Generation failed. Reload the model to try again.";
             }
-            completed = !failed && phase == Phase.GENERATING;
+            completed = dispatched && !failed && phase == Phase.GENERATING;
+            if (completed && privateOutput != null && !visible(privateText)) {
+                // The JNI callback can finish normally with just a stop token. The old
+                // handle is closed. Use a fresh sequence so late deltas cannot cross attempts.
+                PrivatePrompt retry = context.retryEmpty();
+                privateOutput.emptyReply(retry != null);
+                if (retry != null && isGenerating(id)) {
+                    privateText = "";
+                    context = retry;
+                    begin(retry.question, privateOutput);
+                    return;
+                }
+                completed = false;
+            }
             completedSink = detachPrivate();
             active = 0;
         }

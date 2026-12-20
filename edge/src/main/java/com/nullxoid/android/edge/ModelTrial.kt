@@ -5,7 +5,8 @@ import android.os.Looper
 import com.nullxoid.android.edge.vault.VaultController
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal data class TrialResult(val question:String,val response:String,val metrics:TurnMetrics?,val notice:String)
+internal data class TrialResult(val question:String,val response:String,val metrics:TurnMetrics?,val notice:String,
+    val firstEmpty: TurnMetrics? = null)
 internal data class TrialView(val running:Boolean=false,val results:List<TrialResult> = emptyList(),val notice:String="")
 
 /** Fixed synthetic turns. Never read the user's journal or append a benchmark to their chat. */
@@ -14,13 +15,21 @@ internal class ModelTrial(private val vault:VaultController,private val session:
     val state=MutableStateFlow(TrialView())
     private val main=Handler(Looper.getMainLooper())
     private var epoch=0L
-    private val questions=listOf(
-        "What is your name and what can you access here? Use one sentence.",
-        "For a fictional journal: I finished a cedar bridge. Maybe I should add a rail. Separate the accomplishment and the idea.",
-        "What material did I just mention?",
-        "Change topic. Name a color in one word.",
-        "What is the birthday of my neighbor? Say when that information is missing."
-    )
+    internal companion object {
+        val questions = listOf(
+            "What is your name and what can you access here? Use one sentence.",
+            "For a fictional journal: I finished a cedar bridge. Maybe I should add a rail. Separate the accomplishment and the idea.",
+            "What material did I just mention?",
+            "Change topic. Name a color in one word.",
+            "What is the birthday of my neighbor? Say when that information is missing."
+        )
+
+        fun prompt(rows: List<TrialResult>): PrivatePrompt {
+            val pairs = rows.filter { it.response.isNotBlank() }.map { PrivatePrompt.Pair(it.question, it.response) }
+            return ChatPrompts.prepare(PrivatePrompt(PrivatePrompt.IDENTITY, pairs, questions[rows.size],
+                pairs.size != rows.size, true))
+        }
+    }
     fun reset() {
         epoch++
         val stop=state.value.running
@@ -36,23 +45,33 @@ internal class ModelTrial(private val vault:VaultController,private val session:
         val rows=state.value.results
         if (rows.size == questions.size) {
             val matches = rows.indices.count { TrialChecks.matches(it, rows[it].response) }
-            state.value = TrialView(false, rows, "Trial complete · $matches/${rows.size} automatic checks matched. Review each answer.")
+            val replies = rows.count { it.response.isNotBlank() }
+            state.value = TrialView(false, rows, "Trial complete · $replies/${rows.size} replies · " +
+                "$matches/${rows.size} automatic checks matched. Review each answer.")
             return
         }
         val q=questions[rows.size]
-        val request = PrivatePrompt(PrivatePrompt.IDENTITY,
-            rows.map { PrivatePrompt.Pair(it.question, it.response) }, q, false, true)
+        val request = prompt(rows)
         val previousMetrics = metrics()
         var latest=""
         var notes=""
+        var firstEmpty: TurnMetrics? = null
+        var noText = false
         val started=session.runPrivate(request,object:InferenceSession.PrivateOutput {
             override fun changed(response:String){latest=response}
             override fun notice(message:String){notes=listOf(notes,message).filter { it.isNotBlank() }.joinToString(" ")}
+            override fun emptyReply(retrying: Boolean) {
+                latest = ""
+                if (retrying) {
+                    firstEmpty = metrics()?.takeUnless { it === previousMetrics }
+                    notice("Retried after empty output.")
+                } else noText = true
+            }
             override fun finished(completed:Boolean){main.post {
                 if(ticket!=epoch || !vault.unlocked.value) return@post
-                if(!completed || latest.isBlank()){state.value=TrialView(false,rows,notes.ifBlank{"Trial interrupted."});return@post}
-                val current = metrics()?.takeUnless { it === previousMetrics }
-                state.value = TrialView(true, rows + TrialResult(q, latest, current, notes))
+                if(!completed && !noText){state.value=TrialView(false,rows,notes.ifBlank{"Trial interrupted."});return@post}
+                val current = metrics()?.takeUnless { it === previousMetrics || it === firstEmpty }
+                state.value = TrialView(true, rows + TrialResult(q, latest, current, notes, firstEmpty))
                 next(ticket)
             }}
         })

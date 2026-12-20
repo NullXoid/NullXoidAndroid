@@ -61,7 +61,7 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
 
     /** Called after the current user row commits. Do not use model text as a retrieval query. */
     fun recallForTurn(chat: String, query: String): List<Passage> {
-        if (topicChange.containsMatchIn(query)) return emptyList()
+        if (changesTopic(query)) return emptyList()
         if (!isFollowUp(query)) return recall(chat, query)
         val rows = db.rawQuery("""SELECT sequence,role,CASE WHEN role='user' THEN body ELSE '' END
             FROM messages WHERE conversation_id=? ORDER BY sequence DESC LIMIT 3""", arrayOf(chat), signal).use { c ->
@@ -95,7 +95,7 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
 
     fun recall(chat: String, query: String, restrictTo: String? = null): List<Passage> {
         val only = scope(chat)
-        val words = terms(query)
+        val words = recallTerms(query)
         if (only == null && words.isEmpty()) return emptyList()
         val best = mutableListOf<Pair<Int, Passage>>()
         val conditions = mutableListOf(if (only == null) "j.recall=1" else "j.entry=?")
@@ -133,7 +133,7 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
                     seen++
                     val title = c.getString(2)
                     val body = c.getString(3)
-                    val titleTokens = terms(title)
+                    val titleTokens = recallTerms(title)
                     val titleScore = words.count { it in titleTokens }
                     var score = -1
                     var hit = ""
@@ -142,7 +142,7 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
                     for ((index, piece) in pieces(body, 240).withIndex()) {
                         multiple = index > 0
                         signal?.throwIfCanceled()
-                        val tokens = terms(piece)
+                        val tokens = recallTerms(piece)
                         val weight = words.count { it in tokens } * 2 + titleScore
                         if (weight > score) { score = weight; hit = piece; part = index }
                     }
@@ -248,6 +248,7 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
         private val topicChange = Regex("""^\s*(?:change topic|switch topics?|new topic)\b""", RegexOption.IGNORE_CASE)
         private val reference = Regex("""\b(it|its|that|this|those|them|there|they|their|then|same|again)\b""")
         private val resetTopic = Regex("""\b(switch|change|new|different|another|unrelated|instead|forget)\b""")
+        internal fun changesTopic(query: String) = topicChange.containsMatchIn(query)
         internal fun isFollowUp(query: String): Boolean {
             val text = query.trim().lowercase(java.util.Locale.ROOT)
             if (text.length > 120 || resetTopic.containsMatchIn(text)) return false
@@ -258,6 +259,15 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
         private val word = Regex("[\\p{L}\\p{N}]+")
         private val common = setOf("a","an","the","i","me","my","we","is","it","in","on","to","of","at","what","when","was","did","do","you","and","for","with","about","journal","entry","remember","that")
         private fun terms(text: String) = word.findAll(text.lowercase(java.util.Locale.ROOT)).map { it.value }.filter { it !in common }.toSet()
+        // Keep the literal SQL prefilter and the passage scorer aligned for regular past-tense verbs.
+        private fun recallTerms(text: String): Set<String> = buildSet {
+            for (term in terms(text)) {
+                add(term)
+                if (term.length >= 6 && term.endsWith("ed") && term.all { it in 'a'..'z' }) {
+                    add(term.dropLast(2))
+                }
+            }
+        }
         /** Preserve every non-whitespace character, including surrogate pairs, across bounded passages. */
         fun passages(text: String, max: Int): List<String> = pieces(text, max).toList()
         private fun pieces(text: String, max: Int): Sequence<String> = sequence {

@@ -187,14 +187,22 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
         else Button(enabled=status?.phase==InferenceSession.Phase.READY,onClick=edge.trial::start) {Text("Run synthetic conversation trial")}
         if(trial.notice.isNotBlank()) Text(trial.notice)
         for ((index, row) in trial.results.withIndex()) {
-            val result = if (TrialChecks.matches(index, row.response)) "Match" else "Review"
+            val result = when {
+                row.response.isBlank() -> "No text"
+                TrialChecks.matches(index, row.response) -> "Match"
+                else -> "Review"
+            }
             Text("${TrialChecks.goals[index]} · $result", color = MaterialTheme.colorScheme.primary)
             Text(row.question,style=MaterialTheme.typography.titleSmall)
-            Text(journalMarkdown(row.response))
+            if (row.response.isNotBlank()) Text(journalMarkdown(row.response))
+            row.firstEmpty?.let {
+                Text("First attempt · ${it.mode} · ${it.input} in / ${it.output} out · ${it.elapsedMs} ms · no visible text",
+                    style = MaterialTheme.typography.labelMedium)
+            }
             if(row.notice.isNotEmpty()) Text(row.notice)
             row.metrics?.let {
                 val rendered = when (it.rendered) { true -> "in order"; false -> "check template or omissions"; null -> "unavailable" }
-                Text("Prompt $rendered · ${it.pairs} prior pairs · ${it.prefill} generation prefill tokens",
+                Text("Prompt $rendered · ${it.mode} · ${it.pairs} prior pairs · ${it.prefill} generation prefill tokens",
                     style = MaterialTheme.typography.labelMedium)
                 Text("${it.profile.title} · ${it.input} in / ${it.output} out · first ${it.firstMs ?: "—"} ms · total ${it.elapsedMs} ms · end PSS ${it.endPssKiB} KiB",
                 style=MaterialTheme.typography.labelMedium) }
