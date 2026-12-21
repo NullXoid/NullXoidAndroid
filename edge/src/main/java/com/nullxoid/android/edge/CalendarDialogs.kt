@@ -16,16 +16,19 @@ import kotlinx.coroutines.CancellationException
 import java.time.*
 import java.time.format.TextStyle
 
+internal fun reflectionChanged(title: String, originalTitle: String, summary: String, intro: String,
+                               thoughts: String) = title != originalTitle || summary != intro || thoughts.isNotEmpty()
+
 @Composable
 private fun ReflectionSheet(ui: CalendarState,week: CalendarWeek,vault: VaultView) {
     val intro=remember(week.first) {
         week.routines.mapNotNull { r ->
             val s=week.score(r)
-            if(s.sessions==0)null else r.title+" · "+s.sessions+" sessions · "+PlanTime.duration(s.minutes)+
-                if(s.untimed>0)" · "+s.untimed+" untimed" else ""
+            if(s.sessions==0)null else r.title+" · "+s.sessions+" sessions · "+durationSummary(s.minutes,s.untimed)
         }.joinToString("\n")
     }
-    var title by remember { mutableStateOf("Week of "+week.first.calendarLabel()+", "+week.first.year) }
+    val originalTitle = remember(week.first) { "Week of "+week.first.calendarLabel()+", "+week.first.year }
+    var title by remember(originalTitle) { mutableStateOf(originalTitle) }
     var summary by remember { mutableStateOf(intro) }
     var thoughts by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
@@ -34,7 +37,9 @@ private fun ReflectionSheet(ui: CalendarState,week: CalendarWeek,vault: VaultVie
     val body=listOf(summary.trim(),thoughts.trim()).filter{it.isNotEmpty()}.joinToString("\n\n")
     LaunchedEffect(title,summary,thoughts){ui.controller.interacted()}
     CalendarSheet("Weekly reflection",{
-        if(enabled){ if(summary!=intro||thoughts.isNotEmpty())confirm=true else ui.reflecting=false }
+        if(enabled){
+            if(reflectionChanged(title,originalTitle,summary,intro,thoughts)) confirm=true else ui.reflecting=false
+        }
     }){
         Text("Only the text below will be saved. New journal entries start private.")
         PrivateField("Journal title",title,false,enabled,512,1){title=it}
@@ -42,7 +47,7 @@ private fun ReflectionSheet(ui: CalendarState,week: CalendarWeek,vault: VaultVie
         CalendarChoice("Optional details","Add a task or habit result",enabled) { close ->
             val lines=mutableListOf<String>()
             week.items.filter{it.done&&!it.task&&it.linkedTask!=null}.groupBy{it.linkedTask}.forEach{ (t,entries) ->
-                lines.add(t!!.title+" · "+entries.size+" activities this week · "+PlanTime.duration(entries.sumOf{it.minutes}))
+                lines.add(t!!.title+" · "+entries.size+" activities this week · "+entries.loggedDuration())
             }
             week.events.groupBy{week.titleOf(it)}.forEach{ (name,taps) -> lines.add(name+" · "+taps.size+" this week") }
             if(lines.isEmpty())Text("No task or habit results this week.")
@@ -87,7 +92,7 @@ private fun ActivitySheet(ui: CalendarState,week: CalendarWeek,vault: VaultView,
         week.routine(p.routineId)?.let{r->
             val stats=week.score(r)
             OutlinedButton({ui.detail=null;ui.tab=1;ui.day=p.day},Modifier.fillMaxWidth()){
-                Text("Routine · "+r.title+"\n"+stats.credit+" of "+stats.goal+" this week · "+PlanTime.duration(stats.minutes))
+                Text("Routine · "+r.title+"\n"+stats.credit+" of "+stats.goal+" this week · "+durationSummary(stats.minutes,stats.untimed))
             }
         }
         for(t in week.linkedTaps(id)){
@@ -123,8 +128,7 @@ private fun TapSheet(ui: CalendarState,week: CalendarWeek,vault: VaultView,tap: 
             OutlinedButton({link(null)},enabled=enabled){Text("Unlink and keep both entries")}
         }
         Text("Link to a logged activity",style=MaterialTheme.typography.titleMedium)
-        val possible=(week.items+week.previousOvernight).filter{ !it.task&&it.done&&it.id!=tap.activity&&
-            (it.day==tap.day || it.time.overnight()&&it.day.plusDays(1)==tap.day) }
+        val possible=(week.items+week.previousOvernight).filter{ it.id!=tap.activity && it.coversTap(tap.day) }
         if(possible.isEmpty())Text("No other logged activities on this day.")
         possible.forEach{p-> TextButton({link(p)},enabled=enabled){Text(p.title+" · "+p.activityStatus())} }
         if(tap.activity==null && tap.day<=LocalDate.now()){

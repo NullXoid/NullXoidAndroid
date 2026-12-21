@@ -385,17 +385,18 @@ private fun PlanEditor(edit: PlanEdit, vault: VaultView, controller: VaultContro
     val context=outside ?: week
     val waiting=needsWeek && outside==null
     val rule=context.routine(item.routineId)
-    val proposed=rule?.action
     val timed=edit.timerId==null && week.timer?.source==item.id
-    val matches=context.events.filter {it.action==proposed && it.day==item.day && it.activity==null}
-    val initialChoice=when {
-        edit.linkedTap?.day==item.day -> SessionChoice(existingTap=edit.linkedTap?.id)
-        initial.done && initial.revision>0 && !edit.fromPlan -> SessionChoice()
-        matches.size==1 -> SessionChoice(existingTap=matches.single().id)
-        matches.isEmpty() -> SessionChoice(newAction=proposed)
-        else -> SessionChoice()
+    // Use the times currently in the fields. A Saturday session may include a tap from Sunday.
+    val available = remember(context, item.day, logged, candidate.time.overnight()) {
+        context.availableTaps(candidate)
     }
-    var choice by remember(item.routineId,item.day,waiting){mutableStateOf(initialChoice)}
+    val initialChoice = suggestedTap(available, rule?.action, edit.linkedTap?.id,
+        initial.done && initial.revision > 0 && !edit.fromPlan)
+    var picked by remember(item.routineId,item.day,waiting) { mutableStateOf<SessionChoice?>(null) }
+    val choice = picked?.let { selection ->
+        if (selection.existingTap != null && available.none { it.id == selection.existingTap }) SessionChoice()
+        else selection
+    } ?: initialChoice
     val span=candidate.time.elapsed(item.day,java.time.ZoneId.systemDefault())
     fun close() {
         if (!enabled) return
@@ -508,7 +509,7 @@ private fun PlanEditor(edit: PlanEdit, vault: VaultView, controller: VaultContro
                             }
                             if(timed) Text("Review the active timer to log or move this plan.")
                             if(waiting) Text(if(fetchFailed) "Unable to load this week. Pick another date and retry." else "Loading habit entries…")
-                            else SessionConnections(context,item,choice,enabled,{item=it},{choice=it})
+                            else SessionConnections(context,item,available,choice,enabled,{item=it},{picked=it})
                         }
                         PrivateField("Notes (optional)", item.notes, false, enabled, 4096,
                             limitHit = { limit = "Notes are too long." }) { item = item.copy(notes = it); limit = "" }

@@ -20,6 +20,15 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
+internal fun durationSummary(minutes: Int, untimed: Int): String = when {
+    minutes == 0 && untimed == 0 -> "No time logged"
+    minutes == 0 -> "Duration unknown · $untimed untimed"
+    untimed > 0 -> PlanTime.duration(minutes) + " recorded · $untimed untimed"
+    else -> PlanTime.duration(minutes)
+}
+
+internal fun List<PlanItem>.loggedDuration() = durationSummary(sumOf { it.minutes }, count { it.minutes == 0 })
+
 internal fun LocalDate.calendarLabel(): String = format(DateTimeFormatter.ofPattern("EEE, MMM d",Locale.getDefault()))
 internal fun HabitTap.whenLabel(): String = if(stamp==0L) day.calendarLabel() else
     Instant.ofEpochMilli(stamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE HH:mm"))
@@ -74,7 +83,7 @@ internal fun PickAction(week: CalendarWeek, selected: String?, enabled: Boolean,
 }
 
 @Composable
-internal fun SessionConnections(week: CalendarWeek,item: PlanItem,choice: SessionChoice,enabled: Boolean,
+internal fun SessionConnections(week: CalendarWeek,item: PlanItem,available: List<HabitTap>,choice: SessionChoice,enabled: Boolean,
     update: (PlanItem)->Unit,pick: (SessionChoice)->Unit) {
     val r=week.routine(item.routineId)
     CalendarChoice("Routine", r?.title ?: "No routine",enabled) { close ->
@@ -100,7 +109,6 @@ internal fun SessionConnections(week: CalendarWeek,item: PlanItem,choice: Sessio
     }
     val linked=week.linkedTaps(item.id)
     linked.forEach { Text("Linked · "+week.titleOf(it),style=MaterialTheme.typography.bodySmall) }
-    val available=week.events.filter { it.day==item.day && it.activity==null }
     val existing=available.find{it.id==choice.existingTap}
     val label=if(existing!=null) "Reuse "+existing.whenLabel()+" · "+week.titleOf(existing)
         else week.actionName(choice.newAction)?.let{"Log · $it"} ?: "No new entry"
@@ -166,11 +174,10 @@ internal fun LazyListScope.routineList(ui: CalendarState,week: CalendarWeek,enab
             Text(r.title,style=MaterialTheme.typography.titleLarge)
             if(r.start>=0 || r.end>=0) Text(PlanTime(r.start,r.end).activityLabel(day))
             Text(score.credit.toString()+" of "+score.goal+(if(schedule.fixed)" days" else " sessions")+" · "+
-                if(score.minutes>0) PlanTime.duration(score.minutes) else "No time logged")
+                durationSummary(score.minutes,score.untimed))
             if(score.goal>0) LinearProgressIndicator(progress={ (score.credit.toFloat()/score.goal).coerceAtMost(1f) },
                 modifier=Modifier.fillMaxWidth())
             if(score.skips>0) Text(score.skips.toString()+" skipped this week",style=MaterialTheme.typography.bodySmall)
-            if(score.untimed>0) Text(score.untimed.toString()+" untimed sessions",style=MaterialTheme.typography.bodySmall)
             week.cues[r.id]?.takeIf { it.isNotBlank() }?.let { Text("Next time · "+it) }
             r.task?.let { t -> TextButton({ui.openTask(t)},enabled=enabled){Text("Task · "+t.title+"  ›")} }
             week.actionName(r.action)?.let { TextButton({ui.tab=2},enabled=enabled){Text("Habit · $it  ›")} }
@@ -201,7 +208,7 @@ internal fun LazyListScope.routineList(ui: CalendarState,week: CalendarWeek,enab
     item {
         Text("Week in review",style=MaterialTheme.typography.titleLarge)
         val logged=week.items.filter{!it.task && it.done}
-        Text(logged.size.toString()+" logged activities · "+PlanTime.duration(logged.sumOf{it.minutes}))
+        Text(logged.size.toString()+" logged activities · "+logged.loggedDuration())
         OutlinedButton({ui.reflecting=true},Modifier.fillMaxWidth(),enabled=enabled){Text("Start a journal reflection")}
     }
     items(week.items.filter { it.routineId!=null }) { item ->

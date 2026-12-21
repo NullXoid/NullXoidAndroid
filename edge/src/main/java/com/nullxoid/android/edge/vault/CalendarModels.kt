@@ -30,6 +30,21 @@ internal data class Habit(val title: String = "", val goal: HabitGoal = HabitGoa
 }
 internal data class HabitTap(val id: String, val habit: String, val action: String, val label: String,
     val goal: String, val day: LocalDate, val stamp: Long, val activity: String?, val fromSession: Boolean)
+
+internal val PlanItem.lastTapDay: LocalDate get() = if (time.overnight()) day.plusDays(1) else day
+internal fun PlanItem.coversTap(date: LocalDate) = !task && done && (date == day || date == lastTapDay)
+
+internal fun suggestedTap(available: List<HabitTap>, action: String?, selectedId: String?,
+                          editingLog: Boolean): SessionChoice {
+    if (selectedId != null && available.any { it.id == selectedId }) return SessionChoice(existingTap = selectedId)
+    if (editingLog || action == null) return SessionChoice()
+    val matches = available.filter { it.action == action }
+    return when (matches.size) {
+        0 -> SessionChoice(newAction = action)
+        1 -> SessionChoice(existingTap = matches.single().id)
+        else -> SessionChoice() // Multiple matches require an explicit selection.
+    }
+}
 internal data class Routine(val title: String = "", val first: LocalDate = LocalDate.now(), val target: Int = 3,
     val mask: Int = 0, val start: Int = -1, val end: Int = -1, val task: TaskRef? = null,
     val action: String? = null, val steps: String = "", val paused: Boolean = false,
@@ -56,7 +71,7 @@ internal data class SessionTimer(val id: String, val title: String, val day: Loc
 internal data class CalendarWeek(val first: LocalDate, val items: List<PlanItem>, val routines: List<Routine>,
     val habits: List<Habit>, val events: List<HabitTap>, val skipped: Set<Pair<String,LocalDate>>,
     val cues: Map<String,String>, val timer: SessionTimer?,
-    val previousOvernight: List<PlanItem> = emptyList(), val nextDayLinks: List<HabitTap> = emptyList(),
+    val previousOvernight: List<PlanItem> = emptyList(), val nextDayEvents: List<HabitTap> = emptyList(),
     val schedules: Map<String,Pair<Int,Int>> = emptyMap()) {
     val last: LocalDate get() = first.plusDays(6)
     fun routine(id: String?) = routines.find { it.id == id }
@@ -66,8 +81,12 @@ internal data class CalendarWeek(val first: LocalDate, val items: List<PlanItem>
         return null
     }
     fun titleOf(event: HabitTap) = (habits.find { it.id == event.habit }?.title ?: "Habit") + " · " + event.label
-    fun skipped(r: Routine, day: LocalDate) = (r.id to day) in skipped
-    fun linkedTaps(id: String) = (events + nextDayLinks).filter { it.activity==id }
+    fun skipped(r: Routine, day: LocalDate) = (r.id to day) in skipped && scheduled(r).due(day)
+    fun linkedTaps(id: String) = (events + nextDayEvents).filter { it.activity==id }
+    fun availableTaps(item: PlanItem): List<HabitTap> {
+        val candidates = if (item.lastTapDay > last) events + nextDayEvents else events
+        return candidates.filter { it.activity == null && item.coversTap(it.day) }
+    }
     fun scheduled(rule: Routine): Routine {
         val period=schedules[rule.id] ?: return rule
         return rule.copy(target=period.first,mask=period.second)

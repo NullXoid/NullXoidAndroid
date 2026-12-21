@@ -2,11 +2,13 @@ package com.nullxoid.android.edge.vault
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.os.CancellationSignal
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nullxoid.android.edge.EdgeApplication
+import com.nullxoid.android.edge.memory.*
 import com.nullxoid.android.edge.organize.*
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.junit.Test
@@ -22,6 +24,7 @@ import java.nio.file.LinkOption
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.LocalDate
 import java.util.Base64
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
@@ -125,11 +128,63 @@ class VaultDeviceChecks {
             listOf(VaultMessage("user", content.message), VaultMessage("assistant", content.entry)))
     }
 
-    /** Only runs immediately after the runner replaces the still-installed real M2 APK with M3. */
+    // This instrumentation file also compiles against the unmodified 0.6.0 app in CI.
+    // PlanItem equality on the candidate checks that legacy rows gained no time or links.
+    private val plannerDay = LocalDate.of(2026, 4, 15)
+    private val legacyTask = PlanItem(plannerDay, "Enclosure", task=true, id="fixture-task")
+    private val legacyActivity = PlanItem(plannerDay, "Measure", start=540, end=600,
+        done=true, id="fixture-activity")
+    private val originalThought = "Maybe we should try cedar. What about pine?"
+
+    private fun populateSchema12(store: VaultStore) {
+        val id = store.saveEntry(null,originalThought) // must leave the independent draft intact
+        val source = Source.Entry(id,1)
+        fun read() = store.readOrganization(source,OutputMode.SUMMARY)
+        fun write(change: Change) = store.changeOrganization(read(),change) { it() }
+        val cards = ReviewPlan.excerpts(read().input)
+        check(cards.size == 2)
+        write(Change.Stage(cards,cards.size))
+        write(Change.Decide(setOf(1,2),Choice.KEEP))
+        write(Change.Accept)
+        write(Change.Reopen)
+        write(Change.Edit(1,unclassified,"Check the cedar sample"))
+        fun memory(change: MemoryChange) = store.changeMemory(store.memorySnapshot(),change) { it() }
+        memory(MemoryChange.Switch(true))
+        val fact = Proposal("project_code","HARBOR-573",MemorySource.Manual,MemoryScope.AllChats)
+        memory(MemoryChange.Save(fact,Category.PROJECTS,Approval.SAVE_ACROSS_CHATS,null))
+        store.writePlan(legacyTask,false) { it() }
+        store.writePlan(legacyActivity,false) { it() }
+    }
+
+    private fun verifySchema12Records(store: VaultStore, restored: Boolean) {
+        val entries = store.entries()
+        check(entries.single { it.recall }.title == "Synthetic milestone")
+        val original = entries.single { it.body == originalThought }
+        check(!original.recall)
+        val view = store.readOrganization(Source.Entry(original.id,1),OutputMode.SUMMARY)
+        check(view.input.bodies.single() == originalThought)
+        val saved = checkNotNull(view.saved)
+        val draft = checkNotNull(view.draft)
+        check(saved.kept == 2 && saved.remaining == 0 && saved.cards.first().wording == null)
+        check(draft.remaining == 1 && draft.cards.first().wording == "Check the cedar sample")
+        val memory = store.memorySnapshot()
+        // Restore pauses memory until fresh consent. An in-place upgrade preserves the switch.
+        check(memory.enabled == !restored)
+        val item = memory.items.single()
+        check(item.category == Category.PROJECTS && item.revision.fact.value == "HARBOR-573")
+        check(item.revision.fact.scope == MemoryScope.AllChats && item.revision.fact.origin == MemorySource.Manual)
+        val match = store.memoryForTurn(memory.chat,"What is my project code?")
+        if (restored) check(match == null) else check(match?.second?.revision?.fact?.value == "HARBOR-573")
+        val plans = store.agenda(plannerDay,CancellationSignal()).items
+        check(plans.size == 2 && plans.toSet() == setOf(legacyTask.copy(revision=1),legacyActivity.copy(revision=1)))
+    }
+
+    /** Only runs immediately after an in-place update on a disposable emulator. */
     @Test fun upgradeExistingV2WithoutRestore() = verifyInstalledUpgrade(2)
     @Test fun upgradeExistingV3WithoutRestore() = verifyInstalledUpgrade(3)
     @Test fun upgradeExistingV5WithoutRestore() = verifyInstalledUpgrade(5)
     @Test fun upgradeExistingV7WithoutRestore() = verifyInstalledUpgrade(7)
+    @Test fun upgradeExistingV12WithoutRestore() = verifyInstalledUpgrade(12)
     private fun verifyInstalledUpgrade(version:Int) {
         val store = VaultStore(root)
         check(store.exists() && !archive.exists())
@@ -161,14 +216,20 @@ class VaultDeviceChecks {
             else if(version==3) check(migrated.draft==content.draft && migrated.messages==listOf(VaultMessage("user",content.message),VaultMessage("assistant",content.entry)))
             if (version < 5) check(store.entries().all { !it.recall && it.date>0 })
 
-            val memory = store.memorySnapshot()
-            check(!memory.enabled && memory.items.isEmpty()) { "Upgrade must leave memory off and empty" }
+            if (version == 12) verifySchema12Records(store,restored=false)
+            else {
+                val memory = store.memorySnapshot()
+                check(!memory.enabled && memory.items.isEmpty()) { "Upgrade must leave memory off and empty" }
+            }
             store.close()
             check(schemaVersion() == 13) { "Upgrade did not reach the calendar connections schema" }
             check(store.wrappedKey().contentEquals(wrapped)) { "Upgrade changed the vault wrapper" }
             check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
             open(store, ring)
-            checkV2Records(store, content)
+            if (version == 12) {
+                checkRecords(store, content)
+                verifySchema12Records(store,restored=false)
+            } else checkV2Records(store, content)
             scanPrivateFiles(content, listOf(master))
         } finally {
             store.close()
@@ -177,7 +238,12 @@ class VaultDeviceChecks {
         }
     }
 
-    @Test fun prepareArchive() {
+    @Test fun prepareArchive() = writeFixtureArchive(false)
+    @Test fun prepareSchema12Archive() {
+        check(context.packageManager.getPackageInfo(context.packageName,0).longVersionCode == 19L)
+        writeFixtureArchive(true)
+    }
+    private fun writeFixtureArchive(schema12: Boolean) {
         val store = VaultStore(root)
         check(!store.exists())
         val ring = DeviceKeyring()
@@ -197,6 +263,10 @@ class VaultDeviceChecks {
             store.create(master, wrapper)
             check(wrapper.contentEquals(store.wrappedKey()))
             populate(store, content)
+            if (schema12) {
+                populateSchema12(store)
+                verifySchema12Records(store,restored=false)
+            }
             checkRecords(store, content)
             archive.outputStream().use { destination ->
                 var observed = false
@@ -273,7 +343,9 @@ class VaultDeviceChecks {
         }
     }
 
-    @Test fun recoverAfterFreshInstall() {
+    @Test fun recoverAfterFreshInstall() = recoverFixture(false)
+    @Test fun recoverSchema12AfterFreshInstall() = recoverFixture(true)
+    private fun recoverFixture(schema12: Boolean) {
         val store = VaultStore(root)
         check(!store.exists())
         val appKeys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -292,6 +364,7 @@ class VaultDeviceChecks {
                 })
             }
             checkRecords(store, content)
+            if (schema12) verifySchema12Records(store,restored=true)
             store.close()
             open(store, ring)
             val goodWrapper = store.wrappedKey()
@@ -357,7 +430,9 @@ class VaultDeviceChecks {
         }
     }
 
-    @Test fun reopenRestoredAfterProcessDeath() {
+    @Test fun reopenRestoredAfterProcessDeath() = reopenRestored(false)
+    @Test fun reopenRestoredSchema12AfterProcessDeath() = reopenRestored(true)
+    private fun reopenRestored(schema12: Boolean) {
         val store = VaultStore(root)
         val secret = secretFile.readBytes()
         try {
@@ -365,6 +440,7 @@ class VaultDeviceChecks {
             rejected("restored fresh process accessed locked draft") { store.readDraft() }
             open(store, DeviceKeyring())
             checkRecords(store, content, expectLater = true)
+            if (schema12) verifySchema12Records(store,restored=true)
             store.close()
             scanPrivateFiles(content)
         } finally {

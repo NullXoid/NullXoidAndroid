@@ -77,7 +77,7 @@ internal class Connections(private val db: SQLiteDatabase) {
         val next=first.plusDays(7)
         return CalendarWeek(first,items.filter { it.day>=first },rules,habits,taps.filter { it.day<next },
             skips,cues,timer(),items.filter { it.day<first && it.done && !it.task && it.time.overnight() },
-            taps.filter { it.day==next && it.activity!=null },schedules)
+            taps.filter { it.day==next },schedules)
     }
     fun saveRoutine(r: Routine) {
         require(r.valid())
@@ -102,11 +102,15 @@ internal class Connections(private val db: SQLiteDatabase) {
             db.delete("routine_schedules","routine=? AND since_day=?",arrayOf(r.id,since.toString()))
             check(count("SELECT count(*) FROM routine_schedules")<20000)
             exec("INSERT INTO routine_schedules VALUES(?,?,?,?)",r.id,since,r.target,r.mask)
+            // since is Sunday. Only remove skips that no longer apply in this and future weeks.
+            if (r.revision != 0L) exec("""DELETE FROM routine_skips WHERE routine=? AND day>=?
+                AND (? & (1 << ((day - ?) % 7)))=0""",r.id,since,r.mask,since)
         }
     }
     fun skip(r: Routine, day: LocalDate, skip: Boolean) {
-        require(r.due(day) && day.year in 1900..2100)
+        require(day.year in 1900..2100)
         if(skip) {
+            require(r.due(day))
             check(count("SELECT count(*) FROM routine_skips")<20000)
             check(count("""SELECT count(*) FROM session_details s JOIN plans p ON p.id=s.activity
                 WHERE s.routine=? AND p.day=?""",r.id,day.toEpochDay().toString())==0L)
@@ -168,7 +172,7 @@ internal class Connections(private val db: SQLiteDatabase) {
             val day=p.day.toEpochDay()
             exec("UPDATE habit_taps SET day=?,stamp=0 WHERE activity=? AND from_session=1 AND day<>?",day,p.id,day)
             exec("UPDATE habit_taps SET activity=NULL WHERE activity=? AND from_session=0 AND day NOT IN (?,?)",
-                p.id,day,if(p.time.overnight()) day+1 else day)
+                p.id,day,p.lastTapDay.toEpochDay())
             check(count("SELECT count(*) FROM habit_taps WHERE day=?",day.toString())<=256)
         }
     }
@@ -189,8 +193,8 @@ internal class Connections(private val db: SQLiteDatabase) {
         choice.newAction?.let { tap(it,p.day,p.id) }
         choice.existingTap?.let { id ->
             require(!p.task && p.done)
-            exec("UPDATE habit_taps SET activity=?,from_session=0 WHERE id=? AND activity IS NULL AND day=?",
-                p.id,id,p.day.toEpochDay())
+            exec("UPDATE habit_taps SET activity=?,from_session=0 WHERE id=? AND activity IS NULL AND day IN (?,?)",
+                p.id,id,p.day.toEpochDay(),p.lastTapDay.toEpochDay())
             checkChanged()
         }
         choice.timer?.let { id ->

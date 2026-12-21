@@ -1,7 +1,7 @@
 name: Verify Edge milestones
 on:
   push:
-    branches: [codex/edge-runtime-prototype, codex/edge-060-thought-organization]
+    branches: [codex/edge-runtime-prototype, codex/edge-060-thought-organization, codex/edge-070-planner-preview]
     paths:
       - 'edge/**'
       - 'app/src/main/java/com/nullxoid/android/ui/theme/**'
@@ -61,8 +61,10 @@ jobs:
           java-version: '17'
           cache: gradle
           cache-dependency-path: edge/**/*.gradle.kts
-      - name: Check import and inference lifecycle
-        run: sh checks/run-host.sh
+      - name: Check runtime, planner and schema 12 migration
+        run: |
+          sh checks/run-host.sh
+          python3 checks/planner-sql.py
       - name: Check the compiled catalog against publisher-controlled metadata
         run: |
           python3 checks/generate-model-catalog.py --check
@@ -137,8 +139,16 @@ jobs:
           if-no-files-found: error
 
   owner-apk-update:
-    name: Install consecutive owner-signed APKs
+    name: Install owner-signed update from build ${{ matrix.prior }}
     needs: sign
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - prior: 18
+            run: '50675266938'
+          - prior: 19
+            run: '50693026505'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -148,13 +158,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Find the delivered 0.5.0 build 18 artifact
+      - name: Find the delivered build ${{ matrix.prior }} artifact
         id: old
         env:
           GH_TOKEN: ${{ github.token }}
+          PRIOR_RUN: ${{ matrix.run }}
         run: |
           set -euo pipefail
-          available=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/50675266938/artifacts" --jq 'any(.artifacts[]; .name == "NullXoidEdge-owner-signed" and .expired == false)')
+          available=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PRIOR_RUN/artifacts" --jq 'any(.artifacts[]; .name == "NullXoidEdge-owner-signed" and .expired == false)')
           echo "available=$available" >> "$GITHUB_OUTPUT"
           if [[ "$available" != true ]]; then
             echo "Prior signed artifact unavailable. Exact owner APK installation pending. The separately built encrypted update fixture runs independently." >> "$GITHUB_STEP_SUMMARY"
@@ -163,7 +174,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: NullXoidEdge-owner-signed
-          run-id: 50675266938
+          run-id: ${{ matrix.run }}
           github-token: ${{ github.token }}
           path: old-signed
       - if: steps.old.outputs.available == 'true'
@@ -173,7 +184,7 @@ jobs:
           path: new-signed
       - if: steps.old.outputs.available == 'true'
         name: Confirm Android accepts the signed update
-        run: bash edge/checks/on-disposable-avd.sh bash edge/checks/owner-apk-update.sh old-signed/NullXoidEdge.apk new-signed/NullXoidEdge.apk
+        run: bash edge/checks/on-disposable-avd.sh bash edge/checks/owner-apk-update.sh old-signed/NullXoidEdge.apk new-signed/NullXoidEdge.apk ${{ matrix.prior }}
 
   device-build:
     name: Build disposable Android test packages
@@ -197,7 +208,7 @@ jobs:
         id: fixtures
         with:
           path: edge/build/emulator-apks/
-          key: edge-x86-tests-af6a056-39f0782-a1c4c42-5d7382c-v4-${{ hashFiles('edge/src/**', 'edge/shared/**', 'edge/downloader/src/**', 'edge/**/*.gradle.kts', 'edge/gradle/**', 'edge/gradle.properties', 'app/src/main/java/com/nullxoid/android/ui/theme/**') }}
+          key: edge-x86-tests-af6a056-39f0782-a1c4c42-5d7382c-d535f4a-v5-${{ hashFiles('edge/src/**', 'edge/shared/**', 'edge/downloader/src/**', 'edge/**/*.gradle.kts', 'edge/gradle/**', 'edge/gradle.properties', 'app/src/main/java/com/nullxoid/android/ui/theme/**') }}
       - name: Check out the signed-identity M2 source for an in-place data migration
         if: steps.fixtures.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
@@ -249,10 +260,27 @@ jobs:
         if: steps.fixtures.outputs.cache-hit != 'true'
         working-directory: prior-journal/edge
         run: bash checks/gradle-ci.sh -PedgeEmulator=true assembleDebug assembleDebugAndroidTest
+      - name: Check out the 0.6.0 build 19 source for schema 12 migration
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: d535f4a8bb1dcbe258232f816d6de1842372b8d2
+          path: prior-organization
+          persist-credentials: false
+      - name: Build the original 0.6.0 app with the populated vault test writer
+        if: steps.fixtures.outputs.cache-hit != 'true'
+        working-directory: prior-organization/edge
+        run: |
+          test_path=src/androidTest/java/com/nullxoid/android/edge/vault/VaultDeviceChecks.kt
+          cp "$GITHUB_WORKSPACE/edge/$test_path" "$test_path"
+          git diff --exit-code -- src/main shared build.gradle.kts
+          bash checks/gradle-ci.sh -PedgeEmulator=true :assembleDebug :assembleDebugAndroidTest
       - name: Collect disposable apps and instrumentation
         if: steps.fixtures.outputs.cache-hit != 'true'
         run: |
           mkdir -p build/emulator-apks
+          cp ../prior-organization/edge/build/outputs/apk/debug/*.apk build/emulator-apks/prior-organization.apk
+          cp ../prior-organization/edge/build/outputs/apk/androidTest/debug/*.apk build/emulator-apks/prior-organization-tests.apk
           cp ../prior-visual/edge/build/outputs/apk/debug/*.apk build/emulator-apks/prior-visual.apk
           cp ../prior-visual/edge/build/outputs/apk/androidTest/debug/*.apk build/emulator-apks/prior-visual-tests.apk
           cp ../prior-vault/edge/build/outputs/apk/debug/*.apk build/emulator-apks/m2.apk
@@ -278,7 +306,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [M2-recovery, M2-interface, M3-upgrade-and-recovery, M3-interface, M4-journal-update, M4-browsing-update, M4-visual-update, M4-browsing-scale, M4-large-text, model-boundaries]
+        suite: [M2-recovery, M2-interface, M3-upgrade-and-recovery, M3-interface, M4-journal-update, M4-browsing-update, M4-visual-update, organization-to-planner, M4-browsing-scale, M4-large-text, model-boundaries]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     defaults:
@@ -323,6 +351,9 @@ jobs:
               ;;
             M4-visual-update)
               EDGE_VAULT_TESTS=upgrade EDGE_VAULT_BASE_VERSION=7 bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/prior-visual.apk" "$packages/prior-visual-tests.apk"
+              ;;
+            organization-to-planner)
+              EDGE_VAULT_TESTS=upgrade EDGE_VAULT_BASE_VERSION=12 bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk" "$packages/prior-organization.apk" "$packages/prior-organization-tests.apk"
               ;;
             M4-browsing-scale)
               EDGE_VAULT_TESTS=browsing bash checks/on-disposable-avd.sh bash checks/vault-device-check.sh "$packages/m3.apk" "$packages/m3-tests.apk"

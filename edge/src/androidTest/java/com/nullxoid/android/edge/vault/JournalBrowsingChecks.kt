@@ -980,6 +980,59 @@ class JournalBrowsingChecks {
         rejects { store.calendarWeek(day,CancellationSignal().apply { cancel() }) }
     }
 
+    @Test fun overnightAndScheduleEdits() = withStore("overnight") { store, key ->
+        fun week(day: LocalDate) = store.calendarWeek(day,CancellationSignal())
+        fun change(f: (Connections) -> Unit) = store.updateCalendar(f) { it() }
+        val saturday = LocalDate.of(2024,4,6)
+        val sunday = saturday.plusDays(1)
+        val habit = Habit("Workshop")
+        val button = habit.actions.first()
+        val rule = Routine("Practice",saturday,action=button.id)
+        change { c ->
+            c.saveHabit(habit)
+            c.saveRoutine(rule)
+            c.tap(button.id,sunday)
+        }
+        val log = rule.session(saturday).copy(start=1200,end=480,minutes=90)
+        val tap = week(sunday).events.single()
+        val choice = suggestedTap(week(saturday).availableTaps(log),rule.action,null,false)
+        check(choice == SessionChoice(existingTap=tap.id))
+        rejects { change { it.save(log.copy(end=1320),choice) } }
+        check(week(saturday).items.isEmpty() && week(sunday).events.single() == tap)
+        change { it.save(log,choice) }
+        store.close()
+        store.open(key)
+        val prior = week(saturday)
+        check(prior.events.isEmpty() && prior.score(rule).minutes == 90)
+        check(prior.linkedTaps(log.id).single().id == tap.id)
+        check(week(sunday).events.single() == tap.copy(activity=log.id))
+        check(week(sunday).score(rule).minutes == 0)
+        change { it.save(prior.items.single().copy(end=1320)) }
+        check(week(sunday).events.single() == tap && week(saturday).linkedTaps(log.id).isEmpty())
+
+        val today = LocalDate.now()
+        val lastWeek = today.minusWeeks(1)
+        val fixed = Routine("Fixed days",lastWeek,mask=today.dayOfWeek.flag())
+        change { c ->
+            c.saveRoutine(fixed)
+            c.skip(fixed,lastWeek,true)
+            c.skip(fixed,today,true)
+        }
+        fun edit(mask: Int) {
+            val updated = checkNotNull(week(today).routine(fixed.id)).copy(mask=mask)
+            change { it.saveRoutine(updated) }
+        }
+        edit(0)
+        check(!week(today).skipped(fixed,today) && week(lastWeek).skipped(fixed,lastWeek))
+        edit(fixed.mask)
+        check(!week(today).skipped(fixed,today))
+        change { it.skip(fixed,today,true) }
+        edit(today.plusDays(1).dayOfWeek.flag())
+        store.close()
+        store.open(key)
+        check((fixed.id to today) !in week(today).skipped && week(lastWeek).skipped(fixed,lastWeek))
+    }
+
     @Test fun largeEncryptedJournal() = withStore("scale") { store, key ->
         seedBrowsingJournal(store, key, 5000)
         store.close()

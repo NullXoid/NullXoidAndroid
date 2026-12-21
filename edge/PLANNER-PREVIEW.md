@@ -1,6 +1,6 @@
 # NullXoid Edge 0.7.0  •  Planner preview
 
-This is Android source for a prototype. The Android build, phone installation and 24-hour trial are still pending. The existing Journal sharing controls remain in charge of what Discuss can see.
+Build 20 is an ARM64 debug preview. The existing Journal sharing controls remain in charge of what Discuss can see. Use a disposable vault. This preview shares the package ID of earlier disposable builds and can update their local data. Android may reject the update if the earlier build used a different signer.
 
 ## Try it on Windows
 
@@ -23,6 +23,13 @@ Use the app freely before starting a timed test. Open **Screens → Calendar** a
 Try **Plan again → Start now** for a timer or **Make a routine** to reuse the activity. Save before locking. Unsaved editor text is cleared when the vault locks. A started timer has a separate persistent record. A timer only adds minutes after review and save.
 
 For a second example, select a **Monitor**, **Reduce** or **Stop** goal. Change the three quick actions to match the behavior. The history keeps the original labels. Select **Same action** when a wording change should keep an existing count and its routine link.
+
+## Check the fixes
+
+- Use a past Saturday and Sunday. Create a routine starting Saturday, with a suggested habit action. Record one Sunday tap. Log Saturday 20:00 to Sunday 08:00 and check that the editor offers to reuse the Sunday tap. Confirm one Saturday session and one Sunday habit entry. Shorten the session to end Saturday evening and check that the Sunday tap survives without a link.
+- Skip today on a fixed routine. Change the schedule to a weekly goal or remove today's weekday. Confirm that logging is available again. Change it back and verify that the old skip stays cleared. Earlier weeks should keep their skips.
+- Log one activity with blank minutes and another with 45 minutes on the same task. Check both the weekly total and the task line in a reflection. Expect 45 recorded minutes and one untimed activity. With only untimed activities the duration is unknown.
+- Edit only the reflection title and press Back. Keep editing, then save privately. Check that a previous journal draft and its sharing settings are unchanged.
 
 ## Capture first impressions
 
@@ -47,14 +54,18 @@ Stop early if the app loses data, unexpectedly shares information, repeatedly cr
 
 The prototype is based on `NullXoid/NullXoidAndroid` at `d535f4a8bb1dcbe258232f816d6de1842372b8d2` on `codex/edge-060-thought-organization`. This includes the 0.6.0 organization changes. The candidate uses version code 20 and extends the database from schema 12 to 13. Older supported vaults migrate through the existing steps. Legacy activities gain no inferred time or connections.
 
-This source kit already contains the changes. To use the separate patch in a clean repository, check out the above commit, run `git apply --check NullXoid-Edge-0.7.0.patch`, then apply the patch once. Avoid applying it directly to an older 0.5.0 checkout.
+This branch includes the handoff plus subsequent corrections and regression tests. Applying the original patch again would duplicate changes.
 
-| Verification | Status when packaged |
+| Verification | Local preview status |
 | --- | --- |
 | Java time combinations, overnight cases and model runtime host checks | Passed |
 | SQLite schema and query checks, edits, links, rollback, historical goals and reopening | Passed with synthetic data on host SQLite |
-| Android build, Compose UI, SQLCipher recovery, Android tests and accessibility | Pending |
+| Debug APK, JVM tests, release source compilation and Android test packages | Passed |
+| Host SQLite populated schema 12 → 13 rollback and preservation | Passed |
+| Compose UI, SQLCipher recovery, Android test execution and accessibility | Pending |
 | Owner signature, same-package upgrade and S23 Ultra trial | Pending |
+
+The workflow's `organization-to-planner` job builds the pinned 0.6.0 application with a test-only writer. It creates a schema 12 vault and archive, then runs two paths on a disposable emulator. The in-place update checks UID, key wrapper, schema version, memory, saved and unfinished thought views, grants, drafts and plan records. The fresh restore checks the same records after a process restart with memory paused until the user opts in again. The two owner APK checks independently verify signed package updates from builds 18 and 19 when the artifacts and ABI are available.
 
 From `edge`, run `bash checks/run-host.sh` with a JDK and `python3 checks/planner-sql.py` to repeat the local checks. The full Android build uses `./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease`. The full repository also contains the existing isolated Android build and owner-signing workflow. Run device checks only on a disposable emulator or test installation. The new device tests cover upgrade, saved links, timer rollback, private reflection, archive recovery and the on-screen custom-action flow.
 

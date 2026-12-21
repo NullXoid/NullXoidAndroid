@@ -391,9 +391,16 @@ run_ui_check() {
 upgrade_check() {
   local old_app=$1 old_tests=$2 uid generation wrapper original model_stamp
   local model_probe=no_backup/models/update-continuity.fixture
+  local prepare=prepareArchive recover=recoverAfterFreshInstall reopen=reopenRestoredAfterProcessDeath
+  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 12 ]]; then
+    [[ "$("$analyzer" manifest version-code "$old_app")" == 19 && "$("$analyzer" manifest version-code "$app_apk")" == 20 ]] || return 1
+    prepare=prepareSchema12Archive
+    recover=recoverSchema12AfterFreshInstall
+    reopen=reopenRestoredSchema12AfterProcessDeath
+  fi
   install_pair "$old_app" "$old_tests" || return 1
   echo "Preparing synthetic data on the prior disposable installation"
-  run_check prepareArchive || return 1
+  run_check "$prepare" || return 1
   uid=$(ad shell run-as "$app" id -u | tr -d '\r') || return 1
   generation=$(ad exec-out run-as "$app" cat no_backup/ci-vault/current) || return 1
   [[ "$uid" =~ ^[0-9]+$ && "$generation" =~ ^v-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || return 1
@@ -416,7 +423,8 @@ upgrade_check() {
   ad install -r -t "$test_apk" >/dev/null || return 1
   [[ "$(ad shell run-as "$app" id -u | tr -d '\r')" == "$uid" ]] ||
     { echo "FAILED Android emulator: package UID changed at update"; return 1; }
-  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 7 ]]; then run_check upgradeExistingV7WithoutRestore || return 1
+  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 12 ]]; then run_check upgradeExistingV12WithoutRestore || return 1
+  elif [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 7 ]]; then run_check upgradeExistingV7WithoutRestore || return 1
   elif [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 5 ]]; then run_check upgradeExistingV5WithoutRestore || return 1
   elif [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 3 ]]; then run_check upgradeExistingV3WithoutRestore || return 1
   else run_check upgradeExistingV2WithoutRestore || return 1; fi
@@ -433,9 +441,9 @@ upgrade_check() {
     for field in backup secret; do
       ad shell -T "run-as $app sh -c 'umask 077; cat > files/ci-transfer/$field'" < "$scratch/$field" || return 1
     done
-    run_check recoverAfterFreshInstall || return 1
+    run_check "$recover" || return 1
     ad shell am force-stop "$app"
-    run_check reopenRestoredAfterProcessDeath || return 1
+    run_check "$reopen" || return 1
     echo "PASS Android emulator: authentic schema ${EDGE_VAULT_BASE_VERSION} archive restored into a fresh installation"
   fi
 }
@@ -448,7 +456,7 @@ fi
 if [[ "$suite" == browsing ]]; then
   install_pair
   checks=com.nullxoid.android.edge.vault.JournalBrowsingChecks
-  for test in chatDeletionAndEmptyTurns repeatedRequestsAndMissingEvidence longChatAndJournal memoryPrototype organizationLifecycle organizationRecovery memoryLifecycle memoryRecovery privatePlanningAndRecall linkedActivityProgress connectedPlanner largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
+  for test in chatDeletionAndEmptyTurns repeatedRequestsAndMissingEvidence longChatAndJournal memoryPrototype organizationLifecycle organizationRecovery memoryLifecycle memoryRecovery privatePlanningAndRecall linkedActivityProgress connectedPlanner overnightAndScheduleEdits largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
     independent_check "$test"
   done
   [[ ${#failures[@]} == 0 ]]
