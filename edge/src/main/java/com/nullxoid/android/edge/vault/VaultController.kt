@@ -470,9 +470,28 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         }) { ok -> if (ticket == epoch && authorized) done(ok) }
     }
 
+    internal fun calendarWrite(notice: String, after: () -> Unit = {}, operation: (Connections) -> Unit) {
+        val ticket = epoch
+        change(notice, after) {
+            store.updateCalendar(operation) { commit ->
+                synchronized(gate) { check(ticket == epoch && authorized); commit() }
+            }
+        }
+    }
+
+    internal fun saveReflection(title: String, body: String, after: () -> Unit) {
+        val ticket = epoch
+        change("Reflection saved privately in Journal.", after) {
+            store.writeReflection(title,body) { commit ->
+                synchronized(gate) { check(ticket == epoch && authorized); commit() }
+            }
+        }
+    }
+
     internal fun changePlan(item: PlanItem, delete: Boolean, after: () -> Unit) {
         val ticket = epoch
-        change(if (delete) "Plan deleted." else "Plan saved in the vault.", after) {
+        val kind = if (item.task) "Task" else "Activity"
+        change(if (delete) "$kind deleted." else "$kind saved in the vault.", after) {
             store.writePlan(item, delete) { commit ->
                 synchronized(gate) {
                     check(ticket == epoch && authorized)

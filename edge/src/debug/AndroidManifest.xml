@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Keep the disposable installation easy to distinguish on the owner's phone. -->
+    <application android:label="Edge Planner Preview" tools:replace="android:label" />
+</manifest>

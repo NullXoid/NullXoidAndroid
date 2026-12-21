@@ -616,14 +616,99 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
         await("browse seven calendar columns") { screen.firstSevenDatesVisible() }
         capture(prefix + "calendar")
         if (prefix.isEmpty()) {
-            await("browse agenda controls") { screen.scrollPicker(1, "calendar-agenda") }
+            // While the vault worker refreshes, only the grid and controls are present.
+            // Never scroll to an item index that may have disappeared during a save.
+            fun agendaRow(label: String, atEnd: Boolean = false) {
+                await("browse agenda $label") {
+                    if (screen.visible(label)) true else {
+                        if (atEnd) screen.scrollEditorToEnd() else screen.scrollPicker(1, "calendar-agenda")
+                        false
+                    }
+                }
+            }
+            agendaRow("Add task")
             await("browse add task") { screen.click("Add task") }
-            await("browse enter plan") { screen.typeInto("Title", "Bring sketchbook") }
-            await("browse save plan") { screen.click("Save plan") }
-            await("browse plan stored") { screen.visible("0 of 1 complete") }
-            await("browse agenda scroll") { screen.scrollPicker(2, "calendar-agenda") }
-            await("browse complete plan") { screen.click("Done") }
-            await("browse plan completed") { screen.visible("1 of 1 complete") }
+            await("browse due date only") { screen.fieldBounds("Title") != null &&
+                screen.fieldBounds("Start") == null && screen.fieldBounds("Due time") == null }
+            await("browse enter task") { screen.typeInto("Title", "Bring sketchbook") }
+            await("browse save task") { screen.click("Save task") }
+            agendaRow("Tasks · 0 of 1 complete")
+            agendaRow("Done", atEnd = true)
+            await("browse complete task") { screen.click("Done") }
+            agendaRow("Tasks · 1 of 1 complete")
+            if (!linear) {
+                agendaRow("Edit", atEnd = true)
+                await("browse edit task") { screen.click("Edit") }
+                await("browse optional deadline") { screen.click("Add due time") }
+                await("browse enter deadline") {
+                    screen.fieldBounds("Start") == null && screen.typeInto("Due time", "16:30")
+                }
+                await("browse save deadline") { screen.click("Save task") }
+                agendaRow("Due 16:30", atEnd = true)
+                agendaRow("Add activity")
+                await("browse new activity") { screen.click("Add activity") }
+                await("browse time hidden") { screen.fieldBounds("Start") == null &&
+                    screen.fieldBounds("End") == null && screen.click("Add time") }
+                await("browse enter end only") { screen.typeInto("End", "12:15") }
+                await("browse activity title") { screen.typeInto("Title", "Sketching") }
+                await("browse save activity") { screen.click("Save activity") }
+                agendaRow("Ends 12:15", atEnd = true)
+                agendaRow("Tasks · 1 of 1 complete")
+                agendaRow("Plan again", atEnd = true)
+                await("browse repeat activity") { screen.click("Plan again") }
+                await("browse repeat only once") { screen.click("Plan once") }
+                await("browse repeated date") { screen.click("Use date") }
+                await("browse repeated values") { screen.fieldShows("Sketching") && screen.fieldShows("12:15") }
+                await("browse cancel repeat") { screen.click("Cancel") }
+                agendaRow("Plan again", atEnd = true)
+                agendaRow("Bring sketchbook")
+                await("browse completed task details") { screen.click("Bring sketchbook") }
+                await("browse completed history") { screen.visible("Completed") && screen.visible("0 logged activities") }
+                await("browse reopen with history") { screen.click("Reopen task") }
+                await("browse active history") { !controller.state.value.busy && screen.visible("Mark task done") }
+                await("browse log linked activity") { screen.click("Log activity") }
+                await("browse linked title") { screen.typeInto("Title", "Sketchbook prep") }
+                await("browse log minutes") { screen.typeInto("Minutes spent (optional)", "45") }
+                await("browse save logged work") { screen.click("Save activity") }
+                await("browse running total") { screen.visible("45 min · 1 logged activity") }
+                await("browse saved activity row") {
+                    if (screen.visible("Sketchbook prep")) true else {
+                        screen.scrollEditorToEnd()
+                        false
+                    }
+                }
+                await("browse finish with history") { screen.click("Mark task done") }
+                await("browse final total") { screen.visible("Completed") && screen.visible("45 min · 1 logged activity") }
+                await("browse leave history") { screen.click("Close") }
+                await("browse habit tab") { screen.click("Habits") }
+                await("browse new habit") { screen.click("New habit") }
+                await("browse habit title") { screen.typeInto("Habit name","Practice") }
+                await("browse habit custom label") { screen.typeInto("Label 1","I practiced") }
+                await("browse save habit") {
+                    if(screen.click("Save habit")) true else { screen.scrollEditorToEnd(); false }
+                }
+                await("browse quick action") { screen.click("＋ I practiced") }
+                await("browse habit counted") { screen.visible("History · 1 this week") }
+                await("browse routines tab") { screen.click("Routines") }
+                await("browse new routine") { screen.click("New routine") }
+                await("browse routine name") { screen.typeInto("Routine name","Workshop") }
+                await("browse link habit") {
+                    if(screen.click("Suggested habit action")) true else { screen.scrollEditorToEnd(); false }
+                }
+                await("browse choose habit") { screen.click("Practice · I practiced") }
+                await("browse save routine") {
+                    if(screen.click("Save routine")) true else { screen.scrollEditorToEnd(); false }
+                }
+                agendaRow("Log session",atEnd=true)
+                await("browse log routine") { screen.click("Log session") }
+                await("browse routine minutes") { screen.typeInto("Minutes spent (optional)","25") }
+                await("browse save routine log") { screen.click("Save activity") }
+                await("browse session detail") { screen.visible("Session details") && screen.visible("Logged · 25 min") }
+                await("browse close session") { screen.click("Close") }
+                await("browse habit count link") { screen.click("Habits") }
+                await("browse no double count") { screen.visible("History · 1 this week") && screen.visible("View link") }
+                await("browse back to calendar") { screen.click("Calendar") }
+            }
         }
         screen.dock("Journal")
         await("browse return from composer") { screen.visible("A bridge for the garden") && screen.rail() != null }

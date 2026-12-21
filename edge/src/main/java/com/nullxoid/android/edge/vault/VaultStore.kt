@@ -137,6 +137,29 @@ class VaultStore(val root: File) {
     @Synchronized internal fun agenda(day: java.time.LocalDate, signal: CancellationSignal) =
         cancellableRead(signal) { Planner(database()).read(day, signal) }
 
+    @Synchronized internal fun taskChoices(search: String, offset: Int, signal: CancellationSignal) =
+        cancellableRead(signal) { Planner(database()).tasks(search, offset, signal) }
+
+    @Synchronized internal fun taskActivities(taskId: String, offset: Int, signal: CancellationSignal) =
+        cancellableRead(signal) { Planner(database()).activities(taskId, offset, signal) }
+
+
+    @Synchronized internal fun calendarWeek(day: java.time.LocalDate, signal: CancellationSignal) =
+        cancellableRead(signal) { Connections(database()).week(day, signal) }
+
+    @Synchronized internal fun updateCalendar(operation: (Connections) -> Unit, commit: (() -> Unit) -> Unit) {
+        val db = database()
+        fencedChatWrite(db,commit) { operation(Connections(db)) }
+    }
+
+    @Synchronized internal fun writeReflection(title: String, body: String, commit: (() -> Unit) -> Unit) {
+        require(body.isNotBlank() && fits(body, MAX_ENTRY_BYTES) && fits(title,512))
+        val db = database()
+        fencedChatWrite(db,commit) {
+            insertPrivateEntry(db, UUID.randomUUID().toString(), title, body, System.currentTimeMillis())
+        }
+    }
+
     @Synchronized internal fun writePlan(item: PlanItem, delete: Boolean, commit: (() -> Unit) -> Unit) {
         val db = database()
         fencedChatWrite(db, commit) { Planner(db).write(item, delete) }
@@ -201,6 +224,13 @@ class VaultStore(val root: File) {
     @Synchronized fun saveEntry(id: String?, body: String) = writeEntry(id, body, null, false)
     @Synchronized fun commitEntry(id: String?, body: String, title: String? = null) = writeEntry(id, body, title, true)
 
+    private fun insertPrivateEntry(db: SQLiteDatabase, record: String, title: String, body: String, now: Long) {
+        if (number(db,"SELECT count(*) FROM entries") >= MAX_ENTRIES) throw JournalFullException()
+        db.execSQL("INSERT INTO entries VALUES(?,?,?)",arrayOf<Any>(record,body,now))
+        db.execSQL("INSERT INTO journal VALUES(?,?,?,1,0)",arrayOf<Any>(record,title,now))
+        JournalIndex.writeEntry(db,record,title,body)
+    }
+
     private fun writeEntry(id: String?, body: String, title: String?, clearDraft: Boolean): String {
         require(body.isNotBlank() && fits(body, MAX_ENTRY_BYTES) && fits(title.orEmpty(),512))
         val db = database()
@@ -208,10 +238,7 @@ class VaultStore(val root: File) {
         val now = System.currentTimeMillis()
         tx(db) {
             if (id == null) {
-                if (number(db, "SELECT count(*) FROM entries") >= MAX_ENTRIES) throw JournalFullException()
-                db.execSQL("INSERT INTO entries VALUES(?,?,?)",arrayOf<Any>(record,body,now))
-                db.execSQL("INSERT INTO journal VALUES(?,?,?,1,0)",arrayOf<Any>(record,title.orEmpty(),now))
-                JournalIndex.writeEntry(db, record, title.orEmpty(), body)
+                insertPrivateEntry(db, record, title.orEmpty(), body, now)
             } else {
                 val oldTitle = db.rawQuery("SELECT e.body,j.title FROM entries e JOIN journal j ON j.entry=e.id WHERE e.id=?",
                     arrayOf(id)).use { c ->
@@ -766,6 +793,7 @@ class VaultStore(val root: File) {
                 validateRecordLimits(db, validation)
                 validateIndexRecords(db, validation)
                 Planner(db).validate(validation)
+                Connections(db).validate(validation)
                 OrganizationData(db).validate(validation)
             }
             val memory = MemoryData(db)
@@ -805,7 +833,7 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3, 4, 5, 6, 7, 8, 9, 10, 11, 12 -> Unit
+                3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -876,7 +904,14 @@ class VaultStore(val root: File) {
             signal.throwIfCanceled()
             db.version = 12
         }
-        verifySchema(db, versionEleven + organizationSchema)
+        val versionTwelve = versionEleven + organizationSchema
+        if (db.version == 12) tx(db) {
+            verifySchema(db, versionTwelve)
+            (activitySchema + connectionSchema).values.forEach { db.execSQL(it) }
+            signal.throwIfCanceled()
+            db.version = 13
+        }
+        verifySchema(db, versionTwelve + activitySchema + connectionSchema)
         if (JournalIndex.needsRebuild(db, signal)) tx(db) {
             validateRecordLimits(db, signal)
             db.execSQL("DELETE FROM journal_order")

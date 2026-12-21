@@ -32,7 +32,14 @@ private val disposableContext get() = InstrumentationRegistry.getInstrumentation
     check(it.packageName == "com.nullxoid.android.edge.testbuild") { "Disposable installation required" }
 }
 
+private fun dropConnections(db: SQLiteDatabase) {
+    for ((name,sql) in (activitySchema + connectionSchema).entries.reversed()) {
+        if (sql.startsWith("CREATE TABLE")) db.execSQL("DROP TABLE $name")
+    }
+}
+
 private fun dropOrganizationSchema(db: SQLiteDatabase) {
+    dropConnections(db)
     db.execSQL("DROP TABLE org_cards")
     db.execSQL("DROP TABLE org_writers")
     db.execSQL("DROP TABLE org_sets")
@@ -154,7 +161,7 @@ private fun seedBrowsingJournal(store: VaultStore, key: ByteArray, count: Int) {
     require(count in 1..5000)
     store.chatPage() // keep a selected chat when the fixture adds conversation-only grants
     fixtureDb(store, key) { db ->
-        check(db.version == 12)
+        check(db.version == 13)
         db.beginTransaction()
         try {
             for (i in 0 until count) {
@@ -283,7 +290,7 @@ class JournalBrowsingChecks {
         check(fresh.id !in listOf(first.id, chat, last.id) && fresh.total == 0 && fresh.draft.isEmpty())
         store.close()
         fixtureDb(store, key) { db ->
-            check(db.version == 12)
+            check(db.version == 13)
             for (table in listOf("messages", "empty_turns", "grants", "sources", "source_parts", "reply_status")) {
                 db.rawQuery("SELECT 1 FROM $table LIMIT 1", emptyArray<String>()).use { check(!it.moveToFirst()) }
             }
@@ -804,7 +811,7 @@ class JournalBrowsingChecks {
         write(saved.copy(day = date.plusDays(1), done = true))
         rejects { write(saved) }
         rejects { write(saved, true) }
-        rejects { write(plan.copy(start = 700)) }
+        rejects { write(plan.copy(id = "equal-times",start = 600)) }
         store.close()
         store.open(key)
         val moved = day(date.plusDays(1)).items.single()
@@ -814,7 +821,163 @@ class JournalBrowsingChecks {
         check(!reopened.done)
         write(reopened, true)
         check(day(moved.day).items.isEmpty())
+        val deadline = PlanItem(date, "Return the key", task = true, end = 780)
+        val endOnly = PlanItem(date, "Practice", end = 570)
+        val startOnly = PlanItem(date, "Lesson", start = 600)
+        val untimed = PlanItem(date, "Walk")
+        val legacy = PlanItem(date, "Old task", task = true, start = 30, end = 60, done = true)
+        listOf(untimed, legacy, startOnly, endOnly, deadline).forEach { write(it) }
+        rejects { write(deadline.copy(id = "bad-minute", end = 1440)) }
+        store.close()
+        store.open(key)
+        val daily = day(date)
+        check(daily.counts[date] == 6 && daily.taskProgress == "1 of 2 complete")
+        check(daily.tasks == listOf(deadline, legacy).map { it.copy(revision = 1) })
+        check(daily.activities == listOf(plan, endOnly, startOnly, untimed).map { it.copy(revision = 1) })
+        write(daily.tasks.first().copy(end = -1))
+        check(day(date).tasks.first() == deadline.copy(end = -1, revision = 2))
         rejects { store.agenda(date, CancellationSignal().apply { cancel() }) }
+    }
+
+    @Test fun linkedActivityProgress() = withStore("activity-work") { store, key ->
+        val date = LocalDate.of(2020, 3, 1)
+        fun write(item: PlanItem, delete: Boolean = false) = store.writePlan(item, delete) { it() }
+        fun day(on: LocalDate) = store.agenda(on, CancellationSignal())
+        val task = PlanItem(date, "Build enclosure", task = true)
+        val other = PlanItem(date.plusMonths(1), "Second build", task = true, done = true)
+        val old = PlanItem(date.minusDays(1), "Draft", start = 540, end = 600)
+        write(task)
+        write(other)
+        write(old)
+        // Exercise the exact prior schema with real records. Never infer old time or links.
+        store.close()
+        fixtureDb(store,key) { db ->
+            dropConnections(db)
+            db.version = 12
+        }
+        store.open(key)
+        check(day(old.day).items.single() == old.copy(revision = 1))
+        check(day(date).totals.isEmpty())
+        val first = old.copy(revision = 1, linkedTask = task.taskRef(), done = true, minutes = 45)
+        val next = PlanItem(date.minusMonths(2), "Print", done = true, minutes = 90, linkedTask = task.taskRef())
+        val noTime = PlanItem(date, "Test fit", done = true, linkedTask = task.taskRef())
+        val later = first.repeatActivity().copy(day = date.plusMonths(1))
+        fun history() = store.taskActivities(task.id, 0, CancellationSignal()).rows
+        fun totals() = day(date).totals[task.id]
+        rejects { store.writePlan(first,false) { error("discard") } }
+        check(totals() == null && day(old.day).items.single().linkedTask == null)
+        for (activity in listOf(first, next, noTime, later)) write(activity)
+        check(totals() == ActivityTotals(3,135,1,1) && history().size == 4)
+        check(day(date).taskProgress == "0 of 1 complete")
+        check(store.taskChoices("ENCLOSURE",0,CancellationSignal()).rows.single().id == task.id)
+        rejects { write(first) }
+        rejects { write(later.copy(id = "bad", linkedTask = task.taskRef().copy(id = first.id))) }
+        rejects { write(later.copy(id = "not-found", linkedTask = task.taskRef().copy(id = "missing"))) }
+        rejects { write(later.copy(id = "future", day = LocalDate.now().plusDays(1), done = true)) }
+        write(day(date).tasks.single().copy(done = true))
+        store.close()
+        store.open(key)
+        check(day(date).tasks.single().done && totals() == ActivityTotals(3,135,1,1))
+        check(history().all { it.linkedTask?.done == true })
+        write(day(date).tasks.single().copy(done = false))
+        write(history().single { it.id == next.id }.copy(minutes = 75))
+        check(totals() == ActivityTotals(3,120,1,1))
+        write(history().single { it.id == first.id }.copy(linkedTask = other.taskRef()))
+        check(totals() == ActivityTotals(2,75,1,1))
+        check(day(other.day).totals[other.id] == ActivityTotals(1,45))
+        write(day(other.day).tasks.single(), true)
+        val detached = day(first.day).items.single()
+        check(detached.linkedTask == null && detached.minutes == 45)
+        write(history().single { it.id == next.id }.copy(linkedTask = null))
+        write(history().single { it.id == noTime.id }, true)
+        check(totals() == ActivityTotals(planned = 1))
+        repeat(PLAN_PAGE) { write(PlanItem(date.minusDays(3), "Sample $it", linkedTask = task.taskRef())) }
+        val page = store.taskActivities(task.id, 0, CancellationSignal())
+        val tail = store.taskActivities(task.id, PLAN_PAGE, CancellationSignal())
+        check(page.hasNext && page.rows.size == PLAN_PAGE && !tail.hasNext && tail.rows.size == 1)
+        check((page.rows + tail.rows).map { it.id }.distinct().size == PLAN_PAGE + 1)
+        rejects { store.taskActivities(task.id, 0, CancellationSignal().apply { cancel() }) }
+        rejects { store.taskChoices("",0,CancellationSignal().apply { cancel() }) }
+    }
+
+    @Test fun connectedPlanner() = withStore("connections") { store, key ->
+        val day = LocalDate.of(2024,4,6)
+        fun week(date: LocalDate = day) = store.calendarWeek(date,CancellationSignal())
+        fun change(f: (Connections) -> Unit) = store.updateCalendar(f) { it() }
+        fun agenda() = store.agenda(day,CancellationSignal())
+        val task = PlanItem(day,"Finish enclosure",task=true)
+        val habit = Habit("Print prep",HabitGoal.BUILD)
+        val button = habit.actions.first()
+        val rule = Routine("Prototype",day,task=task.taskRef(),action=button.id,steps="Check bed\nTest fit")
+        change { c ->
+            c.save(task)
+            c.saveHabit(habit)
+            c.saveRoutine(rule)
+            c.tap(button.id,day)
+        }
+        val tap = week().events.single()
+        val plan = rule.session(day,false).copy(start=1320,end=45)
+        change { it.save(plan) }
+        check(agenda().totals[task.id] == ActivityTotals(planned=1))
+        val log = agenda().activities.single().copy(done=true,minutes=45,checked=1,cue="Try the lid")
+        val timer = SessionTimer(calendarId(),rule.title,day,rule.id,task.taskRef(),plan.id,2700000,-1,1000)
+        change { it.setTimer(timer,true) }
+        val choice = SessionChoice(existingTap=tap.id,timer=timer.id)
+        rejects { store.updateCalendar({ it.save(log,choice) }) { error("vault locked") } }
+        check(week().timer==timer && week().events.single().activity==null && !agenda().activities.single().done)
+        store.close()
+        store.open(key)
+        check(week().timer==timer)
+        change { it.save(log,choice) }
+        check(week().timer==null && week().events.single().activity==log.id)
+        check(week().score(rule)==RoutineScore(1,3,45,1,0,0))
+        check(week().cues[rule.id]=="Try the lid")
+        rejects { change { it.save(log.copy(id="duplicate",revision=0),SessionChoice(existingTap=tap.id)) } }
+        check(agenda().totals[task.id]==ActivityTotals(1,45))
+        val correction = agenda().activities.single().copy(minutes=35)
+        change { it.save(correction) }
+        val next = day.plusDays(1)
+        change { it.tap(button.id,next) }
+        val afterMidnight = week(next).events.single()
+        change { it.link(afterMidnight,log.id) }
+        check(week(next).previousOvernight.single().id==log.id && week().linkedTaps(log.id).size==2)
+        val originalRule = week().routines.single()
+        change { it.saveRoutine(originalRule.copy(target=5)) }
+        check(week().score(week().routines.single()).goal==3)
+        check(week(LocalDate.now()).score(week().routines.single()).goal==5)
+        val updated = week().habits.single()
+        change { it.saveHabit(updated.copy(actions=updated.actions.reversed())) }
+        check(week().routines.single().action==button.id)
+        val current = week().habits.single()
+        change { it.saveHabit(current.copy(actions=current.actions.map {
+            if(it.id==button.id)HabitAction("Another action") else it
+        })) }
+        check(week().events.single().label==button.label && week().routines.single().action==null)
+        val finish = agenda().tasks.single().copy(done=true)
+        change { it.save(finish) }
+        check(week().routines.single().paused && agenda().totals[task.id]==ActivityTotals(1,35))
+        store.saveDraft("Unfinished private draft")
+        store.writeReflection("My week","I made a trial part.") { it() }
+        store.close()
+        store.open(key)
+        check(store.readDraft()=="Unfinished private draft")
+        check(store.entries().single().let { !it.recall && it.title=="My week" && it.body=="I made a trial part." })
+        check(week().score(rule).minutes==35 && week(next).events.single().activity==log.id)
+        val archive = java.io.ByteArrayOutputStream()
+        val secret = VaultArchive.newSecret()
+        try {
+            store.backup(archive,secret)
+            check(!archive.toByteArray().toString(Charsets.ISO_8859_1).contains("Try the lid"))
+            val saved = agenda().activities.single()
+            change { it.save(saved,delete=true) }
+            check(week().events.single().activity==null && week(next).events.single().activity==null)
+            check(agenda().totals.isEmpty() && week().score(rule).sessions==0)
+            store.restore(archive.toByteArray().inputStream(),secret,DeviceKeyring()::wrapNew)
+            check(agenda().totals[task.id]==ActivityTotals(1,35) && week().linkedTaps(log.id).size==2)
+            check(week().score(rule).minutes==35 && week().routines.single().paused)
+            check(!store.entries().single().recall && store.readDraft()=="Unfinished private draft")
+        } finally { secret.fill(0) }
+        rejects { store.calendarWeek(day,CancellationSignal().apply { cancel() }) }
     }
 
     @Test fun largeEncryptedJournal() = withStore("scale") { store, key ->
@@ -1137,7 +1300,7 @@ class JournalBrowsingChecks {
         }
         store.open(key)
         check(store.query { it.summary(browseFixtureId(42))?.sortKey } == "winter trail notebook")
-        fixtureDb(store, key) { check(it.version == 12) }
+        fixtureDb(store, key) { check(it.version == 13) }
 
         val signal = CancellationSignal().apply { cancel() }
         rejects { store.browse(signal) { it.page(all,0) } }

@@ -164,7 +164,7 @@ class VaultDeviceChecks {
             val memory = store.memorySnapshot()
             check(!memory.enabled && memory.items.isEmpty()) { "Upgrade must leave memory off and empty" }
             store.close()
-            check(schemaVersion() == 12) { "Upgrade did not reach the organization schema" }
+            check(schemaVersion() == 13) { "Upgrade did not reach the calendar connections schema" }
             check(store.wrappedKey().contentEquals(wrapped)) { "Upgrade changed the vault wrapper" }
             check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
             open(store, ring)

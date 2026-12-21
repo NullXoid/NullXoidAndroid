@@ -1,7 +1,11 @@
 package com.nullxoid.android.edge
 
 import com.nullxoid.android.edge.vault.JournalData
+import com.nullxoid.android.edge.vault.Agenda
+import com.nullxoid.android.edge.vault.ActivityTotals
+import com.nullxoid.android.edge.vault.taskRef
 import com.nullxoid.android.edge.vault.PlanItem
+import com.nullxoid.android.edge.vault.PlanTime
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
@@ -49,12 +53,63 @@ class RecallAndPlanTest {
     @Test fun localDatesAndTimeRanges() {
         val item = PlanItem(LocalDate.of(2028, 2, 29), "Practice")
         assertTrue(item.valid())
-        assertEquals(-1, PlanItem.minute(""))
-        assertEquals(570, PlanItem.minute("9:30"))
-        assertEquals("09:30 – 10:00", item.copy(start = 570, end = 600).timeLabel())
-        for (time in listOf("24:00", "12:60", "90", "10:3", "-1:00")) assertNull(PlanItem.minute(time))
-        for (invalid in listOf(item.copy(end = 20), item.copy(start = 600, end = 600),
-            item.copy(start = 1000, end = 20), item.copy(start = -2), item.copy(title = "  "),
+        assertEquals(-1, requireNotNull(PlanTime.minute("")))
+        assertEquals(570, requireNotNull(PlanTime.minute("9:30")))
+        assertEquals("09:30 – 10:00 · 30 min", item.copy(start = 570, end = 600).timeLabel())
+        for (time in listOf("24:00", "12:60", "90", "10:3", "-1:00")) assertNull(PlanTime.minute(time))
+        assertTrue(item.copy(end = 0).valid())
+        assertEquals("Ends 00:00", item.copy(end = 0).timeLabel())
+        assertEquals("Starts 23:59", item.copy(start = 1439).timeLabel())
+        for (invalid in listOf(item.copy(end = -2), item.copy(end = 1440), item.copy(start = 600, end = 600),
+            item.copy(task = true, start = 1000, end = 20), item.copy(start = -2), item.copy(title = "  "),
             item.copy(title = "日".repeat(171)), item.copy(notes = "a".repeat(4097)))) assertFalse(invalid.valid())
+    }
+
+    @Test fun dueDatesAndActivitiesHaveDifferentJobs() {
+        val day = LocalDate.of(2028, 2, 29)
+        val task = PlanItem(day, "Return drawings", task = true)
+        val deadline = task.copy(end = 900)
+        val activity = PlanItem(day, "Sketching", "Private note", end = 900)
+        assertTrue(task.valid() && deadline.valid() && activity.valid())
+        assertEquals("Due by end of day", task.timeLabel())
+        assertFalse(task.overdue(day.atTime(23, 59, 59)))
+        assertTrue(task.overdue(day.plusDays(1).atStartOfDay()))
+        assertEquals("Due 15:00", deadline.timeLabel())
+        assertFalse(deadline.overdue(day.atTime(15, 0)))
+        assertTrue(deadline.overdue(day.atTime(15, 1)))
+        assertFalse(deadline.copy(done = true).overdue(day.plusDays(1).atStartOfDay()))
+        assertEquals("Starts 10:00 · Due 15:00", deadline.copy(start = 600).timeLabel())
+        assertFalse(activity.overdue(day.plusDays(1).atStartOfDay()))
+        assertEquals("No set time", activity.copy(end = -1).timeLabel())
+        val old = activity.copy(done = true, revision = 3)
+        val another = old.repeatActivity()
+        assertNotEquals(old.id, another.id)
+        assertEquals(PlanItem(day, "Sketching", end = 900, id = another.id), another)
+        val agenda = Agenda(mapOf(day to 3), listOf(task, old, another))
+        assertEquals(listOf(old, another), agenda.activities)
+        assertEquals(listOf(task), agenda.tasks)
+        assertEquals("0 of 1 complete", agenda.taskProgress)
+        assertEquals("1 of 1 complete", agenda.copy(items = listOf(task.copy(done = true), old)).taskProgress)
+    }
+
+    @Test fun onlyLoggedActivityTimeIsInvested() {
+        val date = LocalDate.of(2020, 2, 29)
+        val task = PlanItem(date, "Enclosure", task = true)
+        val plan = PlanItem(date, "Design", start = 540, end = 600, linkedTask = task.taskRef())
+        val log = plan.copy(done = true, minutes = 45, notes = "Measured twice")
+        assertTrue(plan.valid() && log.valid() && log.copy(minutes = 0).valid())
+        assertFalse(plan.copy(minutes = 45).valid())
+        assertFalse(log.copy(minutes = 1441).valid())
+        assertFalse(task.copy(linkedTask = task.taskRef()).valid())
+        assertFalse(task.copy(done = true, minutes = 1).valid())
+        assertEquals(0, PlanTime.loggedMinutes(""))
+        assertEquals(45, PlanTime.loggedMinutes("45"))
+        for (bad in listOf("0", "-2", "13.5", "1441", "1:20")) assertEquals(-1, PlanTime.loggedMinutes(bad))
+        val repeat = log.repeatActivity()
+        assertEquals(plan.copy(id = repeat.id), repeat)
+        assertEquals("Logged · 45 min", log.activityStatus())
+        assertEquals("Logged · Duration unknown", log.copy(minutes = 0).activityStatus())
+        assertEquals("2 hr 15 min · 3 logged activities", ActivityTotals(3,135,1,2).summary)
+        assertEquals("1 logged activity", ActivityTotals(1,0,1,0).summary)
     }
 }
