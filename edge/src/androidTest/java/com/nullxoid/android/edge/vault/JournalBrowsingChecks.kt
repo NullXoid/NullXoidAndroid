@@ -995,6 +995,126 @@ class JournalBrowsingChecks {
         check(plans().size==3 && plans().single { it.id==copy.id }.end==705)
     }
 
+    @Test fun vaultWideSearch() = withStore("vault-wide") { store,_ ->
+        val signal = CancellationSignal()
+        val day = LocalDate.of(2025,1,14)
+        val chat = store.chatPage()
+        val entry = store.commitEntry(null,"🌲 First note. Cedar 🌲 pattern.","Étude")
+        store.journalWrite { it.outline(entry,1,Outline("Cedar outline",2,2,true)) }
+        store.saveDraft(NoteDraft(null,"Cedar journal draft","Unfinished").encode())
+        store.addAttachment(entry,"cedar.txt","do not search my payload".toByteArray())
+        store.chatDraft(chat.id,"Cedar message") { it() }
+        val first = store.sendChatDraft(chat.id,"Cedar message") { it() }
+        store.saveChatAnswer(chat.id,"Cedar reply") { it() }
+        repeat(15) {
+            store.chatDraft(chat.id,"Find page $it") { it() }
+            store.sendChatDraft(chat.id,"Find page $it") { it() }
+            store.saveChatAnswer(chat.id,"Page reply $it") { it() }
+        }
+        store.chatDraft(chat.id,"Cedar draft") { it() }
+        store.changeMemory(store.memorySnapshot(),MemoryChange.Switch(true)) { it() }
+        val preference = Proposal("work_block","45 minutes",MemorySource.Manual,MemoryScope.Chat(chat.id))
+        store.changeMemory(store.memorySnapshot(),MemoryChange.Save(preference,Category.PREFERENCES,
+            Approval.SAVE_IN_THIS_CHAT,null)) { it() }
+        val writer = PlanSource.message(WriterRef(chat.id,first),"Cedar message")
+        check(store.readPlanning(signal) { it.preference(writer) }?.minutes==45)
+        fun read() = store.readOrganization(Source.Entry(entry,1),OutputMode.GROUP)
+        fun change(c: Change) = store.changeOrganization(read(),c) { it() }
+        val cards = ReviewPlan.excerpts(read().input)
+        change(Change.Stage(cards,cards.size))
+        change(Change.Decide(setOf(1),Choice.SKIP))
+        change(Change.Decide(setOf(2),Choice.KEEP))
+        change(Change.Accept)
+        val habit = Habit("Cedar practice",HabitGoal.BUILD)
+        val rule = Routine("Cedar workshop",day,steps="Plane wood\nUse 100%_finish")
+        val task = PlanItem(day,"Build frame","Cedar stock",task=true)
+        store.updateCalendar({ db ->
+            db.save(task)
+            db.saveHabit(habit)
+            db.tap(habit.actions.first().id,day)
+            db.saveRoutine(rule)
+            db.save(rule.session(day,false))
+            db.setTimer(SessionTimer("trial-clock","Cedar timer",day,null,null,null,60000,-1,1000),true)
+        }) { it() }
+        store.newChat()
+        val other = store.chatPage().id
+        store.chatDraft(other,"Other draft") { it() }
+        fun search(needle: String): List<SearchHit> {
+            val stamp = store.beginSearch(signal)
+            val text = SearchText(needle)
+            return buildList {
+                for (source in SearchSource.entries) {
+                    var before: Long? = null
+                    do {
+                        val page = store.search(stamp,signal) { it.batch(text,source,before,3) }
+                        addAll(page.hits)
+                        before=page.before
+                    } while (before != null)
+                }
+            }.also { check(it.distinctBy { hit -> hit.key }.size==it.size) }
+        }
+        val hits = search("cEDar")
+        val sources = hits.map { it.source }.toSet()
+        check(sources == SearchSource.entries.toSet()-SearchSource.MEMORY)
+        check(search("ÉTUDE").any { it.source==SearchSource.ENTRY })
+        check(search("Cedar 🌲").single { it.source==SearchSource.CARD }.label.contains("Passage 2"))
+        check(search("do not search my payload").isEmpty())
+        check(search("100%_finish").size==2 && search("100%Xfinish").isEmpty())
+        check(search("45 MINUTES").single().source==SearchSource.MEMORY)
+        check(search("2025-01-14").count { it.source==SearchSource.PLAN }==2)
+        check(search("Find page").count { it.source==SearchSource.MESSAGE }==15)
+        check(store.chatPage().id==other && store.chatPage().draft=="Other draft")
+        check(!store.entry(entry)!!.recall)
+        val hit = hits.single { it.source==SearchSource.MESSAGE && it.label=="You" }
+        val opened = store.openChatHit(hit) { it() }
+        check(opened.id==chat.id && first in opened.sequences && opened.page==2 && opened.draft=="Cedar draft")
+        rejects { store.openChatHit(hit) { it() } }
+        val stamp = store.beginSearch(signal)
+        val canceled = CancellationSignal().also { it.cancel() }
+        rejects { store.search(stamp,canceled) { it.batch(SearchText("x"),SearchSource.ENTRY,null,3) } }
+        store.chatDraft(chat.id,"My work block is 30 minutes.") { it() }
+        store.sendChatDraft(chat.id,"My work block is 30 minutes.") { it() }
+        check(store.readPlanning(signal) { it.preference(writer) }?.minutes==30)
+        store.changeMemory(store.memorySnapshot(),MemoryChange.Switch(false)) { it() }
+        check(store.readPlanning(signal) { it.preference(writer) }==null)
+        rejects { store.search(stamp,signal) { it.read(hit) } }
+    }
+
+    @Test fun searchAtScale() = withStore("search-scale") { store,key ->
+        seedBrowsingJournal(store,key,5000)
+        val signal = CancellationSignal()
+        val snapshot = store.beginSearch(signal)
+        fun find(query: String, source: SearchSource): List<SearchHit> {
+            val text = SearchText(query)
+            var before: Long? = null
+            return buildList {
+                do {
+                    val page = store.search(snapshot,signal) { it.batch(text,source,before,32) }
+                    addAll(page.hits)
+                    before = page.before
+                } while (before != null)
+            }
+        }
+        val cold = SystemClock.elapsedRealtimeNanos()
+        val hit = find("Cinnabar sentinel",SearchSource.ENTRY).single()
+        metric("vault_find_cold_us",micros(cold))
+        check(hit.snippet.contains("Cinnabar sentinel"))
+        val start = SystemClock.elapsedRealtimeNanos()
+        check(SearchSource.entries.all { find("unmatched workshop phrase",it).isEmpty() })
+        metric("vault_find_absent_us",micros(start))
+        val numeric = SystemClock.elapsedRealtimeNanos()
+        check(find("Field observation 4999",SearchSource.ENTRY).size==1)
+        metric("vault_find_with_digits_us",micros(numeric))
+        check(find("première étape",SearchSource.ENTRY).single().snippet.contains("Première ÉTAPE"))
+        check(find("100%_ready",SearchSource.ENTRY).size==1)
+        val common = SystemClock.elapsedRealtimeNanos()
+        val first = store.search(snapshot,signal) { it.batch(SearchText("observation"),SearchSource.ENTRY,null,32) }
+        metric("vault_first_page_us",micros(common))
+        check(first.hits.size==32 && first.before!=null)
+        val next = store.search(snapshot,signal) { it.batch(SearchText("observation"),SearchSource.ENTRY,first.before,32) }
+        check((first.hits+next.hits).distinctBy { it.key }.size==64)
+    }
+
     @Test fun fieldVoiceAndTimer() = withStore("field") { store,key ->
         val day=LocalDate.of(2026,6,21)
         val signal=CancellationSignal()

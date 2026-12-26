@@ -75,14 +75,7 @@ internal object JournalIndex {
     // never inserts a word boundary. Search treats %, _, and SQL punctuation as ordinary text.
     private fun fold(cp: Int) = Character.toLowerCase(Character.toUpperCase(cp))
 
-    fun searchKey(text: String): String = buildString(text.length) {
-        var i = 0
-        while (i < text.length) {
-            val cp = text.codePointAt(i)
-            appendCodePoint(fold(cp))
-            i += Character.charCount(cp)
-        }
-    }
+    fun searchKey(text: String) = foldSearchText(text)
 
     // SQLCipher's built-in lower() handles ASCII. Store a folded copy only for fields that
     // need Unicode casing beyond that. The optional copies have the same encryption as originals.

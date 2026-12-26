@@ -88,7 +88,12 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
     val idle=s.phase==ChatPhase.IDLE
     val controls=idle && s.draftSaved
     val list=rememberLazyListState()
-    var follow by remember(page.id,page.page) { mutableStateOf(true) }
+    var follow by remember(page.id,page.page,s.focused) { mutableStateOf(s.focused == null) }
+    LaunchedEffect(page.id,page.page,s.focused) {
+        val focus = s.focused ?: return@LaunchedEffect
+        val position = page.sequences.indexOf(focus)
+        if (position >= 0) list.scrollToItem(position+1)
+    }
     LaunchedEffect(list) {
         snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving,hasLater) ->
             if(moving) follow=!hasLater
@@ -146,6 +151,8 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
             for((indexInPage,msg) in page.messages.withIndex()) item {
                 val mine=msg.role=="user"
                 Column(Modifier.fillMaxWidth(),horizontalAlignment=if(mine) Alignment.End else Alignment.Start) {
+                    if (page.sequences[indexInPage]==s.focused)
+                        Text("Search match",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
                     Text(if(mine)"You" else "NullXoid",style=MaterialTheme.typography.labelLarge)
                     Surface(shape=MaterialTheme.shapes.medium,color=if(mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
                         if(mine) Text(msg.body,Modifier.padding(12.dp)) else Text(journalMarkdown(msg.body),Modifier.padding(8.dp))

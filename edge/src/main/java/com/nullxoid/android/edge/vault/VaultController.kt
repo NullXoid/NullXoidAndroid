@@ -80,6 +80,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     private val db = Executors.newSingleThreadExecutor()
     private val files = Executors.newFixedThreadPool(2)
     private val store = VaultStore(File(app.noBackupFilesDir, "vault"))
+    internal val searchVersion = store.searchVersion
     private val transfers = File(app.noBackupFilesDir, "vault-transfers")
     private val keys = DeviceKeyring()
     private val keyguard = checkNotNull(app.getSystemService(KeyguardManager::class.java))

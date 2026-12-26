@@ -1,5 +1,6 @@
 package com.nullxoid.android.edge
 
+import com.nullxoid.android.edge.vault.Destination
 import com.nullxoid.android.edge.vault.PlanSource
 import android.os.Bundle
 import android.os.Process
@@ -121,7 +122,9 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     var memorySource by remember(vault.epoch) { mutableStateOf<PlanSource?>(null) }
     var editor by remember(vault.epoch) { mutableStateOf(false) }
     val browsing = remember(vault.epoch) { BrowserSession() }
-    val searching = remember(vault.epoch) { BrowserSession() }
+    val searching = remember(vault.epoch) { SearchSession() }
+    var memoryMatch by remember(vault.epoch) { mutableStateOf<String?>(null) }
+    var calendarTab by remember(vault.epoch) { mutableStateOf(0) }
     var request by remember(vault.epoch) { mutableStateOf<EditRequest?>(null) }
     var deferred by remember(vault.epoch) { mutableStateOf<EditRequest?>(null) }
     var returnPage by remember(vault.epoch) { mutableStateOf(EdgePage.JOURNAL) }
@@ -132,6 +135,8 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         { dest: EdgePage ->
             request = null
             memorySource = null
+            memoryMatch = null
+            calendarTab = 0
             if (dest == EdgePage.MEMORY) edge.chat.hide()
             if (dest==EdgePage.CALENDAR) editor=false
             when (dest) {
@@ -233,10 +238,32 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                     memorySource = ref
                 }, { id -> organizing=OrganizeTarget.Chat(id) })
                 EdgePage.MEMORY -> key(vault.epoch) {
-                    MemoryCenter(edge.vault, memorySource) { memorySource = null }
+                    MemoryCenter(edge.vault, memorySource, memoryMatch) { memorySource = null }
                 }
-                EdgePage.SEARCH -> JournalBrowser(edge.vault, vault, searching, true, { edit(it, EdgePage.SEARCH) }, {})
-                EdgePage.CALENDAR -> key(vault.epoch) { CalendarPage(edge.vault, vault, selectedDay, showTimer) { showTimer=false } }
+                EdgePage.SEARCH -> VaultSearchPage(edge.vault,vault,searching,{edit(it,EdgePage.SEARCH)}) { hit,target,done ->
+                    when (target) {
+                        is Destination.Entry -> { edit(target.id,EdgePage.SEARCH); done(true) }
+                        is Destination.Conversation -> edge.chat.openResult(hit,target) { ok ->
+                            if (ok) navigate(EdgePage.DISCUSS)
+                            done(ok)
+                        }
+                        is Destination.Calendar -> {
+                            navigate(EdgePage.CALENDAR)
+                            selectedDay=target.day
+                            showTimer=false
+                            calendarTab=target.tab
+                            done(true)
+                        }
+                        is Destination.Memory -> {
+                            navigate(EdgePage.MEMORY)
+                            memoryMatch=target.id
+                            done(true)
+                        }
+                    }
+                }
+                EdgePage.CALENDAR -> key(vault.epoch) {
+                    CalendarPage(edge.vault,vault,selectedDay,showTimer,calendarTab) { showTimer=false }
+                }
             }
             return@EdgeNavigation
         }

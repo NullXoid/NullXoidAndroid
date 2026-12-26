@@ -74,7 +74,7 @@ private fun FactCard(item: MemoryItem, status: String, open: (() -> Unit)? = nul
 }
 
 @Composable
-internal fun MemoryCenter(vault: VaultController, original: PlanSource?, clearSource: () -> Unit) {
+internal fun MemoryCenter(vault: VaultController, original: PlanSource?, match: String?, clearSource: () -> Unit) {
     val from = original?.writer
     var generation by remember { mutableIntStateOf(0) }
     var view by remember { mutableStateOf<MemorySnapshot?>(null) }
@@ -101,6 +101,10 @@ internal fun MemoryCenter(vault: VaultController, original: PlanSource?, clearSo
                 original?.let { source -> db.readPlanning(signal) { it.open(source) } }
                 db.memorySnapshot(from) }
             view=snapshot
+            if (generation == 0 && match != null) {
+                selected = snapshot.heads.firstOrNull { it.revision.id == match }
+                if (selected == null) message="That memory is no longer available."
+            }
             if (from != null && snapshot.enabled) editing=true
             snapshot.nextExpiry?.let {
                 awaitMemoryExpiry(it)

@@ -1,5 +1,7 @@
 package com.nullxoid.android.edge
 
+import com.nullxoid.android.edge.vault.Destination
+import com.nullxoid.android.edge.vault.SearchHit
 import com.nullxoid.android.edge.memory.MemoryUse
 import com.nullxoid.android.edge.vault.JournalData
 import com.nullxoid.android.edge.vault.Passage
@@ -28,6 +30,7 @@ internal data class ChatView(
     val phase: ChatPhase = ChatPhase.IDLE,
     val stream: String = "",
     val notice: String = "",
+    val focused: Long? = null,
 )
 
 /** Only an unlocked, visible vault can read the chat or authorize a transaction or native result. */
@@ -108,6 +111,24 @@ internal class PrivateChat(private val vault: VaultController, private val sessi
         if (!canEnter() || s.phase != ChatPhase.IDLE || !s.draftSaved) return
         synchronized(gate) { screen++; turn++ }
         load(0, change = change)
+    }
+
+    fun openResult(hit: SearchHit, target: Destination.Conversation, done: (Boolean)->Unit) {
+        val current = states.value
+        if (!canEnter() || current.phase != ChatPhase.IDLE || current.page != null && !current.draftSaved) {
+            done(false)
+            return
+        }
+        synchronized(gate) { screen++; turn++ }
+        val ticket = screen
+        states.value = current.copy(phase=ChatPhase.LOADING)
+        var selected: ChatPage? = null
+        vault.withUnlockedStore({ db -> selected = db.openChatHit(hit,fence(ticket)) }) { ok ->
+            if (!live(ticket)) return@withUnlockedStore
+            val page = selected
+            states.value = if (ok && page != null) ChatView(page,page.draft,true,focused=target.sequence) else current
+            done(ok && page != null)
+        }
     }
 
     fun page(index: Int) {

@@ -18,6 +18,8 @@ import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicLong
 
@@ -44,7 +46,11 @@ class VaultStore(val root: File) {
     private var active: OpenVault? = null
     private val epoch = AtomicLong()
     private val validations = CopyOnWriteArraySet<CancellationSignal>()
-    private var revision = 0L
+    private val changes = MutableStateFlow(0L)
+    internal val searchVersion = changes.asStateFlow()
+    private var revision: Long
+        get() = changes.value
+        set(value) { changes.value=value }
 
     @Synchronized fun exists(): Boolean = pointer.exists()
 
@@ -114,6 +120,46 @@ class VaultStore(val root: File) {
 
     fun entry(id: String): VaultEntry? = readJournal { it.entry(id) }
     fun entryExists(id: String): Boolean = readJournal { it.exists(id) }
+
+    @Synchronized internal fun beginSearch(signal: CancellationSignal) = cancellableRead(signal) {
+        val now = System.currentTimeMillis()
+        val expiry = database().rawQuery("SELECT min(expiry) FROM memories WHERE expiry>?",
+            arrayOf(now.toString()),signal).use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+        }
+        SearchSnapshot(epoch.get(),revision,now,expiry)
+    }
+
+    @Synchronized internal fun <T> search(snapshot: SearchSnapshot, signal: CancellationSignal,
+                                         read: (VaultSearch) -> T): T = cancellableRead(signal) {
+        if (snapshot.epoch != epoch.get() || snapshot.version != revision || !snapshot.current())
+            throw SearchChanged()
+        read(VaultSearch(database(),signal,snapshot)).also { if (!snapshot.current()) throw SearchChanged() }
+    }
+
+    /** Only the explicit Open in Discuss gesture changes selection. Resolve the exact page first. */
+    @Synchronized internal fun openChatHit(hit: SearchHit, commit: (() -> Unit) -> Unit): ChatPage {
+        val destination = search(hit.snapshot,CancellationSignal()) { it.read(hit).target } as Destination.Conversation
+        val db = database()
+        val index = destination.sequence?.let { sequence ->
+            db.rawQuery("SELECT count(*) FROM messages WHERE conversation_id=? AND sequence>?",
+                arrayOf(destination.id,sequence.toString())).use { c ->
+                check(c.moveToFirst())
+                c.getInt(0)/CHAT_PAGE_SIZE
+            }
+        } ?: 0
+        fencedChatWrite(db,commit) {
+            db.execSQL("UPDATE chats SET selected=0 WHERE selected=1")
+            db.compileStatement("UPDATE chats SET selected=1 WHERE number=? AND conversation_id=?").use {
+                it.bindLong(1,destination.number)
+                it.bindString(2,destination.id)
+                check(it.executeUpdateDelete()==1 && hit.snapshot.current())
+            }
+        }
+        return chatPage(index).also {
+            check(it.id == destination.id && (destination.sequence == null || destination.sequence in it.sequences))
+        }
+    }
 
     @Synchronized internal fun <T> browse(signal: CancellationSignal, read: (JournalBrowse) -> T): T =
         cancellableRead(signal) { read(JournalBrowse(database(), signal)) }

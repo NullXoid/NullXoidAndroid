@@ -139,6 +139,49 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
                 rendered.visible("Session details") && rendered.visible("Logged · 2 min")
             }
             await("dismiss saved session") { rendered.click("Close") }
+            // A real search result must lead to the writer, with no draft or generated turn added.
+            val marker="Check the fit of the cedar shelf."
+            val thread=screenRead(controller) { db ->
+                db.commitEntry(null,"The cedar boards are ready for the next coat of oil.","Workshop notes")
+                db.updateCalendar({ it.save(PlanItem(task.day.minusDays(1),"Pick up cedar boards",task=true)) }) { it() }
+                val id=db.chatPage().id
+                db.chatDraft(id,marker){it()}
+                db.sendChatDraft(id,marker){it()}
+                db.saveChatAnswer(id,"Fictional response"){it()}
+                db.chatDraft(id,"Leave this draft"){it()}
+                db.newChat()
+                id
+            }
+            fun tapPlan(label: String) = await("plan control $label") {
+                rendered.click(label) || run { rendered.scrollSettings(); false }
+            }
+            await("return to activity") { activity.hasWindowFocus() }
+            rendered.choose("Search")
+            await("vault search") { rendered.typeInto("Search your vault","cedar") }
+            await("first search results") { rendered.visible("Workshop notes") }
+            rendered.submitSearch()
+            await("cross-section results") { !rendered.keyboardVisible() && rendered.visible(marker) }
+            ui.waitForIdle(180,1200)
+            captureSyntheticScreen(activity,"search")
+            await("message preview") { rendered.click(marker) }
+            await("message opens in Discuss") { rendered.click("Open in Discuss") }
+            await("focus writer") { rendered.visible("Search match") && rendered.click("Plan this") }
+            await("title choice") { rendered.click("Use original as title") }
+            tapPlan("Tomorrow")
+            tapPlan("Review private plan")
+            tapPlan("Save private activity")
+            await("plan committed") { rendered.visible("Saved in Calendar") && rendered.click("View in Calendar") }
+            await("calendar after planning") { rendered.pane("Calendar")!=null && activity.hasWindowFocus() }
+            tapPlan("Ask once in Discuss")
+            tapPlan("When is it scheduled?")
+            tapPlan("Use once")
+            tapPlan("Done")
+            val tomorrow = task.day.plusDays(1)
+            check(screenRead(controller) { db ->
+                val page=db.chatPage()
+                db.agenda(tomorrow,android.os.CancellationSignal()).activities.single().title==marker &&
+                    page.id==thread && page.total==2 && page.draft=="Leave this draft"
+            })
             await("open journal from Calendar") { rendered.click("Journal") }
             await("new journal entry") { rendered.click("New entry") }
             await("voice entry control") { rendered.click("Voice note") }
@@ -250,7 +293,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             await("new entry action") { rendered.click("New entry") }
             await("journal draft editor") { rendered.fieldBounds("Your words") != null }
             rendered.choose("Search")
-            await("off-page draft search") { rendered.typeInto("Search your journal", "Winter trail notebook") }
+            await("off-page draft search") { rendered.typeInto("Search your vault", "Winter trail notebook") }
             await("off-page draft open") { rendered.click("Winter trail notebook") }
             await("off-page draft writes") { rendered.typeInto("Your words", draft) }
             await("off-page draft settled") { controller.state.value.draftSaved && controller.state.value.draft.id == "browse-fixture-0042" }
@@ -331,7 +374,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         if (chat != null) {
             rendered.choose("Search")
             val query = "Winter trail notebook"
-            await("browse protected search before lock") { rendered.typeInto("Search your journal", query) }
+            await("browse protected search before lock") { rendered.typeInto("Search your vault", query) }
             await("browse protected search result") { rendered.visible(query) }
             await("browse lock from search") { rendered.click("Lock vault") }
             await("browse search redaction") { hidden() && rendered.lockPanel(entry, draft) && rendered.excludes(query) }
@@ -568,7 +611,7 @@ internal class RenderedVault(private val instrument: Instrumentation) {
             }
     }
     fun submitSearch() = inspect { views, _ ->
-        views.filterIsInstance<EditText>().first { it.hint == "Search your journal" }.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
+        views.filterIsInstance<EditText>().first { it.hint == "Search your vault" }.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
     }
     fun fieldShows(text: String): Boolean = inspect { views, _ ->
         views.filterIsInstance<EditText>().any { it.isShown && it.text.toString() == text }
@@ -989,12 +1032,12 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     tap("Newest first")
     await("browse restored after title sort") { screen.anchor() == anchor }
     screen.choose("Search")
-    await("browse full collection search") { screen.typeInto("Search your journal", "Winter trail notebook") }
+    await("browse full collection search") { screen.typeInto("Search your vault", "Winter trail notebook") }
     visible("Winter trail notebook")
-    check(screen.showKeyboard("Search your journal"))
+    check(screen.showKeyboard("Search your vault"))
     await("browse results with keyboard") { screen.keyboardVisible() && screen.visible("Winter trail notebook") }
     screen.submitSearch()
-    await("browse keyboard closed") { !screen.keyboardVisible() && screen.visible("Jump to date") }
+    await("browse keyboard closed") { !screen.keyboardVisible() && screen.visible("Journal filters") }
     probe.capture(activity, "search")
     tap("Winter trail notebook")
     visible("Your words")
@@ -1008,9 +1051,10 @@ private fun checkBrowsing(ui: UiAutomation, screen: RenderedVault, activity: Edg
     check(screenRead(controller) { it.entry("browse-fixture-0042")?.body } == edited)
     tap("Back to Discuss")
     screen.choose("Search")
-    await("browse search for milestone") { screen.typeInto("Search your journal", "A bridge for the garden") }
+    await("browse search for milestone") { screen.typeInto("Search your vault", "A bridge for the garden") }
     visible("A bridge for the garden")
     screen.submitSearch()
+    tap("Journal filters")
     tap("Jump to date")
     val year = java.time.LocalDate.now().year
     tap(year.toString())
@@ -1099,7 +1143,9 @@ private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
     key(ui, KeyEvent.KEYCODE_BACK)
     bounds("Settings")
     rendered.choose("Search")
-    await("private search ready") { rendered.visible("All entries") }
+    await("private search ready") {
+        rendered.fieldBounds("Search your vault") != null && rendered.exactLabel("All") && rendered.visible("Journal filters")
+    }
     rendered.choose("Journal")
     checkUtilityDock(ui, rendered, afterUnlock = false)
 }

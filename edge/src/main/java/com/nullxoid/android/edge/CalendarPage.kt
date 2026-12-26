@@ -77,7 +77,7 @@ internal class CalendarState(val controller: VaultController) {
 
 @Composable
 internal fun CalendarPage(controller: VaultController, vault: VaultView,
-                          selected: LocalDate = LocalDate.now(), showTimer: Boolean=false, opened: () -> Unit={}) {
+                          selected: LocalDate = LocalDate.now(), showTimer: Boolean=false, initialTab: Int=0, opened: () -> Unit={}) {
     var covered by remember(vault.epoch) {
         mutableStateOf(controller.app.getSharedPreferences("appearance",android.content.Context.MODE_PRIVATE)
             .getBoolean("coverCalendar",false))
@@ -98,7 +98,7 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
     val today=now.toLocalDate()
     val ui=remember(controller){ CalendarState(controller).also {
         it.day=if(showTimer) LocalDate.now() else selected
-        if(showTimer) it.tab=1
+        it.tab=if(showTimer) 1 else initialTab
     } }
     LaunchedEffect(showTimer) { if(showTimer) opened() }
     var lastToday by remember { mutableStateOf(today) }

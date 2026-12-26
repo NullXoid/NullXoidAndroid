@@ -69,6 +69,7 @@ private fun CreatePlan(vault: VaultController, session: Planning, close: () -> U
     val draft = remember { PlanDraft() }
     var showPreference by remember { mutableStateOf(false) }
     var checked by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
     var offer by remember { mutableStateOf<WorkBlock?>(null) }
     var ready by remember { mutableStateOf<PlanPreview?>(null) }
     var saved by remember { mutableStateOf(false) }
@@ -176,10 +177,18 @@ private fun CreatePlan(vault: VaultController, session: Planning, close: () -> U
                 draft.end=PlanTime.minute(it) ?: -1
             }
             if (!draft.task && showPreference) {
-                if (!checked) TextButton({
-                    launchStep {
-                        offer=vault.planningRead(session) { it.preference(source) }
-                        checked=true
+                if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if (!checked) TextButton({
+                    if (!checking) {
+                        checking=true
+                        scope.launch {
+                            try {
+                                offer=vault.planningRead(session) { it.preference(source) }
+                                checked=true
+                            } catch (stop: CancellationException) { throw stop }
+                            catch (_: Exception) { close() }
+                            finally { checking=false }
+                        }
                     }
                 }) { Text("Check my work block preference") }
                 else BlockChoice(draft,offer,session)
@@ -190,7 +199,7 @@ private fun CreatePlan(vault: VaultController, session: Planning, close: () -> U
             Button({
                 val fields = draft.fields()
                 launchStep { ready=vault.planningRead(session) { session.preview(it,fields) } }
-            },enabled=draft.day != null && draft.title.isNotBlank() && valid &&
+            },enabled=!checking && draft.day != null && draft.title.isNotBlank() && valid &&
                 draft.title.safeCalendarText(512) && draft.notes.safeCalendarText(4096)) { Text("Review private plan") }
             TextButton(close) { Text("Cancel") }
         }
@@ -230,7 +239,7 @@ private fun ConfirmPlan(review: PlanPreview, close: () -> Unit, edit: (PlanTime?
     val item = review.item
     val conflict = review.conflicts
     var overlap by remember(review) { mutableStateOf(false) }
-    CalendarSheet(if (item.task) "Review task" else "Review activity",{edit(null)}) {
+    CalendarSheet(if (item.task) "Review task" else "Review activity",close) {
         Text(item.title,style=MaterialTheme.typography.titleLarge)
         Text(item.day.longLabel())
         Text(item.clockLabel())

@@ -42,7 +42,7 @@ internal val LocalScreenChooser = staticCompositionLocalOf<() -> Unit> { {} }
 internal enum class EdgePage(val title: String, val detail: String) {
     JOURNAL("Journal", "Your writing and milestones"),
     DISCUSS("Discuss", "Conversations with NullXoid"),
-    SEARCH("Search", "Find an entry or milestone"),
+    SEARCH("Search", "Find words, conversations and plans"),
     CALENDAR("Calendar", "Plan activities and tasks"),
     MEMORY("Memory", "Review and manage saved facts"),
     SETTINGS("Settings", "Models, appearance and vault security")

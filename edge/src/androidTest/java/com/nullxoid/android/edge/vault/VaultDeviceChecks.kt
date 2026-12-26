@@ -184,6 +184,7 @@ class VaultDeviceChecks {
     @Test fun upgradeExistingV3WithoutRestore() = verifyInstalledUpgrade(3)
     @Test fun upgradeExistingV5WithoutRestore() = verifyInstalledUpgrade(5)
     @Test fun upgradeExistingV7WithoutRestore() = verifyInstalledUpgrade(7)
+    @Test fun upgradeExistingV14WithoutRestore() = verifyInstalledUpgrade(14)
     @Test fun upgradeExistingV13WithoutRestore() = verifyInstalledUpgrade(13)
     @Test fun upgradeExistingV12WithoutRestore() = verifyInstalledUpgrade(12)
     private fun verifyInstalledUpgrade(version:Int) {
@@ -230,6 +231,14 @@ class VaultDeviceChecks {
             if (version in 12..13) {
                 checkRecords(store, content)
                 verifySchema12Records(store,restored=false)
+            } else if (version == 14) {
+                checkRecords(store, content)
+                val signal = android.os.CancellationSignal()
+                val stamp = store.beginSearch(signal)
+                val hits = store.search(stamp,signal) {
+                    it.batch(SearchText(content.message),SearchSource.MESSAGE,null,3).hits
+                }
+                check(hits.isNotEmpty())
             } else checkV2Records(store, content)
             scanPrivateFiles(content, listOf(master))
         } finally {

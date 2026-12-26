@@ -70,7 +70,7 @@ private class PrivateEdit(context: Context, secret: Boolean, maxUtf8Bytes: Int?)
 }
 
 @Composable
-internal fun PrivateField(label: String, value: String, secret: Boolean, enabled: Boolean, maxUtf8Bytes: Int? = null, minLines: Int = 3, limitHit: ()->Unit = {}, singleLineSearch: Boolean = false, changed: (String) -> Unit) {
+internal fun PrivateField(label: String, value: String, secret: Boolean, enabled: Boolean, maxUtf8Bytes: Int? = null, minLines: Int = 3, limitHit: ()->Unit = {}, singleLineSearch: Boolean = false, showLabel: Boolean = true, changed: (String) -> Unit) {
     val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
     val accent = MaterialTheme.colorScheme.primary
@@ -79,10 +79,11 @@ internal fun PrivateField(label: String, value: String, secret: Boolean, enabled
             intArrayOf(accent.toArgb(), muted))
     }
     Column {
-        if (value.isNotEmpty() && label != "Message") Text(label, style = MaterialTheme.typography.labelLarge)
+        if (showLabel && value.isNotEmpty() && label != "Message") Text(label, style = MaterialTheme.typography.labelLarge)
         AndroidView(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             factory = { context -> PrivateEdit(context, secret, maxUtf8Bytes).apply {
+                if (!showLabel) background=null
                 if (singleLineSearch) {
                     setSingleLine(true)
                     imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_SEARCH
