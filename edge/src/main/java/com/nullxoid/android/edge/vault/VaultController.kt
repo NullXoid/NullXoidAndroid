@@ -93,6 +93,8 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     @Volatile private var epoch = 0L
     @Volatile private var visible = false
     @Volatile private var authorized = false
+    private val planning = MutableStateFlow<PlanningSession?>(null)
+    internal val activePlanning = planning.asStateFlow()
     private var existing = false
     private var deadline = 0L
     private val timer = Runnable { checkDeadline() }
@@ -145,6 +147,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     fun background() {
         if (!visible) return
         synchronized(gate) { visible = false; epoch++ }
+        planning.value?.let(::dismissPlanning)
         cancelReads()
         store.cancelPendingIO()
         isOpen.value = false
@@ -196,6 +199,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
 
     private fun lockWithNotice(notice: String) {
         synchronized(gate) { epoch++; authorized = false }
+        planning.value?.let(::dismissPlanning)
         cancelReads()
         store.cancelPendingIO()
         main.removeCallbacks(timer)
@@ -457,17 +461,60 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     }
 
     internal fun changeMemory(view: com.nullxoid.android.edge.memory.MemorySnapshot,
-                              change: com.nullxoid.android.edge.memory.MemoryChange, done: (Boolean) -> Unit) {
+                              change: com.nullxoid.android.edge.memory.MemoryChange, original: PlanSource?, done: (Boolean) -> Unit) {
         if (!isOpen.value || states.value.busy) { done(false); return }
         val ticket = epoch
         withUnlockedStore({ active ->
-            active.changeMemory(view,change) { commit ->
+            active.changeMemory(view,change,original) { commit ->
                 synchronized(gate) {
                     check(ticket == epoch && authorized)
                     commit()
                 }
             }
         }) { ok -> if (ticket == epoch && authorized) done(ok) }
+    }
+
+    internal fun planFrom(source: PlanSource) = beginPlanning(Planning(epoch,source))
+    internal fun askOnce(item: PlanItem) = beginPlanning(Asking(epoch,OnceItem(item)))
+
+    private fun beginPlanning(session: PlanningSession) {
+        if (!isOpen.value || states.value.busy || planning.value != null || !live(session.epoch)) return
+        planning.value = session
+    }
+
+    internal fun dismissPlanning(session: PlanningSession) {
+        synchronized(gate) {
+            session.close()
+            if (planning.value === session) planning.value = null
+        }
+    }
+
+    internal suspend fun <T> planningRead(session: PlanningSession, read: (PlanningData) -> T): T =
+        readForScreen { active,signal ->
+            check(session.active() && session.epoch == epoch && planning.value === session)
+            active.readPlanning(signal,read)
+        }.also { check(session.active() && planning.value === session) }
+
+    internal suspend fun useOnce(session: Asking, review: Disclosure): String =
+        readForScreen { active,signal ->
+            check(session.epoch == epoch && planning.value === session)
+            active.answerOnce(session,review,signal)
+        }.also { check(session.active() && planning.value === session) }
+
+    internal suspend fun confirmPlan(session: Planning, review: PlanPreview, overlap: Boolean) {
+        readForScreen { active,signal ->
+            check(session.epoch == epoch && planning.value === session)
+            active.confirmPlan(session,review,overlap,signal) { commit ->
+                check(live(session.epoch))
+                synchronized(gate) {
+                    check(visible && authorized && session.epoch == epoch && planning.value === session)
+                    commit()
+                }
+            }
+        }
+        // Refresh calendar readers without resetting either editor or reloading a draft from disk.
+        if (session.epoch == epoch && isOpen.value)
+            states.value = states.value.copy(journalVersion = ++journalVersion)
     }
 
     internal fun calendarWrite(notice: String, after: () -> Unit = {}, operation: (Connections) -> Unit) {

@@ -29,14 +29,16 @@ internal class MemoryData(private val db: SQLiteDatabase, private val now: Long 
     private fun selected() = db.rawQuery("SELECT conversation_id,number FROM chats WHERE selected=1",
         emptyArray<String>()).use { c -> check(c.moveToFirst()); c.getString(0) to c.getLong(1) }
 
-    private fun read(all: Boolean, signal: CancellationSignal? = null): List<MemoryItem> {
+    private fun read(all: Boolean, signal: CancellationSignal? = null, blockChat: String? = null): List<MemoryItem> {
         val where = if (all) "" else "WHERE m.rev=(SELECT max(h.rev) FROM memories h WHERE h.id=m.id)"
+        val filter = if (blockChat == null) "" else " AND m.topic='work_block' AND (m.chat IS NULL OR m.chat=?)"
+        val args = if (blockChat == null) emptyArray<String>() else arrayOf(blockChat)
         return db.rawQuery("""SELECT m.id,m.rev,m.topic,m.body,m.category,m.chat,m.writer,m.created,m.confirmed,m.expiry,
             c.number,w.conversation_id,w.role,o.number FROM memories m
             LEFT JOIN chats c ON c.conversation_id=m.chat
             LEFT JOIN messages w ON w.sequence=m.writer
             LEFT JOIN chats o ON o.conversation_id=w.conversation_id
-            $where ORDER BY m.rev DESC,m.confirmed DESC,m.id LIMIT 2049""", emptyArray<String>(),signal).use { c ->
+            $where$filter ORDER BY m.rev DESC,m.confirmed DESC,m.id LIMIT 2049""",args,signal).use { c ->
             buildList {
                 while(c.moveToNext()) {
                     check(size < 2048)
@@ -177,6 +179,34 @@ internal class MemoryData(private val db: SQLiteDatabase, private val now: Long 
             // Persisted, explicit all-chat approval is the only cross-chat path.
             if (origin is MemorySource.Journal) SourceAccess.DENIED else SourceAccess.ALL_CHATS
         }
+
+    /** One explicit request, one topic. No assistant text, journal lookup or foreign chat history. */
+    fun workBlock(chat: String, signal: CancellationSignal): WorkBlock? {
+        if (!enabled || selected().first != chat) return null
+        val writers = db.rawQuery("""SELECT sequence,body FROM messages
+            WHERE conversation_id=? AND role='user' ORDER BY sequence DESC LIMIT ${VaultStore.CHAT_MAX_MESSAGES}""",
+            arrayOf(chat),signal).use { c ->
+            buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) }.asReversed()
+        }
+        val topic = "work_block"
+        val index = writers.indexOfLast { MemoryTopics.suggestion(it.second)?.first == topic }
+        if (index >= 0) {
+            val recent = writers.drop(index)
+            val value = MemoryTopics.local(topic,recent.map { it.second }) ?: return null
+            // Do not silently use an older value after an unsupported correction.
+            val correction = Regex("""(?i)^(?:actually|correction|i meant)[:,]?\s+(.+?)[.!]?$""")
+            val changes = recent.drop(1).takeWhile { correction.matches(it.second.trim()) }
+            val corrected = changes.lastOrNull()?.let { correction.matchEntire(it.second.trim())!!.groupValues[1] }
+            val minutes = WorkBlock.parse(corrected ?: value) ?: return null
+            return WorkBlock(minutes,BlockScope.WRITER,generation,"",0,0,null,chat,recent.take(1+changes.size))
+        }
+        val heads = read(false,signal,chat)
+        val winner = select(chat,topic,heads.map { it.revision }) ?: return null
+        if (heads.single { it.revision === winner }.category != Category.PREFERENCES) return null
+        val minutes = WorkBlock.parse(winner.fact.value) ?: return null
+        val scope = if (winner.fact.scope is MemoryScope.Chat) BlockScope.CHAT else BlockScope.GLOBAL
+        return WorkBlock(minutes,scope,generation,winner.id,winner.number,winner.confirmedAt,winner.fact.expiresAt,chat)
+    }
 
     fun lookup(chat: String, query: String): Pair<MemoryMatch,MemoryUse>? {
         if (!enabled || selected().first != chat) return null

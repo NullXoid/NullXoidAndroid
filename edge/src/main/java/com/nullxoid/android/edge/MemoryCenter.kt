@@ -13,6 +13,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nullxoid.android.edge.memory.*
+import com.nullxoid.android.edge.vault.PlanSource
+import com.nullxoid.android.edge.vault.WorkBlock
 import com.nullxoid.android.edge.vault.PrivateField
 import com.nullxoid.android.edge.vault.VaultController
 import kotlinx.coroutines.CancellationException
@@ -72,7 +74,8 @@ private fun FactCard(item: MemoryItem, status: String, open: (() -> Unit)? = nul
 }
 
 @Composable
-internal fun MemoryCenter(vault: VaultController, from: WriterRef?, clearSource: () -> Unit) {
+internal fun MemoryCenter(vault: VaultController, original: PlanSource?, clearSource: () -> Unit) {
+    val from = original?.writer
     var generation by remember { mutableIntStateOf(0) }
     var view by remember { mutableStateOf<MemorySnapshot?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -94,7 +97,9 @@ internal fun MemoryCenter(vault: VaultController, from: WriterRef?, clearSource:
     }
     LaunchedEffect(generation,from) {
         try {
-            val snapshot = vault.readForScreen { db,_ -> db.memorySnapshot(from) }
+            val snapshot = vault.readForScreen { db,signal ->
+                original?.let { source -> db.readPlanning(signal) { it.open(source) } }
+                db.memorySnapshot(from) }
             view=snapshot
             if (from != null && snapshot.enabled) editing=true
             snapshot.nextExpiry?.let {
@@ -117,7 +122,7 @@ internal fun MemoryCenter(vault: VaultController, from: WriterRef?, clearSource:
     fun submit(change: MemoryChange) {
         if (busy) return
         busy=true
-        vault.changeMemory(current,change) { ok ->
+        vault.changeMemory(current,change,original) { ok ->
             busy=false
             if (!ok) {
                 message="The vault changed or the save failed. Review the current facts and try again."
@@ -250,11 +255,19 @@ private fun MemoryEditor(view: MemorySnapshot, from: WriterRef?, item: MemoryIte
     val origin = remember(item,from) {
         old?.fact?.origin ?: from?.let { MemorySource.Writer(it.chat,it.sequence) } ?: MemorySource.Manual
     }
-    val suggestion=remember(view) { view.sourceText?.let(MemoryTopics::suggestion) }
+    val suggestion=remember(view) {
+        view.sourceText?.let { text ->
+            MemoryTopics.suggestion(text) ?: Regex("""I prefer ([1-9][0-9]{0,2})-minute work blocks[.]?""",
+                RegexOption.IGNORE_CASE).matchEntire(text.trim())?.let {
+                val duration = it.groupValues[1]+" minutes"
+                if (WorkBlock.parse(duration) != null) "work_block" to duration else null
+            }
+        }
+    }
     var topic by remember { mutableStateOf(MemoryTopics.label(old?.fact?.topic ?: suggestion?.first.orEmpty())) }
     var value by remember { mutableStateOf(old?.fact?.value ?: suggestion?.second ?:
         view.sourceText?.takeIf { it.length <= 256 && it.none(Char::isISOControl) }.orEmpty()) }
-    var category by remember { mutableStateOf(item?.category ?: Category.IDENTITY) }
+    var category by remember { mutableStateOf(item?.category ?: if (suggestion?.first == "work_block") Category.PREFERENCES else Category.IDENTITY) }
     val local=(origin as? MemorySource.Writer)?.conversation ?: old?.fact?.scope?.key() ?: view.chat
     val number = if (local==view.chat) view.number else item?.chatNumber ?: item?.sourceNumber
     var across by remember { mutableStateOf(old?.fact?.scope == MemoryScope.AllChats) }
@@ -315,6 +328,7 @@ private fun MemoryEditor(view: MemorySnapshot, from: WriterRef?, item: MemoryIte
                     Text("Use one line, up to 64 bytes for a topic and 256 characters for a fact.",
                         color=MaterialTheme.colorScheme.error)
                 else Hint(value.length.toString()+" / 256 characters · One line")
+                if (key == "work_block") Hint("For planning, choose Preferences and a duration like “45 minutes” (5–240). Applying it to a plan is optional.")
                 Text("Category",fontWeight=FontWeight.Medium)
                 Chips(Category.entries.map { it.label },category.ordinal) { category=Category.entries[it] }
                 Text("Where can Discuss use it?",fontWeight=FontWeight.Medium)

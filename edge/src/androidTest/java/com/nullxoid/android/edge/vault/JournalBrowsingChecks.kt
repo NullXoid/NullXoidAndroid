@@ -900,6 +900,101 @@ class JournalBrowsingChecks {
         rejects { store.taskChoices("",0,CancellationSignal().apply { cancel() }) }
     }
 
+    @Test fun reviewedPlanning() = withStore("reviewed-planning") { store,key ->
+        val signal = CancellationSignal()
+        val day = LocalDate.of(2027,1,9)
+        val chat = store.chatPage().id
+        val text = "Test the finish on the cedar shelf."
+        store.chatDraft(chat,text) { it() }
+        val sequence = store.sendChatDraft(chat,text) { it() }
+        store.saveChatAnswer(chat,"Fictional reply") { it() }
+        val answer = store.chatPage().sequences.last()
+        store.chatDraft(chat,"Untouched chat draft") { it() }
+        store.saveDraft("Untouched journal draft")
+        val history = store.messages(chat)
+        val writer = PlanSource.message(WriterRef(chat,sequence),text)
+        fun open(s: PlanSource) = store.readPlanning(signal) { it.open(s) }
+        rejects { open(PlanSource.message(WriterRef(chat,answer),"Fictional reply")) }
+        rejects { open(PlanSource.message(WriterRef(chat,sequence),"Other words")) }
+        check(!open(writer))
+        fun memory(change: MemoryChange) = store.changeMemory(store.memorySnapshot(),change) { it() }
+        memory(MemoryChange.Switch(true))
+        memory(MemoryChange.Save(Proposal("work_block","45 minutes",MemorySource.Manual,MemoryScope.Chat(chat)),
+            Category.PREFERENCES,Approval.SAVE_IN_THIS_CHAT,null))
+        fun kept(src: Source): PlanSource {
+            fun read() = store.readOrganization(src,OutputMode.PLAN)
+            fun change(c: Change) = store.changeOrganization(read(),c) { it() }
+            val cards = ReviewPlan.excerpts(read().input)
+            change(Change.Stage(cards,cards.size))
+            val draft = read()
+            rejects { PlanSource.kept(draft,draft.draft!!.cards.first()) }
+            change(Change.Decide(cards.map { it.number }.toSet(),Choice.KEEP))
+            change(Change.Accept)
+            val saved = read()
+            return PlanSource.kept(saved,saved.saved!!.cards.last())
+        }
+        val card = kept(Source.Chat(chat,listOf(sequence)))
+        check(open(card) && card.original == text)
+        val pref = store.readPlanning(signal) { it.preference(card) }!!
+        check(pref.scope == BlockScope.CHAT && pref.minutes==45)
+        val blocker = PlanItem(day,"Other",start=630,end=660)
+        store.updateCalendar({it.save(blocker)}) { it() }
+        fun plans() = store.agenda(day,signal).items
+        fun preview(s: Planning, start: Int, block: WorkBlock? = pref) =
+            store.readPlanning(signal) { s.preview(it,PlanFields(day,"Private copy","",false,start,start+45,block)) }
+        fun save(s: Planning, p: PlanPreview, overlap: Boolean = false) = store.confirmPlan(s,p,overlap,signal) { it() }
+        val first = Planning(1,card)
+        val busy = preview(first,600)
+        check(busy.conflicts.minutes==15 && busy.conflicts.alternative==PlanTime(660,705))
+        rejects { save(first,busy) }
+        store.updateCalendar({it.save(plans().single().copy(title="Changed"))}) { it() }
+        rejects { save(first,busy,true) }
+        val canceled = Planning(1,writer)
+        val ready = preview(canceled,660)
+        rejects { store.confirmPlan(canceled,ready,false,signal) { canceled.close(); it() } }
+        check(plans().size==1)
+        val second = Planning(1,card)
+        val superseded = preview(second,600)
+        val chosen = preview(second,660)
+        rejects { save(second,superseded,true) }
+        save(second,chosen)
+        rejects { save(second,chosen) }
+        val copy = plans().single { it.id==chosen.item.id }
+        check(!copy.done && copy.minutes==0 && copy.revision==1L && store.currentTimer()==null)
+        val ask = Asking(1,OnceItem(copy))
+        val allowed = ask.preview(true,true,false,PlanQuestion.LENGTH)
+        check(store.answerOnce(ask,allowed,signal)=="45 minutes")
+        rejects { store.answerOnce(ask,allowed,signal) }
+        val stale = Asking(1,OnceItem(copy))
+        val request = stale.preview(false,false,true,PlanQuestion.TITLE)
+        store.updateCalendar({ it.save(copy.copy(notes="later")) }) { it() }
+        rejects { store.answerOnce(stale,request,signal) }
+        val forgotten = Planning(1,writer)
+        val approved = preview(forgotten,900)
+        memory(MemoryChange.Forget(store.memorySnapshot().heads.single().revision))
+        rejects { save(forgotten,approved) }
+        val privateId = store.commitEntry(null,"Keep private. Test 🌳 wood.","Private")
+        val passage = kept(Source.Entry(privateId,1))
+        check(!open(passage) && passage.writer==null && passage.original.contains("🌳"))
+        val journal = Planning(1,passage)
+        rejects { preview(journal,900) }
+        val task = store.readPlanning(signal) { journal.preview(it,PlanFields(day,"A task","",true,-1,900)) }
+        save(journal,task)
+        val changed = Planning(1,passage)
+        val invalid = preview(changed,900,null)
+        store.commitEntry(privateId,"Updated","Private")
+        rejects { save(changed,invalid) }
+        check(store.entry(privateId)?.recall==false && store.entry(privateId)?.conversations!!.isEmpty())
+        check(store.messages(chat)==history && store.chatPage().draft=="Untouched chat draft")
+        val switched = Planning(1,card)
+        val previous = preview(switched,900,null)
+        store.newChat()
+        rejects { save(switched,previous) }
+        store.close()
+        store.open(key)
+        check(plans().size==3 && plans().single { it.id==copy.id }.end==705)
+    }
+
     @Test fun fieldVoiceAndTimer() = withStore("field") { store,key ->
         val day=LocalDate.of(2026,6,21)
         val signal=CancellationSignal()

@@ -19,6 +19,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.nullxoid.android.edge.organize.*
+import com.nullxoid.android.edge.vault.PlanSource
 import com.nullxoid.android.edge.vault.PrivateField
 import com.nullxoid.android.edge.vault.VaultController
 import com.nullxoid.android.edge.vault.WriterPage
@@ -41,7 +42,8 @@ private fun Modifier.trackInput(interact: () -> Unit) = pointerInput(Unit) {
 }
 
 @Composable
-internal fun ThoughtDialog(edge: EdgeApplication, target: OrganizeTarget, phase: InferenceSession.Phase, close: () -> Unit) {
+internal fun ThoughtDialog(edge: EdgeApplication, target: OrganizeTarget, phase: InferenceSession.Phase,
+                           rememberOriginal: (PlanSource)->Unit, close: () -> Unit) {
     val engine = edge.organizer
     val status by engine.state.collectAsState()
     var source by remember(target) {
@@ -64,7 +66,7 @@ internal fun ThoughtDialog(edge: EdgeApplication, target: OrganizeTarget, phase:
                     if (selected is Source.Chat) TextButton(enabled=!status.active,onClick={engine.cancel(); source=null}) {
                         Text("‹ Choose messages  ·  ${selected.messages.size} selected")
                     }
-                    ReviewScreen(edge,selected,phase==InferenceSession.Phase.READY,status)
+                    ReviewScreen(edge,selected,phase==InferenceSession.Phase.READY,status,rememberOriginal)
                 }
             }
         }
@@ -130,7 +132,8 @@ private fun WriterPicker(vault: VaultController, id: String, choose: (Source.Cha
 }
 
 @Composable
-private fun ReviewScreen(edge: EdgeApplication, source: Source, modelReady: Boolean, status: Organizing) {
+private fun ReviewScreen(edge: EdgeApplication, source: Source, modelReady: Boolean, status: Organizing,
+                         rememberOriginal: (PlanSource)->Unit) {
     val engine = edge.organizer
     var mode by remember { mutableStateOf(OutputMode.GROUP) }
     var slot by remember(mode) { mutableStateOf(Slot.DRAFT) }
@@ -212,7 +215,7 @@ private fun ReviewScreen(edge: EdgeApplication, source: Source, modelReady: Bool
             dismissButton={ TextButton(onClick={confirmation=null}) { Text("Cancel") } })
     }
     key(mode,slot,sheet?.stamp?.id) {
-        PassageList(view,sheet,enabled,readable,edge.vault::interacted,::save) {
+        PassageList(view,sheet,enabled,readable,edge.vault::interacted,::save,edge.vault::planFrom,rememberOriginal) {
             Text(modeHint)
             if (sheet!=null) {
                 if (!readable) Text("${sheet.total} processed  ·  ${sheet.cards.count { it.tag==unclassified }} in Your words",
@@ -254,6 +257,7 @@ private class Confirmation(val title:String,val description:String,val apply:()-
 @Composable
 private fun PassageList(view: Review, sheet: Sheet?, enabled: Boolean, readable: Boolean,
                         interact: ()->Unit, save: (Change)->Unit,
+                        plan: (PlanSource)->Unit, rememberOriginal: (PlanSource)->Unit,
                         actions: @Composable ColumnScope.() -> Unit) {
     var filter by remember { mutableStateOf<Label?>(null) }
     var showSource by remember { mutableStateOf(false) }
@@ -321,6 +325,12 @@ private fun PassageList(view: Review, sheet: Sheet?, enabled: Boolean, readable:
                             Text(if (c.origin==Origin.EDIT) "Your wording" else "Suggested wording",
                                 style=MaterialTheme.typography.labelLarge)
                             Text(it)
+                        }
+                        if (readable && c.choice == Choice.KEEP) {
+                            OutlinedButton(enabled=enabled,onClick={plan(PlanSource.kept(view,c))}) { Text("Plan this") }
+                            if (chat != null) TextButton(enabled=enabled,onClick={
+                                rememberOriginal(PlanSource.kept(view,c))
+                            }) { Text("Remember original message") }
                         }
                         if (!readable) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=spacing) {
                             fun decide(choice: Choice) {

@@ -53,7 +53,7 @@ internal fun journalMarkdown(markdown: String) = buildAnnotatedString {
 
 @Composable
 internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:InferenceSession.Phase,
-    source:(String)->Unit,settings:()->Unit, rememberWriter:(WriterRef)->Unit, organize:((String)->Unit)?=null) {
+    source:(String)->Unit,settings:()->Unit, rememberWriter:(PlanSource)->Unit, organize:((String)->Unit)?=null) {
     val protection by vault.state.collectAsState()
     val s by chat.state.collectAsState()
     val page=s.page
@@ -156,9 +156,15 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
                         TextButton(onClick={source(id)}) { Text("Journal source · " + (labels[id] ?: "Entry ${index+1}")) }
                     }
                     if (mine) {
-                        TextButton(enabled=controls && !protection.busy, onClick={
-                            rememberWriter(WriterRef(page.id,page.sequences[indexInPage]))
-                        }) { Text("Remember") }
+                        Row {
+                            val ref = WriterRef(page.id,page.sequences[indexInPage])
+                            TextButton(enabled=controls && !protection.busy, onClick={
+                                vault.planFrom(PlanSource.message(ref,msg.body))
+                            }) { Text("Plan this") }
+                            TextButton(enabled=controls && !protection.busy, onClick={
+                                rememberWriter(PlanSource.message(ref,msg.body))
+                            }) { Text("Remember") }
+                        }
                     } else if (msg.memoryTopic != null) {
                         Text("Saved memory · " + MemoryTopics.label(msg.memoryTopic),
                             style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)

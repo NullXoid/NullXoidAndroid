@@ -154,6 +154,41 @@ class VaultStore(val root: File) {
         fencedChatWrite(db,commit) { operation(Connections(db)) }
     }
 
+    @Synchronized internal fun <T> readPlanning(signal: CancellationSignal, read: (PlanningData) -> T) =
+        cancellableRead(signal) { read(PlanningData(database(),signal)) }
+
+    @Synchronized internal fun confirmPlan(session: Planning, review: PlanPreview, overlap: Boolean,
+                                           signal: CancellationSignal, commit: (() -> Unit) -> Unit) {
+        session.submit(review,overlap)
+        val db = database()
+        val ticket = epoch.get()
+        signal.throwIfCanceled()
+        sweepMemory(db)
+        fencedChatWrite(db,{ mark ->
+            commit {
+                checkEpoch(ticket)
+                signal.throwIfCanceled()
+                check(session.active() && review.fresh())
+                mark()
+            }
+        }) {
+            val data = PlanningData(db,signal)
+            data.verify(session.source,review.block)
+            check(review.conflicts.unchanged(data.conflicts(review.item,session.zone)))
+            Connections(db).save(review.item,SessionChoice())
+        }
+    }
+
+    @Synchronized internal fun answerOnce(session: Asking, review: Disclosure, signal: CancellationSignal) =
+        readPlanning(signal) { data ->
+            session.submit(review)
+            data.verify(session.item,review.fields)
+            val answer = review.fields.answer(review.question,session.zone)
+            data.verify(session.item,review.fields)
+            check(session.active())
+            answer
+        }
+
     @Synchronized internal fun writeReflection(title: String, body: String, commit: (() -> Unit) -> Unit) {
         require(body.isNotBlank() && fits(body, MAX_ENTRY_BYTES) && fits(title,512))
         val db = database()
@@ -201,11 +236,17 @@ class VaultStore(val root: File) {
         }
     }
 
-    @Synchronized internal fun changeMemory(view: MemorySnapshot, change: MemoryChange, commit: (() -> Unit) -> Unit) {
+    @Synchronized internal fun changeMemory(view: MemorySnapshot, change: MemoryChange, original: PlanSource? = null, commit: (() -> Unit) -> Unit) {
         val db = database()
         val ticket = epoch.get()
         sweepMemory(db)
         fencedChatWrite(db, commit) {
+            if (original != null && change is MemoryChange.Save) {
+                original.verify(OrganizationData(db))
+                val writer = checkNotNull(original.writer)
+                val from = change.reviewed.origin as MemorySource.Writer
+                check(from.conversation == writer.chat && from.sequence == writer.sequence)
+            }
             MemoryData(db).apply(view, change)
             checkEpoch(ticket)
         }

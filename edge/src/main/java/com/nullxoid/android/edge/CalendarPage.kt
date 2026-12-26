@@ -206,7 +206,7 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
                         if(agenda.tasks.isNotEmpty()) item { SectionTitle("Tasks · "+agenda.taskProgress) }
                         items(agenda.tasks,key={it.id}) { task ->
                             PlanCard(task,now,enabled,agenda.totals[task.id],ui::openTask,
-                                edit={ui.editing=PlanEdit(task)}, remove={removing=task},
+                                ask={controller.askOnce(task)}, edit={ui.editing=PlanEdit(task)}, remove={removing=task},
                                 action={save(task.copy(done=!task.done))})
                         }
                         if(day>=today) items(week.suggestions(day)) { r ->
@@ -217,7 +217,7 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
                         if(agenda.activities.isNotEmpty()) item { SectionTitle("Activities") }
                         items(agenda.activities,key={it.id}) { activity ->
                             PlanCard(activity,now,enabled,null,ui::openTask,
-                                edit={ui.editing=PlanEdit(activity)},remove={removing=activity},
+                                ask={controller.askOnce(activity)}, edit={ui.editing=PlanEdit(activity)},remove={removing=activity},
                                 action={ui.repeat=activity},openSession={ ui.detail=activity.id },
                                 log={ui.editing=PlanEdit(activity.copy(done=true),fromPlan=true)},
                                 rule=week.routine(activity.routineId)?.title)
@@ -276,7 +276,7 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun PlanCard(item: PlanItem, now: LocalDateTime, enabled: Boolean,
                      totals: ActivityTotals?, openTask: (TaskRef) -> Unit,
-                     edit: () -> Unit, remove: () -> Unit, action: () -> Unit,
+                     ask: () -> Unit, edit: () -> Unit, remove: () -> Unit, action: () -> Unit,
                      openSession: () -> Unit = {}, log: () -> Unit = {}, rule: String? = null) {
     val late = item.overdue(now)
     val status = when {
@@ -311,6 +311,7 @@ private fun PlanCard(item: PlanItem, now: LocalDateTime, enabled: Boolean,
             if(!item.task && item.done) TextButton(enabled=enabled,onClick=openSession){Text("View session ›")}
             if(!item.task && !item.done && item.day<=now.toLocalDate()) TextButton(enabled=enabled,onClick=log){Text("Log this activity")}
             if (item.notes.isNotBlank()) Text(item.notes)
+            TextButton(enabled=enabled,onClick=ask) { Text("Ask once in Discuss") }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(modifier = Modifier.weight(1.35f), enabled = enabled, onClick = action) { Text(primaryAction) }
                 TextButton(modifier = Modifier.weight(.8f), enabled = enabled, onClick = edit) { Text("Edit") }

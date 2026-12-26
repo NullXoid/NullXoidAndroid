@@ -1,6 +1,6 @@
 package com.nullxoid.android.edge
 
-import com.nullxoid.android.edge.memory.WriterRef
+import com.nullxoid.android.edge.vault.PlanSource
 import android.os.Bundle
 import android.os.Process
 import android.view.WindowManager
@@ -118,7 +118,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     var utility by remember(vault.epoch,open) { mutableStateOf<EdgePage?>(EdgePage.CALENDAR) }
     var selectedDay by remember(vault.epoch) { mutableStateOf(java.time.LocalDate.now()) }
     var showTimer by remember(vault.epoch) { mutableStateOf(false) }
-    var memorySource by remember(vault.epoch) { mutableStateOf<WriterRef?>(null) }
+    var memorySource by remember(vault.epoch) { mutableStateOf<PlanSource?>(null) }
     var editor by remember(vault.epoch) { mutableStateOf(false) }
     val browsing = remember(vault.epoch) { BrowserSession() }
     val searching = remember(vault.epoch) { BrowserSession() }
@@ -190,7 +190,11 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     val chat = edge.chat.state.collectAsState()
     var organizing by remember(vault.epoch) { mutableStateOf<OrganizeTarget?>(null) }
     if (open && vault.allowsChat()) organizing?.let { target ->
-        ThoughtDialog(edge,target,state.phase) { organizing=null }
+        ThoughtDialog(edge,target,state.phase,{ original ->
+            organizing = null
+            navigate(EdgePage.MEMORY)
+            memorySource = original
+        }) { organizing=null }
     }
     val organization = edge.organizer.state.collectAsState()
     val trial = edge.trial.state.collectAsState()
@@ -203,6 +207,12 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     val status = orbState(open, state.phase, state.stopped, processing)
     FieldShell(edge.vault, vault, { day -> selectedDay=day; editor=false; navigate(EdgePage.CALENDAR) },
         { showTimer=true; editor=false; navigate(EdgePage.CALENDAR) }) {
+    if (open && vault.allowsChat()) PlanningPanel(edge.vault) { day ->
+        organizing = null
+        selectedDay = day
+        showTimer = false
+        navigate(EdgePage.CALENDAR)
+    }
     NavigationFeedback(vault.epoch, open, vault.preferences) { milestone ->
     EdgeNavigation(pager, utility, navigate, { utility = null }, vault.epoch, open, edge.vault::lock, status, milestone) { page ->
         if (page != EdgePage.SETTINGS) {
