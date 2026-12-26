@@ -76,6 +76,25 @@ with tempfile.TemporaryDirectory() as folder:
     assert db.execute(cols+" WHERE p.id='prior'").fetchone()[9:]==(None,)*9
     assert db.execute("SELECT count(*) FROM activity_work").fetchone()==(0,)
     print('PASS build 19 schema 12 → 13 SQLite rollback, reopen, preserved records, no inferred links or minutes')
+    additions=re.findall(r'"""(CREATE .*?)"""',source('FieldSchema'),re.S)
+    assert len(additions)==4
+    db.execute('BEGIN')
+    for statement in additions: db.execute(statement)
+    db.execute('PRAGMA user_version=14')
+    db.rollback()
+    assert db.execute('PRAGMA user_version').fetchone()==(13,)
+    assert not db.execute("SELECT name FROM sqlite_master WHERE name='timer_context'").fetchone()
+    db.execute('BEGIN')
+    for statement in additions: db.execute(statement)
+    db.execute('PRAGMA user_version=14')
+    db.commit()
+    db.close()
+    db=openDb()
+    assert db.execute('PRAGMA user_version').fetchone()==(14,)
+    assert records(db,tables)==original
+    assert not list(db.execute('PRAGMA foreign_key_check'))
+    stmts+=additions
+    print('PASS schema 13 → 14 rollback, preservation and reopen')
     assert all(stmt==db.execute("SELECT sql FROM sqlite_master WHERE name=?",(stmt.split()[2].split('(')[0],)).fetchone()[0] for stmt in stmts)
     raw=re.findall('"""(.*?)"""|"([^"\n]*)"',pl+'\n'+co,re.S)
     queries=[expand(l or s) for l,s in raw if (l or s).startswith(('SELECT ','$PLAN_COLUMNS','INSERT ','DELETE FROM ','UPDATE '))]

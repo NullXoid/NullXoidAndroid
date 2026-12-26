@@ -78,6 +78,16 @@ internal class CalendarState(val controller: VaultController) {
 @Composable
 internal fun CalendarPage(controller: VaultController, vault: VaultView,
                           selected: LocalDate = LocalDate.now(), showTimer: Boolean=false, opened: () -> Unit={}) {
+    var covered by remember(vault.epoch) {
+        mutableStateOf(controller.app.getSharedPreferences("appearance",android.content.Context.MODE_PRIVATE)
+            .getBoolean("coverCalendar",false))
+    }
+    if(covered) {
+        Text("Calendar",style=MaterialTheme.typography.headlineLarge)
+        Text("Your plans and timer are hidden.")
+        Button({covered=false}) { Text("Show calendar") }
+        return
+    }
     val now by produceState(LocalDateTime.now()) {
         while (true) {
             val current=LocalDateTime.now()
@@ -437,6 +447,7 @@ private fun PlanEditor(edit: PlanEdit, vault: VaultView, controller: VaultContro
                     TextButton(onClick = ::close, enabled = enabled) { Text(if (picking) "Back" else "Cancel") }
                     Spacer(Modifier.weight(1f))
                     Button(enabled = enabled && (picking || !futureLog && !waiting && candidate.valid() &&
+                        (!logged || candidate.start<0 || candidate.end<0 || span>0) &&
                         (rule==null || item.day>=rule.first) && (!timed || !logged && item.day==initial.day)), onClick = {
                         if (picking) {
                             item = item.copy(day = pendingDay)
@@ -493,7 +504,7 @@ private fun PlanEditor(edit: PlanEdit, vault: VaultView, controller: VaultContro
                                 Text(if (item.task) "Due time must be later than the start on this day."
                                     else "Choose different times or leave one blank.", color = MaterialTheme.colorScheme.error)
                             else if(!item.task && start>=0 && end>=0 && span==0)
-                                Text("These times cross an ambiguous or missing clock time. Check the date and enter minutes manually.",color=MaterialTheme.colorScheme.error)
+                                Text("Time is ambiguous or missing. Choose different times or clear them to log minutes.",color=MaterialTheme.colorScheme.error)
                             else if(!item.task && candidate.time.overnight()) Text("Ends next day · Counts on the start date")
                             TextButton(enabled = enabled, onClick = { from = ""; to = ""; showTime = false }) {
                                 Text(if (item.task) "Use due date only" else "Remove times")

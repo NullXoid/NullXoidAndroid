@@ -11,7 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.nullxoid.android.edge.vault.*
 import java.time.LocalDate
@@ -57,6 +57,13 @@ internal fun FieldShell(controller: VaultController, view: VaultView, date: (Loc
 internal fun ClockSettings() {
     val mode = LocalMode.current
     val context = LocalContext.current
+    val privacy=remember { context.getSharedPreferences("appearance",Context.MODE_PRIVATE) }
+    var cover by remember { mutableStateOf(privacy.getBoolean("coverCalendar",false)) }
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text("Hide calendar details until I reveal them",Modifier.weight(1f))
+        Switch(cover,{cover=it;privacy.edit().putBoolean("coverCalendar",it).apply()},
+            Modifier.semantics {contentDescription="Hide calendar details"})
+    }
     Text("Time format", style=MaterialTheme.typography.titleMedium)
     ClockMode.entries.forEach { option ->
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp).selectable(mode.value==option, role=Role.RadioButton) {

@@ -235,6 +235,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
             verticalArrangement = Arrangement.Center) {
             Text(if (searchPage) "Search" else "Journal", Modifier.semantics { heading() }.padding(vertical = 6.dp),
                 style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif))
+            if (!searchPage) VoiceShortcut(controller,v)
             if (!searchPage) Button(onClick = { if (v.dirty) resume() else open(null) }, enabled = !v.busy) {
                 Text(if (v.dirty) "Resume draft" else "New entry")
             }
@@ -285,7 +286,12 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
                                 val prior = window[index - 1]
                                 if (chosen == null && (index == 0 || prior == null ||
                                     (if (q.sort == JournalSort.TITLE) prior.section != row.section else localDay(prior.date, zone) != localDay(row.date, zone)))) {
-                                    Text(group, Modifier.padding(top = 8.dp).semantics { heading() },
+                                    val openDay=LocalDateLink.current
+                                    val header=if(q.sort==JournalSort.TITLE) Modifier else Modifier
+                                        .fillMaxWidth().heightIn(min=48.dp).clickable(onClickLabel="Open day in Calendar") {
+                                            openDay(localDay(row.date,zone))
+                                        }
+                                    Text(group, header.padding(top = 8.dp).semantics { heading() },
                                         style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                                 }
                                 BrowseEntry(row, chosen, zone) { open(row.id) }

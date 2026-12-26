@@ -299,6 +299,25 @@ class VaultStore(val root: File) {
         revision++
     }
 
+    /** Audio never enters the text index or a model prompt. Keep the existing draft intact. */
+    @Synchronized internal fun writeVoice(body: String, audio: ByteArray?, commit: (() -> Unit) -> Unit) {
+        require(body.isNotBlank() && fits(body,MAX_ENTRY_BYTES) && '\u0000' !in body)
+        require(audio==null || (audio.size in 2..VOICE_BYTES && audio.size%2==0))
+        val db=database()
+        val entry=UUID.randomUUID().toString()
+        fencedChatWrite(db,commit) {
+            insertPrivateEntry(db,entry,"Voice note",body,System.currentTimeMillis())
+            if(audio!=null) db.execSQL("INSERT INTO attachments(id,entry_id,name,payload) VALUES(?,?,?,?)",
+                arrayOf<Any>(UUID.randomUUID().toString(),entry,VOICE_NAME,audio))
+        }
+    }
+
+    @Synchronized internal fun voiceId(entry: String) = database().rawQuery(
+        """SELECT id FROM attachments WHERE entry_id=? AND name=? AND length(payload) BETWEEN 2 AND ?
+        AND length(payload)%2=0 LIMIT 1""",arrayOf(entry,VOICE_NAME,VOICE_BYTES.toString())).use {
+            if(it.moveToFirst()) it.getString(0) else null
+        }
+
     @Synchronized fun addAttachment(entryId: String, name: String, bytes: ByteArray): String {
         require(fits(name, 1024) && bytes.size <= MAX_ATTACHMENT_BYTES)
         val id = UUID.randomUUID().toString()
@@ -1036,6 +1055,8 @@ class VaultStore(val root: File) {
         internal const val MAX_ENTRIES = 20_000
         const val MAX_ENTRY_BYTES = 65536
         const val MAX_DRAFT_BYTES = 6 * (MAX_ENTRY_BYTES + 512) + 1024
+        internal const val VOICE_BYTES = 16000 * 2 * 240
+        private const val VOICE_NAME = "edge-voice-v1.s16le-16000-mono"
         const val MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
         const val MAX_OUTLINE_BYTES = 120000
         internal const val CHAT_INPUT_BYTES = 16384

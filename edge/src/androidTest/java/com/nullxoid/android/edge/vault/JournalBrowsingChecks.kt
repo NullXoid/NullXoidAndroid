@@ -900,6 +900,52 @@ class JournalBrowsingChecks {
         rejects { store.taskChoices("",0,CancellationSignal().apply { cancel() }) }
     }
 
+    @Test fun fieldVoiceAndTimer() = withStore("field") { store,key ->
+        val day=LocalDate.of(2026,6,21)
+        val signal=CancellationSignal()
+        val place=SolarPlace(40.7128,-74.006,"America/New_York")
+        val rule=Routine("Cedar",first=day,sun=SunRule(SunEvent.RISE,30))
+        val task=PlanItem(day,"Fictional outcome",task=true)
+        val activity=PlanItem(day,"Practice",linkedTask=task.taskRef(),routineId=rule.id)
+        fun week()=store.calendarWeek(day,signal)
+        fun write(op: (Connections)->Unit) = store.updateCalendar(op){it()}
+        write { it.savePlace(place);it.saveRoutine(rule);it.save(task);it.save(activity) }
+        write { it.prioritize(task.copy(revision=1),true) }
+        val timer=SessionTimer("field","Practice",day,rule.id,task.taskRef(),activity.id,0,200,1000,boot=2)
+        write { it.setTimer(timer,true) }
+        store.close()
+        store.open(key)
+        check(week().place==place && week().routines.single().sun==rule.sun)
+        check(week().priorities==setOf(task.id))
+        val restored=checkNotNull(store.currentTimer())
+        check(restored.boot==2 && restored.started==1000L)
+        val paused=restored.pause(60200,61000)
+        check(paused.elapsed(96000,96800)==60000L)
+        write { it.setTimer(paused,false) }
+        val done=week().items.single { it.id==activity.id }.copy(done=true,minutes=2)
+        val choice=SessionChoice(timer=paused.id)
+        write { it.save(done,choice) }
+        check(runCatching { write { it.save(done,choice) } }.isFailure)
+        check(store.currentTimer()==null && week().score(rule).minutes==2)
+        check(!store.agenda(day,signal).tasks.single().done)
+        store.saveDraft("Independent draft")
+        val audio=ByteArray(1100000) { (it%13).toByte() }
+        check(runCatching {store.writeVoice("Cancelled",audio) {}}.isFailure)
+        check(store.entries().isEmpty())
+        check(runCatching {store.writeVoice("Invalid",byteArrayOf(1)) { it() }}.isFailure)
+        store.writeVoice("Fictional transcript",audio) { it() }
+        store.close()
+        store.open(key)
+        check(store.readDraft()=="Independent draft")
+        val entry=store.entries().single()
+        check(!entry.recall && entry.body=="Fictional transcript")
+        val ref=checkNotNull(store.voiceId(entry.id))
+        check(store.attachment(ref).contentEquals(audio))
+        store.deleteEntry(entry.id)
+        check(store.voiceId(entry.id)==null && runCatching { store.attachment(ref) }.isFailure)
+        check(store.readDraft()=="Independent draft")
+    }
+
     @Test fun connectedPlanner() = withStore("connections") { store, key ->
         val day = LocalDate.of(2024,4,6)
         fun week(date: LocalDate = day) = store.calendarWeek(date,CancellationSignal())

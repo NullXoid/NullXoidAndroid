@@ -231,7 +231,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         }
         Text("Vault and recovery",style=MaterialTheme.typography.titleLarge)
         VaultPanel(activity,edge.vault,vault,documents,true,openVault) {}
-        if(vault.allowsChat()) { ClockSettings(); JournalSettings(edge,vault) }
+        if(vault.allowsChat()) { ClockSettings(); VoiceSettings(); JournalSettings(edge,vault) }
         HorizontalDivider()
         Text("Models",style=MaterialTheme.typography.titleLarge)
         for (model in ModelStore.CATALOG) {

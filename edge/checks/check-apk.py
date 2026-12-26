@@ -34,8 +34,10 @@ def main():
     }
     print(f"{args.apk.name} permissions: {sorted(permissions)}", flush=True)
     print(f"{args.apk.name} exported components: {sorted(exported)}", flush=True)
-    if permissions - {app_id + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", "android.permission.USE_BIOMETRIC"}:
+    if permissions - {app_id + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", "android.permission.USE_BIOMETRIC", "android.permission.RECORD_AUDIO"}:
         raise ValueError(f"Unexpected permission: {permissions}")
+    if "android.permission.RECORD_AUDIO" not in permissions:
+        raise ValueError("Missing on-demand microphone permission")
     if exported != {("activity", "com.nullxoid.android.edge.EdgeActivity")}:
         raise ValueError(f"Unexpected exported components: {exported}")
     with ZipFile(args.apk) as apk:

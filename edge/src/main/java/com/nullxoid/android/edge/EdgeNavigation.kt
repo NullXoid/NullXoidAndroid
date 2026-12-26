@@ -62,6 +62,7 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
     val closeChooser: () -> Unit = { choosing = false; refocus = true }
     // Pass the same action to both controls. Local callable references can compare
     // equal across sessions even when they capture different navigation callbacks.
+    val dateLink=LocalDateLink.current
     val go: (EdgePage) -> Unit = { dest -> dismissKeyboard(); navigate(dest) }
     BackHandler(enabled = page != null && !choosing, onBack = back)
     LaunchedEffect(pager, page) {
@@ -84,9 +85,9 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
                     verticalAlignment = Alignment.CenterVertically) {
                     if (page != null && !ime) TextButton(onClick = back) { Text("Back") }
                     if (compact) ScreenOpener(status, milestone, opener, true, openChooser)
-                    Column(Modifier.weight(1f).padding(horizontal = 8.dp).then(
+                    Column(Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(min=48.dp).then(
                         if (canLock && page != EdgePage.CALENDAR) Modifier.clickable(role=Role.Button,
-                            onClickLabel="Open Calendar") { go(EdgePage.CALENDAR) }.calendarSwipe { go(EdgePage.CALENDAR) }
+                            onClickLabel="Open Calendar") { dismissKeyboard();dateLink(java.time.LocalDate.now()) }.calendarSwipe { dismissKeyboard();dateLink(java.time.LocalDate.now()) }
                         else Modifier)) {
                         if (!compact && canLock && page != EdgePage.CALENDAR) Text(java.time.LocalDate.now().calendarLabel(), style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)

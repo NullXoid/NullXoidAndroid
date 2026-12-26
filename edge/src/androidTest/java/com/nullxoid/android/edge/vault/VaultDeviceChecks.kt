@@ -717,6 +717,12 @@ class VaultDeviceChecks {
         }
     }
 
+    @Test fun fieldLaunchAndLock() {
+        check(context.packageName=="com.nullxoid.android.edge.testbuild")
+        check(android.os.Build.SUPPORTED_ABIS.first()=="x86_64")
+        verifyPromptAndLock(context, File(transfer,"credential"),"Unused note","Fictional unsent note",fieldOnly=true)
+    }
+
     @Test fun nativePromptAndScreenLock() {
         val secret = secretFile.readBytes()
         val credential = File(transfer, "credential")

@@ -479,6 +479,25 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         }
     }
 
+    internal fun saveVoice(text: String, buffer: ByteArray?, after: () -> Unit) {
+        if(!isOpen.value || states.value.busy) return
+        val ticket=epoch
+        // Give the worker its own bounded copy so disposal cannot race the database write.
+        val copy=buffer?.copyOf()
+        states.value=states.value.copy(busy=true,message="")
+        db.execute {
+            try {
+                if (!live(ticket)) return@execute
+                store.writeVoice(text,copy) { commit ->
+                    synchronized(gate) { check(ticket==epoch && authorized && visible); commit() }
+                }
+                presentOpen(ticket,notice="Voice note saved privately.",after=after)
+            } catch (_: Exception) {
+                failure(ticket,"Voice note could not be saved. Check available storage and try again.")
+            } finally { copy?.fill(0) }
+        }
+    }
+
     internal fun saveReflection(title: String, body: String, after: () -> Unit) {
         val ticket = epoch
         change("Reflection saved privately in Journal.", after) {

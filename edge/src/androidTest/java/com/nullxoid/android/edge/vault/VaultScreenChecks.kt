@@ -59,7 +59,7 @@ internal class ScreenChatProbe(val empty: () -> Boolean, val ready: () -> Boolea
                                val refresh:()->Unit, val verifyOrganization:()->Unit, val capture:(EdgeActivity,String)->Unit)
 
 /** Exercise the real activity lifecycle, controller and Android credential UI on an English test AVD. */
-internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String, chat: ScreenChatProbe? = null) {
+internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String, chat: ScreenChatProbe? = null, fieldOnly: Boolean = false) {
     val instrument = InstrumentationRegistry.getInstrumentation()
     val ui = instrument.uiAutomation
     ui.serviceInfo = requireNotNull(ui.serviceInfo).apply {
@@ -101,6 +101,27 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         instrument.runOnMainSync { controller.continueWithoutBackup() }
         await("encrypted recovery acknowledgement") {
             controller.state.value.step == BackupStep.NONE && !controller.state.value.busy
+        }
+        await("first screen is Calendar") { rendered.pane("Calendar")!=null && rendered.visible("Routines") }
+        if(fieldOnly) {
+            await("open journal from Calendar") { rendered.click("Journal") }
+            await("new journal entry") { rendered.click("New entry") }
+            await("voice entry control") { rendered.click("Voice note") }
+            await("voice sheet before permission") { rendered.visible("Allow microphone") }
+            check(context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+            await("close voice sheet") { rendered.click("Close") }
+            instrument.runOnMainSync { controller.draft(null,draft) }
+            await("draft stored") { controller.state.value.draftSaved && controller.state.value.draft.body==draft }
+            await("lock while editing") { rendered.click("Lock vault") }
+            await("draft redacted") { rendered.lockPanel(entry,draft) }
+            unlock(false)
+            await("calendar after unlock") {
+                rendered.pane("Calendar")!=null && rendered.visible("Routines") && rendered.excludes(draft,entry)
+            }
+            check(controller.state.value.draft.body==draft)
+            await("journal after unlock") { rendered.click("Journal") }
+            await("draft requires explicit resume") { rendered.visible("Resume draft") && rendered.fieldBounds("Your words")==null }
+            return
         }
         if (chat != null) {
             instrument.runOnMainSync { controller.setTimeout(300) }
@@ -153,6 +174,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
                     rendered.lockPanel(entry, draft) && rendered.excludes("Milestone saved", "Along the river")
             }
             unlock(create = false)
+            rendered.choose("Journal")
             await("browse no replay after unlock") { rendered.orbLabel() == "No model loaded" && rendered.rail() != null }
             checkUtilityDock(ui, rendered, afterUnlock = true)
         }
@@ -263,7 +285,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             rendered.openChooser()
             await("lock from screen picker") { rendered.click("Lock vault") }
             await("locked chat and dismissed picker") {
-                controller.state.value.phase == VaultPhase.LOCKED && rendered.pane("Journal") != null &&
+                controller.state.value.phase == VaultPhase.LOCKED && rendered.pane("Calendar") != null &&
                     rendered.lockPanel(entry, draft) && rendered.excludes(chat.draft)
             }
             unlock(create = false)
@@ -277,6 +299,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             await("browse lock from search") { rendered.click("Lock vault") }
             await("browse search redaction") { hidden() && rendered.lockPanel(entry, draft) && rendered.excludes(query) }
             unlock(create = false)
+            rendered.choose("Journal")
             await("browse months before lock") { rendered.rail() != null }
             swipe(ui, requireNotNull(rendered.rail()), .5f, .12f, .5f, .99f, hold = true) {
                 await("browse historical month during drag") { rendered.visible("2018") }
@@ -292,6 +315,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             checkControlledTurns(activity, controller, rendered)
             await("browse locked after controlled turns") { rendered.lockPanel(entry, draft) && hidden() }
             unlock(create = false)
+            rendered.choose("Journal")
             await("browse open calendar before lock") { rendered.click("Jump to date") }
             await("browse populated calendar before lock") { rendered.visible("Go to month") }
         }
@@ -706,7 +730,25 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
                 await("browse session detail") { screen.visible("Session details") && screen.visible("Logged · 25 min") }
                 await("browse close session") { screen.click("Close") }
                 await("browse habit count link") { screen.click("Habits") }
-                await("browse no double count") { screen.visible("History · 1 this week") && screen.visible("View link") }
+                // A routine adds a row above History. The link can be below the viewport.
+                val savedWeek=screenRead(controller) { store ->
+                    store.calendarWeek(java.time.LocalDate.now(),android.os.CancellationSignal())
+                }
+                val tap=savedWeek.events.single()
+                val session=savedWeek.items.single { it.id==tap.activity }
+                check(tap.label=="I practiced" && !tap.fromSession)
+                check(session.done && session.minutes==25 &&
+                    savedWeek.routine(session.routineId)?.title=="Workshop")
+                check(savedWeek.linkedTaps(session.id)==listOf(tap))
+                agendaRow("History · 1 this week",atEnd=true)
+                val linkWasVisible=screen.visible("View link")
+                agendaRow("View link",atEnd=true)
+                instrument.sendStatus(2, Bundle().apply {
+                    putString("EDGE_BROWSE_METRIC", "reused_habit_taps="+savedWeek.events.size)
+                })
+                instrument.sendStatus(2, Bundle().apply {
+                    putString("EDGE_BROWSE_METRIC", "link_needed_scroll="+(if(linkWasVisible) 0 else 1))
+                })
                 await("browse back to calendar") { screen.click("Calendar") }
             }
         }
@@ -1155,6 +1197,70 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
         return null
     }
 
+    // API 37 AOSP presents a Compose number pad with no editable password node.
+    // Restricted to the synthetic, x86_64 test application on this disposable AVD.
+    private fun enterAvdPad(pin: ByteArray): Boolean {
+        if (android.os.Build.VERSION.SDK_INT != 37 ||
+            android.os.Build.SUPPORTED_ABIS.first() != "x86_64" ||
+            !android.os.Build.MODEL.contains("Android SDK built for x86_64") ||
+            InstrumentationRegistry.getInstrumentation().targetContext.packageName !=
+                "com.nullxoid.android.edge.testbuild") return false
+        data class Pad(val id: Int, val buttons: Map<Char,AccessibilityNodeInfo>, val submit: AccessibilityNodeInfo)
+        fun pad(): Pad? {
+            if (guard.isDeviceLocked) return null
+            ui.clearCache()
+            for (window in ui.windows) {
+                if (!window.isFocused || (selectedWindow != -1 && selectedWindow != window.id)) continue
+                val root = window.root ?: continue
+                if (root.packageName?.toString() != "com.android.systemui") continue
+                var named=false
+                var submit: AccessibilityNodeInfo?=null
+                val buttons=mutableMapOf<Char,AccessibilityNodeInfo>()
+                fun visit(n: AccessibilityNodeInfo, onPad: Boolean) {
+                    val id=n.viewIdResourceName.orEmpty().substringAfterLast('/')
+                    val inside=onPad || id=="cred_pin_pad"
+                    if (n.isVisibleToUser && n.isEnabled) {
+                        if (id=="title" && n.text?.toString()==title) named=true
+                        if (inside && id=="key_enter" && n.isClickable) submit=n
+                        if (inside && n.className?.toString()=="android.widget.TextView") {
+                            val digit=n.text?.toString()?.singleOrNull()
+                            if (digit!=null && digit in '0'..'9') buttons[digit]=n
+                        }
+                    }
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { visit(it,inside) }
+                }
+                visit(root,false)
+                if (named && buttons.size==10 && submit!=null) return Pad(window.id,buttons,checkNotNull(submit))
+            }
+            return null
+        }
+        val deadline=SystemClock.elapsedRealtime()+6000
+        while (SystemClock.elapsedRealtime()<deadline) {
+            val panel=pad()
+            if (panel==null) { SystemClock.sleep(150); continue }
+            selectedWindow=panel.id
+            SystemClock.sleep(450)
+            checkNotNull(pad())
+            stable=true
+            delivery="PAD"
+            for (digit in pin) {
+                val current=checkNotNull(pad())
+                check(click(current.buttons.getValue(digit.toInt().toChar())))
+                SystemClock.sleep(130)
+            }
+            received=true
+            val current=pad()
+            if (current!=null) {
+                confirmation="PAD"
+                check(click(current.submit))
+            }
+            await("native credential pad dismissed") { pad()==null }
+            return true
+        }
+        return false
+    }
+
+
     fun enter(expectedTitle: String, pin: ByteArray) {
         title = expectedTitle
         selectedWindow = -1
@@ -1165,6 +1271,7 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
         received = false
         delivery = "NONE"
         confirmation = "NONE"
+        if (enterAvdPad(pin)) return
         var previous: Pair<Int, Rect>? = null
         var settledAt = 0L
         var focusedAt = 0L
