@@ -405,6 +405,19 @@ internal class RenderedVault(private val instrument: Instrumentation) {
             pressed
         }
     }
+    // Drive the platform picker in its own focused window, including the dialog buttons.
+    fun chooseTime(hour: Int, minute: Int, clear: Boolean = false) = inspect { views, _ ->
+        val picker = views.filterIsInstance<android.widget.TimePicker>().singleOrNull { it.isShown }
+            ?: return@inspect false
+        val id = if (clear) android.R.id.button3 else android.R.id.button1
+        val action = views.firstOrNull { it.id == id && it.isShown && it.isEnabled }
+            ?: return@inspect false
+        if (!clear) {
+            picker.hour = hour
+            picker.minute = minute
+        }
+        action.performClick()
+    }
     fun visible(text: String): Boolean = inspect { _, nodes ->
         nodes.any { shown(it) && texts(it).any { s -> s.text.contains(text) } }
     }
@@ -675,7 +688,7 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
             agendaRow("Add task")
             await("browse add task") { screen.click("Add task") }
             await("browse due date only") { screen.fieldBounds("Title") != null &&
-                screen.fieldBounds("Start") == null && screen.fieldBounds("Due time") == null }
+                !screen.visible("Start ·") && !screen.visible("Due time ·") }
             await("browse enter task") { screen.typeInto("Title", "Bring sketchbook") }
             await("browse save task") { screen.click("Save task") }
             agendaRow("Tasks · 0 of 1 complete")
@@ -686,25 +699,37 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
                 agendaRow("Edit", atEnd = true)
                 await("browse edit task") { screen.click("Edit") }
                 await("browse optional deadline") { screen.click("Add due time") }
-                await("browse enter deadline") {
-                    screen.fieldBounds("Start") == null && screen.typeInto("Due time", "16:30")
+                val fullClock = android.text.format.DateFormat.is24HourFormat(activity)
+                val due = if (fullClock) "16:30" else "4:30 PM"
+                val end = if (fullClock) "12:15" else "12:15 PM"
+                await("browse open due picker") {
+                    !screen.visible("Start ·") && screen.click("Due time · Set time")
                 }
+                await("browse enter deadline") { screen.chooseTime(16, 30) }
+                await("browse due label") { screen.visible("Due time · $due") }
                 await("browse save deadline") { screen.click("Save task") }
-                agendaRow("Due 16:30", atEnd = true)
+                agendaRow("Due $due", atEnd = true)
                 agendaRow("Add activity")
                 await("browse new activity") { screen.click("Add activity") }
-                await("browse time hidden") { screen.fieldBounds("Start") == null &&
-                    screen.fieldBounds("End") == null && screen.click("Add time") }
-                await("browse enter end only") { screen.typeInto("End", "12:15") }
+                await("browse time hidden") { !screen.visible("Start ·") &&
+                    !screen.visible("End ·") && screen.click("Add time") }
+                await("browse open start time") { screen.click("Start · Set time") }
+                await("browse enter optional start") { screen.chooseTime(8, 30) }
+                val start = if (fullClock) "08:30" else "8:30 AM"
+                await("browse reopen optional start") { screen.click("Start · $start") }
+                await("browse clear start") { screen.chooseTime(0, 0, clear = true) }
+                await("browse open end time") { screen.visible("Start · Set time") && screen.click("End · Set time") }
+                await("browse enter end only") { screen.chooseTime(12, 15) }
+                await("browse end label") { screen.visible("End · $end") }
                 await("browse activity title") { screen.typeInto("Title", "Sketching") }
                 await("browse save activity") { screen.click("Save activity") }
-                agendaRow("Ends 12:15", atEnd = true)
+                agendaRow("Ends $end", atEnd = true)
                 agendaRow("Tasks · 1 of 1 complete")
                 agendaRow("Plan again", atEnd = true)
                 await("browse repeat activity") { screen.click("Plan again") }
                 await("browse repeat only once") { screen.click("Plan once") }
                 await("browse repeated date") { screen.click("Use date") }
-                await("browse repeated values") { screen.fieldShows("Sketching") && screen.fieldShows("12:15") }
+                await("browse repeated values") { screen.fieldShows("Sketching") && screen.visible("End · $end") }
                 await("browse cancel repeat") { screen.click("Cancel") }
                 agendaRow("Plan again", atEnd = true)
                 agendaRow("Bring sketchbook")
