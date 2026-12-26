@@ -115,7 +115,17 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             await("paused timer shows resume and finish") { rendered.visible("Resume") && rendered.click("Finish") }
             await("finish from pause enters review") { rendered.visible("Review session") && rendered.click("Cancel") }
             await("resume after cancelled review") { rendered.click("Resume") }
-            await("finish while running") { rendered.visible("Pause") && rendered.click("Finish") }
+            // Substring matching "Pause" also accepts "Paused" on the previous frame.
+            // Require both the committed running timer and its actual button before Finish.
+            await("resumed timer persisted") {
+                !controller.state.value.busy && rendered.exactLabel("Pause") &&
+                    screenRead(controller) { it.currentTimer()?.running == true }
+            }
+            await("finish while running") { rendered.exactLabel("Pause") && rendered.click("Finish") }
+            await("running timer stopped for review") {
+                !controller.state.value.busy && rendered.visible("Review session") &&
+                    screenRead(controller) { it.currentTimer()?.running == false }
+            }
             await("save session") { rendered.click("Save session") }
             await("exactly one log and task still open") {
                 !controller.state.value.busy && screenRead(controller) { store ->
@@ -124,6 +134,11 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
                         !agenda.tasks.single().done && agenda.totals[task.id]?.minutes==2
                 }
             }
+            // The database commit precedes the detail sheet. Do not race its first frame.
+            await("saved session detail") {
+                rendered.visible("Session details") && rendered.visible("Logged · 2 min")
+            }
+            await("dismiss saved session") { rendered.click("Close") }
             await("open journal from Calendar") { rendered.click("Journal") }
             await("new journal entry") { rendered.click("New entry") }
             await("voice entry control") { rendered.click("Voice note") }
