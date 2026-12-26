@@ -184,6 +184,7 @@ class VaultDeviceChecks {
     @Test fun upgradeExistingV3WithoutRestore() = verifyInstalledUpgrade(3)
     @Test fun upgradeExistingV5WithoutRestore() = verifyInstalledUpgrade(5)
     @Test fun upgradeExistingV7WithoutRestore() = verifyInstalledUpgrade(7)
+    @Test fun upgradeExistingV13WithoutRestore() = verifyInstalledUpgrade(13)
     @Test fun upgradeExistingV12WithoutRestore() = verifyInstalledUpgrade(12)
     private fun verifyInstalledUpgrade(version:Int) {
         val store = VaultStore(root)
@@ -216,17 +217,17 @@ class VaultDeviceChecks {
             else if(version==3) check(migrated.draft==content.draft && migrated.messages==listOf(VaultMessage("user",content.message),VaultMessage("assistant",content.entry)))
             if (version < 5) check(store.entries().all { !it.recall && it.date>0 })
 
-            if (version == 12) verifySchema12Records(store,restored=false)
+            if (version in 12..13) verifySchema12Records(store,restored=false)
             else {
                 val memory = store.memorySnapshot()
                 check(!memory.enabled && memory.items.isEmpty()) { "Upgrade must leave memory off and empty" }
             }
             store.close()
-            check(schemaVersion() == 13) { "Upgrade did not reach the calendar connections schema" }
+            check(schemaVersion() == 14) { "Upgrade did not reach the field schema" }
             check(store.wrappedKey().contentEquals(wrapped)) { "Upgrade changed the vault wrapper" }
             check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
             open(store, ring)
-            if (version == 12) {
+            if (version in 12..13) {
                 checkRecords(store, content)
                 verifySchema12Records(store,restored=false)
             } else checkV2Records(store, content)

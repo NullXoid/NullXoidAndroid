@@ -195,7 +195,7 @@ internal fun CalendarDialogs(ui: CalendarState,week: CalendarWeek,vault: VaultVi
     ui.picker?.let{(rule,plans,tap)->
         CalendarSheet("Choose a planned session",{ui.picker=null}){
             plans.forEach{p->TextButton({ ui.picker=null;ui.editing=PlanEdit(p.copy(done=true),linkedTap=tap,fromPlan=true) }){ Text(p.title+" · "+p.clockLabel()) }}
-            TextButton({ui.picker=null;ui.editing=PlanEdit(rule.session(ui.day),linkedTap=tap)}){Text("Log a separate session")}
+            TextButton({ui.picker=null;ui.editing=PlanEdit(week.newSession(rule,ui.day),linkedTap=tap)}){Text("Log a separate session")}
         }
     }
     ui.repeat?.let{ p ->

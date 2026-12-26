@@ -32,11 +32,13 @@ internal class Connections(private val db: SQLiteDatabase) {
         }
         val rules=mutableListOf<Routine>()
         db.rawQuery("""SELECT r.title,r.first_day,r.target,r.mask,r.starts,r.ends,r.suggestion,r.steps,
-            r.paused,r.id,r.revision,p.id,p.title,p.day,p.done FROM routines r
+            r.paused,r.id,r.revision,p.id,p.title,p.day,p.done,u.event,u.minutes FROM routines r
+            LEFT JOIN routine_sun u ON u.routine=r.id
             LEFT JOIN plans p ON r.task=p.id ORDER BY r.rowid DESC LIMIT 64""",emptyArray<String>(),signal).use { c ->
             while(c.moveToNext()) rules.add(Routine(c.getString(0),LocalDate.ofEpochDay(c.getLong(1)),
                 c.getInt(2),c.getInt(3),c.getInt(4),c.getInt(5),c.parent(11),c.getString(6),c.getString(7),
-                c.getInt(8)==1,c.getString(9),c.getLong(10)))
+                c.getInt(8)==1,c.getString(9),c.getLong(10),
+                if(c.isNull(15)) null else SunRule(SunEvent.valueOf(c.getString(15)),c.getInt(16))))
         }
         return rules to habits
     }
@@ -80,7 +82,23 @@ internal class Connections(private val db: SQLiteDatabase) {
         val next=first.plusDays(7)
         return CalendarWeek(first,items.filter { it.day>=first },rules,habits,taps.filter { it.day<next },
             skips,cues,timer(),items.filter { it.day<first && it.done && !it.task && it.time.overnight() },
-            taps.filter { it.day==next },schedules)
+            taps.filter { it.day==next },schedules,place(),priorities(day))
+    }
+    private fun priorities(day: LocalDate) = buildSet {
+        rows("""SELECT f.plan FROM plan_first f JOIN plans p ON f.plan=p.id WHERE p.day=? LIMIT 100""",
+            day.toEpochDay().toString()).use { c -> while(c.moveToNext()) add(c.getString(0)) }
+    }
+    fun prioritize(item: PlanItem, first: Boolean) {
+        check(count("SELECT count(*) FROM plans WHERE id=? AND revision=? AND done=0",item.id,item.revision.toString())==1L)
+        if(first) exec("INSERT OR IGNORE INTO plan_first VALUES(?)",item.id)
+        else db.delete("plan_first","plan=?",arrayOf(item.id))
+    }
+    fun place(): SolarPlace? = rows("SELECT latitude,longitude,zone,twilight FROM solar_place").use { c ->
+        if(!c.moveToFirst()) null else SolarPlace(c.getDouble(0),c.getDouble(1),c.getString(2),c.getInt(3))
+    }
+    fun savePlace(place: SolarPlace?) {
+        db.delete("solar_place",null,null)
+        if(place!=null) exec("INSERT INTO solar_place VALUES(1,?,?,?,?)",place.lat,place.lon,place.zone,place.twilight)
     }
     fun saveRoutine(r: Routine) {
         require(r.valid())
@@ -99,6 +117,8 @@ internal class Connections(private val db: SQLiteDatabase) {
                 r.target,r.mask,r.start,r.end,r.task?.id,r.action,r.steps,flag(r.paused),r.id,r.revision)
             checkChanged()
         }
+        db.delete("routine_sun","routine=?",arrayOf(r.id))
+        r.sun?.let { exec("INSERT INTO routine_sun VALUES(?,?,?)",r.id,it.event.name,it.minutes) }
         if(changedSchedule) {
             val effective=if(r.revision==0L) r.first else maxOf(r.first,LocalDate.now())
             val since=effective.weekStart().toEpochDay()
@@ -258,6 +278,13 @@ internal class Connections(private val db: SQLiteDatabase) {
             UNION ALL SELECT 1 FROM session_timer WHERE day NOT BETWEEN $early AND $late OR since_tick < -1
               OR length(CAST(title AS BLOB)) NOT BETWEEN 1 AND 512 LIMIT 1"""
         db.rawQuery(bad,emptyArray<String>(),signal).use { check(!it.moveToFirst()) }
+        check(count("""SELECT count(*) FROM timer_context WHERE typeof(boot)<>'integer'
+            OR boot NOT BETWEEN -1 AND 2147483647 OR typeof(started)<>'integer'
+            OR started NOT BETWEEN 0 AND 4133980800000 OR uncertain NOT IN (0,1)""")==0L)
+        check(count("""SELECT count(*) FROM solar_place WHERE typeof(latitude)<>'real' OR typeof(longitude)<>'real'
+            OR typeof(zone)<>'text' OR length(CAST(zone AS BLOB)) NOT BETWEEN 1 AND 128""")==0L)
+        check(count("SELECT count(*) FROM routine_sun WHERE typeof(minutes)<>'integer' OR length(event)>5")==0L)
+        place()
         val (rules,habits)=definitions(signal)
         check(rules.all { it.valid() } && habits.all { it.valid() })
     }

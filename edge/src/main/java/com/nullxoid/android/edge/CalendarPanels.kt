@@ -172,7 +172,9 @@ internal fun LazyListScope.routineList(ui: CalendarState,week: CalendarWeek,enab
                 TextButton({ui.editingRule=r},enabled=enabled){Text("Edit")}
             }
             Text(r.title,style=MaterialTheme.typography.titleLarge)
-            if(r.start>=0 || r.end>=0) Text(PlanTime(r.start,r.end).clockLabel(day))
+            if(r.sun!=null) SunPreview(day,r.sun,week.place)
+            else if(r.start>=0 || r.end>=0) Text(PlanTime(r.start,r.end).clockLabel(day))
+            r.task?.let { parent -> TextButton({ui.openTask(parent)}) { Text("Task · "+parent.title+"  ›") } }
             Text(score.credit.toString()+" of "+score.goal+(if(schedule.fixed)" days" else " sessions")+" · "+
                 durationSummary(score.minutes,score.untimed))
             if(score.goal>0) LinearProgressIndicator(progress={ (score.credit.toFloat()/score.goal).coerceAtMost(1f) },
@@ -191,7 +193,7 @@ internal fun LazyListScope.routineList(ui: CalendarState,week: CalendarWeek,enab
                             ui.start(plan ?: r.session(today),plan!=null)
                         },Modifier.weight(1f),enabled=enabled){Text("Start now")}
                         OutlinedButton({
-                            if(day<=today)ui.log(r,week) else ui.editing=PlanEdit(r.session(day,false))
+                            if(day<=today)ui.log(r,week) else ui.editing=PlanEdit(week.newSession(r,day,false))
                         },Modifier.weight(1f),enabled=enabled){Text(if(day<=today)"Log session" else "Plan session")}
                     }
                 }

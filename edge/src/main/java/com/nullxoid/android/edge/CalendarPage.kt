@@ -53,6 +53,8 @@ internal class CalendarState(val controller: VaultController) {
     var picker by mutableStateOf<Triple<Routine,List<PlanItem>,HabitTap?>?>(null)
     var finishing by mutableStateOf<PlanItem?>(null)
     var pendingFinish by mutableStateOf<SessionTimer?>(null)
+    var showSun by mutableStateOf(false)
+    var showNext by mutableStateOf(false)
     var timerConfirm by mutableStateOf<SessionTimer?>(null)
 
     fun openTask(task: TaskRef) {
@@ -64,7 +66,7 @@ internal class CalendarState(val controller: VaultController) {
         val d = tap?.day ?: day
         val existing = week.items.filter { it.routineId==r.id && it.day==d && !it.done }
         if (existing.size>1) picker=Triple(r,existing,tap)
-        else editing = PlanEdit(existing.singleOrNull()?.copy(done=true) ?: r.session(d),linkedTap=tap,fromPlan=existing.isNotEmpty())
+        else editing = PlanEdit(existing.singleOrNull()?.copy(done=true) ?: week.newSession(r,d),linkedTap=tap,fromPlan=existing.isNotEmpty())
     }
     fun start(p: PlanItem, resumePlan: Boolean = false) {
         val timer = SessionTimer(calendarId(),p.title,LocalDate.now(),p.routineId,p.linkedTask?.takeUnless { it.done },
@@ -190,6 +192,7 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
                             if(agenda.items.isEmpty() && count==0) Text("Add an outcome or plan some time.",
                                 Modifier.padding(vertical=8.dp))
                         }
+                        item { DayTools(ui,week,agenda,now,enabled) }
                         if(agenda.tasks.isNotEmpty()) item { SectionTitle("Tasks · "+agenda.taskProgress) }
                         items(agenda.tasks,key={it.id}) { task ->
                             PlanCard(task,now,enabled,agenda.totals[task.id],ui::openTask,
@@ -198,7 +201,7 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
                         }
                         if(day>=today) items(week.suggestions(day)) { r ->
                             OutlinedButton(enabled=enabled,onClick={
-                                if(day==today) ui.log(r,week) else ui.editing=PlanEdit(r.session(day,false))
+                                if(day==today) ui.log(r,week) else ui.editing=PlanEdit(week.newSession(r,day,false))
                             }) { Text("Routine · "+r.title+" · "+if(day==today) "Log session" else "Plan session") }
                         }
                         if(agenda.activities.isNotEmpty()) item { SectionTitle("Activities") }
@@ -230,6 +233,8 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
             PlanEditor(edit,vault,controller,week,{ui.editing=null}) { item,choice -> save(item,choice=choice) }
         }
         CalendarDialogs(ui,week,vault)
+        if(ui.showSun) PlaceEditor(ui,week.place,vault)
+        if(ui.showNext && agenda!=null) PrioritySheet(ui,agenda,week,now,enabled)
     }
     ui.finishing?.let { item ->
         CalendarDialog("Finish task",{if(!vault.busy) ui.finishing=null}) {

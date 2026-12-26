@@ -42,7 +42,7 @@ internal fun RuleEditor(ui: CalendarState,week: CalendarWeek,vault: VaultView,or
     val enabled=!vault.busy
     val times=PlanTime(PlanTime.minute(from) ?: -2,PlanTime.minute(to) ?: -2)
     val steps=r.steps.lines().map{it.trim()}.filter{it.isNotEmpty()}.joinToString("\n")
-    val candidate=r.copy(title=r.title.trim(),start=times.start(),end=times.end(),steps=steps,mask=if(fixed)r.mask else 0)
+    val candidate=r.copy(title=r.title.trim(),start=if(r.sun==null) times.start() else -1,end=if(r.sun==null) times.end() else -1,steps=steps,mask=if(fixed)r.mask else 0)
     LaunchedEffect(r,from,to){ui.controller.interacted()}
     fun exit(){
         if(enabled) {
@@ -83,6 +83,23 @@ internal fun RuleEditor(ui: CalendarState,week: CalendarWeek,vault: VaultView,or
         if(r.task!=null)TextButton({r=r.copy(task=null)},enabled=enabled){Text("Unlink task")}
         PickAction(week,r.action,enabled){r=r.copy(action=it)}
         Text("Review the habit action when you log a session. Planning adds no time or taps.",style=MaterialTheme.typography.bodySmall)
+        CalendarChoice("Time basis",r.sun?.label ?: "Clock time",enabled) { close ->
+            TextButton({r=r.copy(sun=null);close()}) { Text("Clock time") }
+            for(event in SunEvent.entries) TextButton({
+                r=r.copy(sun=SunRule(event,r.sun?.minutes ?: 0));close()
+            },enabled=week.place!=null){Text(event.label)}
+            if(week.place==null) Text("Set a location in Calendar → Daylight first.")
+        }
+        val sun=r.sun
+        if(sun!=null) {
+            SunPreview(maxOf(ui.day,r.first),sun,week.place)
+            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                OutlinedButton({r=r.copy(sun=sun.copy(minutes=sun.minutes-5))},enabled=enabled&&sun.minutes>=-715){Text("−5 min")}
+                OutlinedButton({r=r.copy(sun=sun.copy(minutes=0))},enabled=enabled){Text("Reset")}
+                OutlinedButton({r=r.copy(sun=sun.copy(minutes=sun.minutes+5))},enabled=enabled&&sun.minutes<=715){Text("+5 min")}
+            }
+            Text("New sessions resolve on the chosen date. Saved times stay fixed. A missing event leaves time unset.")
+        } else {
         TimeEntry("Start",from,enabled){from=it}
         TimeEntry("End",to,enabled){to=it}
         Text(when {
@@ -90,6 +107,7 @@ internal fun RuleEditor(ui: CalendarState,week: CalendarWeek,vault: VaultView,or
             times.overnight() -> "Ends the next day. Credit goes to the start date."
             else -> "Both times are optional."
         },style=MaterialTheme.typography.bodySmall)
+        }
         PrivateField("Checklist · One step per line",r.steps,false,enabled,1024,3){r=r.copy(steps=it)}
         if(!cleanSteps(steps))Text("Use up to eight steps.",color=MaterialTheme.colorScheme.error)
         if(tried && vault.message.isNotBlank())Text(vault.message)

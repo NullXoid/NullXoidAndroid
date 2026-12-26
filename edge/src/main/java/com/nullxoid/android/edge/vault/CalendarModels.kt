@@ -48,7 +48,7 @@ internal fun suggestedTap(available: List<HabitTap>, action: String?, selectedId
 internal data class Routine(val title: String = "", val first: LocalDate = LocalDate.now(), val target: Int = 3,
     val mask: Int = 0, val start: Int = -1, val end: Int = -1, val task: TaskRef? = null,
     val action: String? = null, val steps: String = "", val paused: Boolean = false,
-    val id: String = calendarId(), val revision: Long = 0) {
+    val id: String = calendarId(), val revision: Long = 0, val sun: SunRule? = null) {
     val fixed get() = mask != 0
     fun valid() = title.isNotBlank() && title.safeCalendarText(512) && first.year in 1900..2100 &&
         target in 1..14 && mask in 0..127 && cleanSteps(steps) && PlanTime(start,end).validActivity()
@@ -75,7 +75,15 @@ internal data class CalendarWeek(val first: LocalDate, val items: List<PlanItem>
     val habits: List<Habit>, val events: List<HabitTap>, val skipped: Set<Pair<String,LocalDate>>,
     val cues: Map<String,String>, val timer: SessionTimer?,
     val previousOvernight: List<PlanItem> = emptyList(), val nextDayEvents: List<HabitTap> = emptyList(),
-    val schedules: Map<String,Pair<Int,Int>> = emptyMap()) {
+    val schedules: Map<String,Pair<Int,Int>> = emptyMap(),
+    val place: SolarPlace? = null, val priorities: Set<String> = emptySet()) {
+    fun newSession(r: Routine,day: LocalDate,logged: Boolean=true): PlanItem {
+        val base=r.session(day,logged)
+        val relative=r.sun ?: return base
+        val instant=relative.resolve(day,place) ?: return base.copy(start=-1,end=-1)
+        // Store only the explicitly reviewed floating date and time, never rewrite old plans.
+        return base.copy(day=instant.toLocalDate(),start=instant.hour*60+instant.minute,end=-1)
+    }
     val last: LocalDate get() = first.plusDays(6)
     fun routine(id: String?) = routines.find { it.id == id }
     fun actionName(action: String?): String? {
