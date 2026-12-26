@@ -33,7 +33,7 @@ private val disposableContext get() = InstrumentationRegistry.getInstrumentation
 }
 
 private fun dropConnections(db: SQLiteDatabase) {
-    for ((name,sql) in (activitySchema + connectionSchema).entries.reversed()) {
+    for ((name,sql) in (activitySchema + connectionSchema + fieldSchema).entries.reversed()) {
         if (sql.startsWith("CREATE TABLE")) db.execSQL("DROP TABLE $name")
     }
 }
@@ -161,7 +161,7 @@ private fun seedBrowsingJournal(store: VaultStore, key: ByteArray, count: Int) {
     require(count in 1..5000)
     store.chatPage() // keep a selected chat when the fixture adds conversation-only grants
     fixtureDb(store, key) { db ->
-        check(db.version == 13)
+        check(db.version == 14)
         db.beginTransaction()
         try {
             for (i in 0 until count) {
@@ -290,7 +290,7 @@ class JournalBrowsingChecks {
         check(fresh.id !in listOf(first.id, chat, last.id) && fresh.total == 0 && fresh.draft.isEmpty())
         store.close()
         fixtureDb(store, key) { db ->
-            check(db.version == 13)
+            check(db.version == 14)
             for (table in listOf("messages", "empty_turns", "grants", "sources", "source_parts", "reply_status")) {
                 db.rawQuery("SELECT 1 FROM $table LIMIT 1", emptyArray<String>()).use { check(!it.moveToFirst()) }
             }
@@ -1353,7 +1353,7 @@ class JournalBrowsingChecks {
         }
         store.open(key)
         check(store.query { it.summary(browseFixtureId(42))?.sortKey } == "winter trail notebook")
-        fixtureDb(store, key) { check(it.version == 13) }
+        fixtureDb(store, key) { check(it.version == 14) }
 
         val signal = CancellationSignal().apply { cancel() }
         rejects { store.browse(signal) { it.page(all,0) } }

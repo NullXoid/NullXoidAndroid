@@ -83,14 +83,12 @@ internal fun RuleEditor(ui: CalendarState,week: CalendarWeek,vault: VaultView,or
         if(r.task!=null)TextButton({r=r.copy(task=null)},enabled=enabled){Text("Unlink task")}
         PickAction(week,r.action,enabled){r=r.copy(action=it)}
         Text("Review the habit action when you log a session. Planning adds no time or taps.",style=MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f)){PrivateField("Start",from,false,enabled,5,1){from=it}}
-            Box(Modifier.weight(1f)){PrivateField("End",to,false,enabled,5,1){to=it}}
-        }
+        TimeEntry("Start",from,enabled){from=it}
+        TimeEntry("End",to,enabled){to=it}
         Text(when {
-            !times.validActivity() -> "Use different times in 24-hour format or leave either blank."
+            !times.validActivity() -> "Use different times or leave either blank."
             times.overnight() -> "Ends the next day. Credit goes to the start date."
-            else -> "Both times are optional. Use 24-hour time."
+            else -> "Both times are optional."
         },style=MaterialTheme.typography.bodySmall)
         PrivateField("Checklist · One step per line",r.steps,false,enabled,1024,3){r=r.copy(steps=it)}
         if(!cleanSteps(steps))Text("Use up to eight steps.",color=MaterialTheme.colorScheme.error)

@@ -40,10 +40,13 @@ internal class Connections(private val db: SQLiteDatabase) {
         }
         return rules to habits
     }
-    private fun timer() = rows("""SELECT t.id,t.title,t.day,t.routine,t.source,t.accumulated,t.since_tick,t.wall,
-        p.id,p.title,p.day,p.done FROM session_timer t LEFT JOIN plans p ON t.task=p.id""").use { c ->
+    internal fun timer() = rows("""SELECT t.id,t.title,t.day,t.routine,t.source,t.accumulated,t.since_tick,t.wall,
+        p.id,p.title,p.day,p.done,x.started,x.boot,x.uncertain FROM session_timer t LEFT JOIN plans p ON t.task=p.id
+        LEFT JOIN timer_context x ON t.slot=x.slot""").use { c ->
         if (!c.moveToFirst()) null else SessionTimer(c.getString(0),c.getString(1),LocalDate.ofEpochDay(c.getLong(2)),
-            c.getString(3),c.parent(8),c.getString(4),c.getLong(5),c.getLong(6),c.getLong(7))
+            c.getString(3),c.parent(8),c.getString(4),c.getLong(5),c.getLong(6),c.getLong(7),
+            if(c.isNull(12)) 0 else c.getLong(12), if(c.isNull(13)) -1 else c.getInt(13),
+            if(c.isNull(14)) c.getLong(6)>=0 else c.getInt(14)==1)
     }
     fun week(day: LocalDate, signal: CancellationSignal): CalendarWeek {
         val first=day.weekStart()
@@ -216,6 +219,7 @@ internal class Connections(private val db: SQLiteDatabase) {
                 t.accumulated,t.since,t.wall,t.id)
             checkChanged()
         }
+        exec("INSERT OR REPLACE INTO timer_context VALUES(1,?,?,?)",t.started,t.boot,flag(t.uncertain))
     }
     fun stopTimer(id: String) {
         check(db.delete("session_timer","id=?",arrayOf(id))==1)

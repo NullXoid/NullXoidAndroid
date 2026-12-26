@@ -35,7 +35,7 @@ import java.util.Locale
 private val fullDate get() = DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.getDefault())
 
 internal data class PlanEdit(val initial: PlanItem, val chooseDate: Boolean = false,
-    val linkedTap: HabitTap? = null, val timerId: String? = null, val fromPlan: Boolean = false)
+    val linkedTap: HabitTap? = null, val timerId: String? = null, val fromPlan: Boolean = false, val review: SessionTimer? = null)
 
 internal class CalendarState(val controller: VaultController) {
     var tab by mutableIntStateOf(0)
@@ -52,6 +52,7 @@ internal class CalendarState(val controller: VaultController) {
     var repeat by mutableStateOf<PlanItem?>(null)
     var picker by mutableStateOf<Triple<Routine,List<PlanItem>,HabitTap?>?>(null)
     var finishing by mutableStateOf<PlanItem?>(null)
+    var pendingFinish by mutableStateOf<SessionTimer?>(null)
     var timerConfirm by mutableStateOf<SessionTimer?>(null)
 
     fun openTask(task: TaskRef) {
@@ -67,13 +68,14 @@ internal class CalendarState(val controller: VaultController) {
     }
     fun start(p: PlanItem, resumePlan: Boolean = false) {
         val timer = SessionTimer(calendarId(),p.title,LocalDate.now(),p.routineId,p.linkedTask?.takeUnless { it.done },
-            if (resumePlan) p.id else null,0L,android.os.SystemClock.elapsedRealtime(),System.currentTimeMillis())
+            if (resumePlan) p.id else null,0L,android.os.SystemClock.elapsedRealtime(),System.currentTimeMillis(),boot=controller.bootNumber())
         controller.calendarWrite("Timer started.",{day=timer.day;tab=1;repeat=null}) { it.setTimer(timer,true) }
     }
 }
 
 @Composable
-internal fun CalendarPage(controller: VaultController, vault: VaultView) {
+internal fun CalendarPage(controller: VaultController, vault: VaultView,
+                          selected: LocalDate = LocalDate.now(), showTimer: Boolean=false, opened: () -> Unit={}) {
     val now by produceState(LocalDateTime.now()) {
         while (true) {
             val current=LocalDateTime.now()
@@ -82,7 +84,11 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView) {
         }
     }
     val today=now.toLocalDate()
-    val ui=remember(controller){ CalendarState(controller) }
+    val ui=remember(controller){ CalendarState(controller).also {
+        it.day=if(showTimer) LocalDate.now() else selected
+        if(showTimer) it.tab=1
+    } }
+    LaunchedEffect(showTimer) { if(showTimer) opened() }
     var lastToday by remember { mutableStateOf(today) }
     LaunchedEffect(today) {
         if(ui.day==lastToday && ui.editing==null && ui.detail==null && ui.viewing==null &&
@@ -109,6 +115,19 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView) {
     val agenda=pair?.first
     val week=pair?.second
     val enabled=!vault.busy && week!=null && ready
+    LaunchedEffect(ui.pendingFinish,week,enabled) {
+        val stopped=ui.pendingFinish ?: return@LaunchedEffect
+        if(!enabled || stopped.day.weekStart()!=week.first) return@LaunchedEffect
+        val active=week.timer ?: return@LaunchedEffect
+        if(active.id!=stopped.id || active.running) return@LaunchedEffect
+        ui.pendingFinish=null
+        val rule=week.routine(stopped.routine)
+        val base=if(stopped.source!=null) week.items.find { it.id==stopped.source && !it.done }
+            ?: return@LaunchedEffect else PlanItem(stopped.day,stopped.title,linkedTask=stopped.task?.takeUnless { it.done },
+                routineId=rule?.id,steps=rule?.steps.orEmpty())
+        ui.editing=PlanEdit(base.copy(done=true,minutes=(stopped.accumulated/60000).toInt()),
+            timerId=stopped.id,fromPlan=true,review=stopped)
+    }
     fun save(item: PlanItem, delete: Boolean=false, choice: SessionChoice=SessionChoice(), confirmed: Boolean=false) {
         if(!delete && item.task && item.done && !confirmed &&
             agenda?.tasks?.find{it.id==item.id}?.done!=true && week?.routines?.any{it.task?.id==item.id}==true){
@@ -133,7 +152,7 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView) {
                 Surface(shape=RoundedCornerShape(18.dp),modifier=Modifier.weight(1f)
                     .selectable(selected=selected,role=Role.Tab,onClick={ui.tab=index}),
                     color=if(selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
-                    Box(Modifier.heightIn(min=46.dp).padding(horizontal=3.dp),contentAlignment=Alignment.Center) {
+                    Box(Modifier.heightIn(min=48.dp).padding(horizontal=3.dp),contentAlignment=Alignment.Center) {
                         Text(label,style=MaterialTheme.typography.labelLarge)
                     }
                 }
@@ -257,7 +276,7 @@ private fun PlanCard(item: PlanItem, now: LocalDateTime, enabled: Boolean,
     }
     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Text(if (item.task) status + item.timeLabel() else item.activityStatus(), style = MaterialTheme.typography.labelLarge,
+            Text(if (item.task) status + item.clockLabel() else item.displayStatus(), style = MaterialTheme.typography.labelLarge,
                 color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
             if (item.task) {
                 Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled,
@@ -268,7 +287,7 @@ private fun PlanCard(item: PlanItem, now: LocalDateTime, enabled: Boolean,
             } else {
                 Text(item.title, style = MaterialTheme.typography.titleMedium)
                 if (item.done && (item.start >= 0 || item.end >= 0))
-                    Text("Schedule · " + item.timeLabel(), style = MaterialTheme.typography.bodySmall)
+                    Text("Schedule · " + item.clockLabel(), style = MaterialTheme.typography.bodySmall)
                 item.linkedTask?.let { parent ->
                     TextButton(onClick = { openTask(parent) }, enabled = enabled) { Text("Task · " + parent.title) }
                 }
@@ -420,10 +439,11 @@ private fun PlanEditor(edit: PlanEdit, vault: VaultView, controller: VaultContro
                         } else { attempted = true
                             save(candidate,
                                 if(logged) choice.copy(timer=edit.timerId) else SessionChoice()) }
-                    }) { Text(if (picking) "Use date" else if (item.task) "Save task" else "Save activity") }
+                    }) { Text(if (picking) "Use date" else if(edit.timerId!=null) "Save session" else if (item.task) "Save task" else "Save activity") }
                 }
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(when {
+                        edit.timerId!=null -> "Review session"
                         item.revision > 0 -> if (item.task) "Edit task" else "Edit activity"
                         item.task -> "New task"
                         logged -> "Log activity"
@@ -436,6 +456,16 @@ private fun PlanEditor(edit: PlanEdit, vault: VaultView, controller: VaultContro
                         MonthGrid(pendingDay, emptyMap(), LocalDate.now()) { pendingDay = it }
                         Text(pendingDay.format(fullDate))
                     } else {
+                        edit.review?.let { t ->
+                            Text("Tracked · "+timerText(t.accumulated),style=MaterialTheme.typography.titleLarge)
+                            val format=if(LocalFullClock.current) "MMM d, yyyy HH:mm" else "MMM d, yyyy h:mm a"
+                            val formatter=DateTimeFormatter.ofPattern(format,Locale.US).withZone(java.time.ZoneId.systemDefault())
+                            if(t.started>0) Text("Started · "+formatter.format(java.time.Instant.ofEpochMilli(t.started)))
+                            if(t.wall>0) Text("Stopped · "+formatter.format(java.time.Instant.ofEpochMilli(t.wall)))
+                            if(t.uncertain) Text("Clock interrupted. Check the known minutes before saving.",color=MaterialTheme.colorScheme.error)
+                            Text("Paused time is excluded. Adjust whole minutes below. Saving leaves linked tasks open.")
+                            rule?.let { Text("Routine · "+it.title) }
+                        }
                         Text(if (item.task) "What needs to be finished by this date?"
                             else "What are you planning or recording on this day?",
                             style = MaterialTheme.typography.bodyMedium)
@@ -450,21 +480,15 @@ private fun PlanEditor(edit: PlanEdit, vault: VaultView, controller: VaultContro
                             }
                         } else {
                             val showStart = !item.task || initial.start >= 0
-                            Text(if (showStart) "Enter either time or both, e.g. 09:30." else "Use 24-hour time, e.g. 17:00.",
-                                style = MaterialTheme.typography.bodyMedium)
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                if (showStart) Box(Modifier.weight(1f)) {
-                                    PrivateField("Start", from, false, enabled, 5, 1) { from = it }
-                                }
-                                Box(Modifier.weight(1f)) {
-                                    PrivateField(if (item.task) "Due time" else "End", to, false, enabled, 5, 1) { to = it }
-                                }
-                            }
+                            if(showStart) TimeEntry("Start",from,enabled) { from=it }
+                            TimeEntry(if(item.task)"Due time" else "End",to,enabled) { to=it }
                             if (start == null || end == null)
-                                Text("Use a time from 00:00 to 23:59.", color = MaterialTheme.colorScheme.error)
+                                Text("Choose a valid time.", color = MaterialTheme.colorScheme.error)
                             else if (!(if(item.task) candidate.time.valid() else candidate.time.validActivity()))
                                 Text(if (item.task) "Due time must be later than the start on this day."
                                     else "Choose different times or leave one blank.", color = MaterialTheme.colorScheme.error)
+                            else if(!item.task && start>=0 && end>=0 && span==0)
+                                Text("These times cross an ambiguous or missing clock time. Check the date and enter minutes manually.",color=MaterialTheme.colorScheme.error)
                             else if(!item.task && candidate.time.overnight()) Text("Ends next day · Counts on the start date")
                             TextButton(enabled = enabled, onClick = { from = ""; to = ""; showTime = false }) {
                                 Text(if (item.task) "Use due date only" else "Remove times")
@@ -491,7 +515,7 @@ private fun PlanEditor(edit: PlanEdit, vault: VaultView, controller: VaultContro
                             if (logged) {
                                 if (futureLog) Text("Choose today or an earlier date, or leave this activity planned.",
                                     color = MaterialTheme.colorScheme.error)
-                                PrivateField("Minutes spent (optional)", spent, false, enabled, 4, 1) { spent = it }
+                                PrivateField(if(edit.timerId!=null)"Minutes spent · Adjust before saving" else "Minutes spent (optional)", spent, false, enabled, 4, 1) { spent = it }
                                 when {
                                     minutes < 0 -> Text("Enter 1 to 1,440 minutes or leave blank.", color = MaterialTheme.colorScheme.error)
                                     minutes == 0 -> Text("Counts as one activity with no duration.", style = MaterialTheme.typography.bodySmall)

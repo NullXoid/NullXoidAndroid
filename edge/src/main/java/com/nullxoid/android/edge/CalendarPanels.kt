@@ -30,8 +30,8 @@ internal fun durationSummary(minutes: Int, untimed: Int): String = when {
 internal fun List<PlanItem>.loggedDuration() = durationSummary(sumOf { it.minutes }, count { it.minutes == 0 })
 
 internal fun LocalDate.calendarLabel(): String = format(DateTimeFormatter.ofPattern("EEE, MMM d",Locale.getDefault()))
-internal fun HabitTap.whenLabel(): String = if(stamp==0L) day.calendarLabel() else
-    Instant.ofEpochMilli(stamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE HH:mm"))
+@Composable internal fun HabitTap.whenLabel(): String = if(stamp==0L) day.calendarLabel() else
+    Instant.ofEpochMilli(stamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(if(LocalFullClock.current)"EEE HH:mm" else "EEE h:mm a",Locale.US))
 internal fun calendarWeekDays(first: LocalDate)=(0..6).map { first.plusDays(it.toLong()) }
 internal fun Routine.frequency(): String = if(!fixed) "$target sessions a week" else
     (0..6).map { DayOfWeek.of((it+6)%7+1) }.filter { (mask and it.flag())!=0 }
@@ -172,7 +172,7 @@ internal fun LazyListScope.routineList(ui: CalendarState,week: CalendarWeek,enab
                 TextButton({ui.editingRule=r},enabled=enabled){Text("Edit")}
             }
             Text(r.title,style=MaterialTheme.typography.titleLarge)
-            if(r.start>=0 || r.end>=0) Text(PlanTime(r.start,r.end).activityLabel(day))
+            if(r.start>=0 || r.end>=0) Text(PlanTime(r.start,r.end).clockLabel(day))
             Text(score.credit.toString()+" of "+score.goal+(if(schedule.fixed)" days" else " sessions")+" · "+
                 durationSummary(score.minutes,score.untimed))
             if(score.goal>0) LinearProgressIndicator(progress={ (score.credit.toFloat()/score.goal).coerceAtMost(1f) },
@@ -215,7 +215,7 @@ internal fun LazyListScope.routineList(ui: CalendarState,week: CalendarWeek,enab
         TextButton({
             ui.day=item.day
             if(item.done)ui.detail=item.id else ui.editing=PlanEdit(item)
-        },enabled=enabled){Text(item.day.calendarLabel()+" · "+item.title+" · "+item.activityStatus()+"  ›")}
+        },enabled=enabled){Text(item.day.calendarLabel()+" · "+item.title+" · "+item.displayStatus()+"  ›")}
     }
 }
 
@@ -277,7 +277,8 @@ internal fun LazyListScope.habitList(ui: CalendarState,week: CalendarWeek,enable
 }
 
 @Composable
-internal fun TimerPanel(ui: CalendarState,week: CalendarWeek,timer: SessionTimer,enabled: Boolean) {
+internal fun TimerPanel(ui: CalendarState,week: CalendarWeek,saved: SessionTimer,enabled: Boolean) {
+    val timer=remember(saved) { saved.checkedBoot(ui.controller.bootNumber()) }
     var tick by remember(timer){mutableLongStateOf(SystemClock.elapsedRealtime())}
     LaunchedEffect(timer) {
         while(timer.running){ tick=SystemClock.elapsedRealtime(); delay(1000L) }
@@ -289,26 +290,31 @@ internal fun TimerPanel(ui: CalendarState,week: CalendarWeek,timer: SessionTimer
         Text("Session timer · "+timer.title,style=MaterialTheme.typography.titleMedium)
         Text(String.format(Locale.ROOT,"%02d:%02d:%02d",seconds/3600,seconds/60%60,seconds%60),
             style=MaterialTheme.typography.headlineMedium)
-        if(bad) Text("Timer interrupted. Review the duration manually. Only previously paused time is known.")
-        if(!timer.running && seconds in 1..59) Text("Under a minute. Review the time or log without a duration.")
-        Row(Modifier.fillMaxWidth()) {
-            TextButton({
+        Text(if(timer.running && !bad)"Running" else if(bad)"Interrupted" else "Paused")
+        if(bad || timer.uncertain) Text("Check the recorded time. Only verified segments count.")
+        if(seconds in 1..59) Text("Under a minute. You can adjust whole minutes at review.")
+        if(seconds>=86400) Text("24-hour tracking limit reached. Review and save this session.")
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({
                 val now=SystemClock.elapsedRealtime()
                 val time=System.currentTimeMillis()
-                val next=if(timer.running)timer.pause(now,time) else timer.resume(now,time)
-                ui.controller.calendarWrite(if(next.running)"Timer resumed." else "Review your time before saving."){it.setTimer(next,false)}
-            },enabled=enabled){Text(if(timer.running)"Pause" else "Resume")}
-            if(!timer.running) TextButton({
-                val routine=week.routine(timer.routine)
-                val base=week.items.find { it.id==timer.source && !it.done }
-                    ?: PlanItem(timer.day,timer.title,linkedTask=timer.task?.takeUnless{it.done},
-                        routineId=routine?.id,steps=routine?.steps.orEmpty())
-                ui.editing=PlanEdit(base.copy(done=true,minutes=(seconds/60).toInt()),timerId=timer.id,fromPlan=true)
-            },enabled=enabled && (timer.source==null || week.items.any{it.id==timer.source && !it.done})){
-                Text("Review")
+                val next=if(timer.running) timer.pause(now,time) else timer.resume(now,time).copy(boot=ui.controller.bootNumber())
+                ui.controller.calendarWrite(if(next.running)"Timer resumed." else "Timer paused."){it.setTimer(next,false)}
+            },Modifier.weight(1f),enabled=enabled && !bad && seconds<86400 && !timer.uncertain){
+                Text(if(timer.running)"Pause" else "Resume")
             }
-            TextButton({ui.timerConfirm=timer},enabled=enabled){Text("Discard")}
+            Button({
+                val stopped=if(timer.running) timer.pause(SystemClock.elapsedRealtime(),System.currentTimeMillis()) else timer
+                val review={
+                    ui.day=stopped.day
+                    ui.pendingFinish=stopped
+                }
+                if(timer.running) ui.controller.calendarWrite("Timer stopped. Review before saving.",review) {
+                    it.setTimer(stopped,false)
+                } else review()
+            },Modifier.weight(1f),enabled=enabled){Text("Finish")}
         }
+        TextButton({ui.timerConfirm=timer},enabled=enabled){Text("Discard")}
         if(timer.source!=null && week.items.none{it.id==timer.source && !it.done}) {
             TextButton({ui.day=timer.day}){Text("Return to the original plan · "+timer.day.calendarLabel())}
         }

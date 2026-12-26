@@ -95,8 +95,9 @@ internal fun TaskPicker(controller: VaultController, version: Long, title: Strin
     }
 }
 
-internal fun PlanItem.activityStatus() = when {
-    !done -> "Planned · " + timeLabel()
+@Composable internal fun PlanItem.displayStatus() = activityStatus(clockLabel())
+internal fun PlanItem.activityStatus(schedule: String=timeLabel()) = when {
+    !done -> "Planned · " + schedule
     minutes == 0 -> "Logged · Duration unknown"
     else -> "Logged · " + PlanTime.duration(minutes)
 }
@@ -118,7 +119,7 @@ internal fun TaskProgressDialog(controller: VaultController, vault: VaultView, t
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(task.title, style = MaterialTheme.typography.headlineSmall)
                 Text((if (task.done) "Completed" else "Open") + " · Due " + task.day.format(briefDate) +
-                    if (task.end >= 0) " at " + PlanTime.clock(task.end) else "")
+                    if (task.end >= 0) " at " + displayMinute(task.end,LocalFullClock.current) else "")
                 Text(totals.summary, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
                 if (totals.withoutTime > 0) Text("${totals.withoutTime} without a recorded duration")
                 if (totals.planned > 0) Text("${totals.planned} planned separately")
@@ -142,7 +143,7 @@ internal fun TaskProgressDialog(controller: VaultController, vault: VaultView, t
                 edit(activity)
             }.padding(vertical = 12.dp)) {
                 Text(activity.title, style = MaterialTheme.typography.titleMedium)
-                Text(activity.day.format(briefDate) + " · " + activity.activityStatus())
+                Text(activity.day.format(briefDate) + " · " + activity.displayStatus())
             }
             HorizontalDivider()
         }

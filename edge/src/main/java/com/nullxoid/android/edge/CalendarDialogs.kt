@@ -82,7 +82,7 @@ private fun ActivitySheet(ui: CalendarState,week: CalendarWeek,vault: VaultView,
     CalendarSheet("Session details",{ui.detail=null}){
         if(p==null){Text("Choose the original week to see this activity.");return@CalendarSheet}
         Text(p.title,style=MaterialTheme.typography.headlineSmall)
-        Text(p.day.calendarLabel()+" · "+p.activityStatus())
+        Text(p.day.calendarLabel()+" · "+p.displayStatus())
         OutlinedButton({ui.detail=null;ui.tab=0;ui.day=p.day},Modifier.fillMaxWidth()){Text("Calendar · View day")}
         parent?.let{task->
             OutlinedButton({ui.openTask(task)},Modifier.fillMaxWidth()){
@@ -130,7 +130,7 @@ private fun TapSheet(ui: CalendarState,week: CalendarWeek,vault: VaultView,tap: 
         Text("Link to a logged activity",style=MaterialTheme.typography.titleMedium)
         val possible=(week.items+week.previousOvernight).filter{ it.id!=tap.activity && it.coversTap(tap.day) }
         if(possible.isEmpty())Text("No other logged activities on this day.")
-        possible.forEach{p-> TextButton({link(p)},enabled=enabled){Text(p.title+" · "+p.activityStatus())} }
+        possible.forEach{p-> TextButton({link(p)},enabled=enabled){Text(p.title+" · "+p.displayStatus())} }
         if(tap.activity==null && tap.day<=LocalDate.now()){
             Text("Or log a session with this tap",style=MaterialTheme.typography.titleMedium)
             week.routines.filter{ !it.paused && tap.day>=it.first && !week.skipped(it,tap.day) }
@@ -194,7 +194,7 @@ internal fun CalendarDialogs(ui: CalendarState,week: CalendarWeek,vault: VaultVi
     }
     ui.picker?.let{(rule,plans,tap)->
         CalendarSheet("Choose a planned session",{ui.picker=null}){
-            plans.forEach{p->TextButton({ ui.picker=null;ui.editing=PlanEdit(p.copy(done=true),linkedTap=tap,fromPlan=true) }){ Text(p.title+" · "+p.timeLabel()) }}
+            plans.forEach{p->TextButton({ ui.picker=null;ui.editing=PlanEdit(p.copy(done=true),linkedTap=tap,fromPlan=true) }){ Text(p.title+" · "+p.clockLabel()) }}
             TextButton({ui.picker=null;ui.editing=PlanEdit(rule.session(ui.day),linkedTap=tap)}){Text("Log a separate session")}
         }
     }

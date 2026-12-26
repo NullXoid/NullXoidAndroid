@@ -13,8 +13,8 @@ android {
         applicationId = "com.nullxoid.android.edge"
         minSdk = 31
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.7.0"
+        versionCode = 21
+        versionName = "0.7.1"
         manifestPlaceholders["modelsPackage"] = "com.nullxoid.android.models"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += if (providers.gradleProperty("edgeEmulator").orNull == "true") "x86_64" else "arm64-v8a" }

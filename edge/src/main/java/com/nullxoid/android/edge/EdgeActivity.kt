@@ -113,7 +113,9 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     }
 
     val pager = rememberPagerState { 2 }
-    var utility by remember(vault.epoch) { mutableStateOf<EdgePage?>(null) }
+    var utility by remember(vault.epoch) { mutableStateOf<EdgePage?>(EdgePage.CALENDAR) }
+    var selectedDay by remember(vault.epoch) { mutableStateOf(java.time.LocalDate.now()) }
+    var showTimer by remember(vault.epoch) { mutableStateOf(false) }
     var memorySource by remember(vault.epoch) { mutableStateOf<WriterRef?>(null) }
     var editor by remember(vault.epoch) { mutableStateOf(false) }
     val browsing = remember(vault.epoch) { BrowserSession() }
@@ -129,6 +131,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
             request = null
             memorySource = null
             if (dest == EdgePage.MEMORY) edge.chat.hide()
+            if (dest==EdgePage.CALENDAR) editor=false
             when (dest) {
                 EdgePage.JOURNAL, EdgePage.DISCUSS -> {
                     utility = null
@@ -140,7 +143,8 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     }
     LaunchedEffect(vault.epoch,vault.phase) { if(vault.phase==VaultPhase.LOCKED || vault.phase==VaultPhase.NEW) {
         editor=false
-        if(utility==null) pager.requestScrollToPage(0)
+        utility=EdgePage.CALENDAR
+        pager.requestScrollToPage(0)
     } }
     val openVault = { navigate(EdgePage.SETTINGS) }
     val documents = rememberVaultDocuments(edge.vault, openVault)
@@ -196,6 +200,8 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         }
     }
     val status = orbState(open, state.phase, state.stopped, processing)
+    FieldShell(edge.vault, vault, { day -> selectedDay=day; editor=false; navigate(EdgePage.CALENDAR) },
+        { showTimer=true; editor=false; navigate(EdgePage.CALENDAR) }) {
     NavigationFeedback(vault.epoch, open, vault.preferences) { milestone ->
     EdgeNavigation(pager, utility, navigate, { utility = null }, vault.epoch, open, edge.vault::lock, status, milestone) { page ->
         if (page != EdgePage.SETTINGS) {
@@ -219,13 +225,13 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                     MemoryCenter(edge.vault, memorySource) { memorySource = null }
                 }
                 EdgePage.SEARCH -> JournalBrowser(edge.vault, vault, searching, true, { edit(it, EdgePage.SEARCH) }, {})
-                EdgePage.CALENDAR -> key(vault.epoch) { CalendarPage(edge.vault, vault) }
+                EdgePage.CALENDAR -> key(vault.epoch) { CalendarPage(edge.vault, vault, selectedDay, showTimer) { showTimer=false } }
             }
             return@EdgeNavigation
         }
         Text("Vault and recovery",style=MaterialTheme.typography.titleLarge)
         VaultPanel(activity,edge.vault,vault,documents,true,openVault) {}
-        if(vault.allowsChat()) JournalSettings(edge,vault)
+        if(vault.allowsChat()) { ClockSettings(); JournalSettings(edge,vault) }
         HorizontalDivider()
         Text("Models",style=MaterialTheme.typography.titleLarge)
         for (model in ModelStore.CATALOG) {
@@ -279,6 +285,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         if (models.message.isNotEmpty()) Text(models.message)
         HorizontalDivider()
         LocalInference(edge, state, closeStalledProcess)
+    }
     }
     }
 }

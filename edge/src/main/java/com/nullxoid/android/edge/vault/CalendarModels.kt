@@ -59,13 +59,16 @@ internal data class Routine(val title: String = "", val first: LocalDate = Local
 internal data class RoutineScore(val credit: Int, val goal: Int, val minutes: Int, val sessions: Int,
     val untimed: Int, val skips: Int)
 internal data class SessionTimer(val id: String, val title: String, val day: LocalDate, val routine: String?,
-    val task: TaskRef?, val source: String?, val accumulated: Long, val since: Long, val wall: Long) {
+    val task: TaskRef?, val source: String?, val accumulated: Long, val since: Long, val wall: Long,
+    val started: Long = wall, val boot: Int = -1, val uncertain: Boolean = false) {
     val running get() = since >= 0
-    fun interrupted(tick: Long, now: Long) = running && (tick < since ||
+    fun checkedBoot(current: Int) = if(running && (current<0 || boot!=current)) copy(uncertain=true) else this
+    fun interrupted(tick: Long, now: Long) = running && (uncertain || tick < since ||
         kotlin.math.abs((now - wall) - (tick - since)) > 120000L)
     fun elapsed(tick: Long, now: Long): Long = (accumulated +
         if (!running || interrupted(tick, now)) 0L else tick - since).coerceIn(0L,86400000L)
-    fun pause(tick: Long, now: Long) = copy(accumulated=elapsed(tick,now),since=-1L,wall=now)
+    fun pause(tick: Long, now: Long) = copy(accumulated=elapsed(tick,now),since=-1L,wall=now,
+        uncertain=uncertain || interrupted(tick,now))
     fun resume(tick: Long, now: Long) = copy(since=tick,wall=now)
 }
 internal data class CalendarWeek(val first: LocalDate, val items: List<PlanItem>, val routines: List<Routine>,

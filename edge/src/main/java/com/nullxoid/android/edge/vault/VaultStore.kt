@@ -144,6 +144,8 @@ class VaultStore(val root: File) {
         cancellableRead(signal) { Planner(database()).activities(taskId, offset, signal) }
 
 
+    @Synchronized internal fun currentTimer() = Connections(database()).timer()
+
     @Synchronized internal fun calendarWeek(day: java.time.LocalDate, signal: CancellationSignal) =
         cancellableRead(signal) { Connections(database()).week(day, signal) }
 
@@ -800,7 +802,14 @@ class VaultStore(val root: File) {
             memory.validate(validation ?: CancellationSignal())
             tx(db) {
                 // A restored snapshot may predate a revocation. Require fresh opt-in.
-                if (validation != null) memory.pause()
+                if (validation != null) {
+                    memory.pause()
+                    // A running segment cannot be timed across a backup restore.
+                    val links=Connections(db)
+                    links.timer()?.takeIf { it.running }?.let {
+                        links.setTimer(it.copy(since=-1L, uncertain=true, wall=0L),false)
+                    }
+                }
                 memory.expire()
                 validation?.throwIfCanceled()
             }
@@ -833,7 +842,7 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 -> Unit
+                3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -911,7 +920,14 @@ class VaultStore(val root: File) {
             signal.throwIfCanceled()
             db.version = 13
         }
-        verifySchema(db, versionTwelve + activitySchema + connectionSchema)
+        val versionThirteen = versionTwelve + activitySchema + connectionSchema
+        if (db.version == 13) tx(db) {
+            verifySchema(db,versionThirteen)
+            fieldSchema.values.forEach { db.execSQL(it) }
+            signal.throwIfCanceled()
+            db.version = 14
+        }
+        verifySchema(db, versionThirteen + fieldSchema)
         if (JournalIndex.needsRebuild(db, signal)) tx(db) {
             validateRecordLimits(db, signal)
             db.execSQL("DELETE FROM journal_order")

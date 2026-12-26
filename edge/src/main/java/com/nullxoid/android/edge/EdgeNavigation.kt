@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -31,6 +32,10 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 
 internal val LocalScreenChooser = staticCompositionLocalOf<() -> Unit> { {} }
 
@@ -79,8 +84,11 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
                     verticalAlignment = Alignment.CenterVertically) {
                     if (page != null && !ime) TextButton(onClick = back) { Text("Back") }
                     if (compact) ScreenOpener(status, milestone, opener, true, openChooser)
-                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                        if (!compact && page == null) Text("NullXoid", style = MaterialTheme.typography.titleMedium,
+                    Column(Modifier.weight(1f).padding(horizontal = 8.dp).then(
+                        if (canLock && page != EdgePage.CALENDAR) Modifier.clickable(role=Role.Button,
+                            onClickLabel="Open Calendar") { go(EdgePage.CALENDAR) }.calendarSwipe { go(EdgePage.CALENDAR) }
+                        else Modifier)) {
+                        if (!compact && canLock && page != EdgePage.CALENDAR) Text(java.time.LocalDate.now().calendarLabel(), style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                         Text(status.label, style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -88,6 +96,7 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
                     }
                     if (canLock) TextButton(onClick = lock) { Text("Lock vault") }
                 }
+                if(canLock && page!=EdgePage.CALENDAR && !ime && !compact) TimerShortcut()
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (page != null) {
                         Column(Modifier.fillMaxSize().semantics { paneTitle = page.title }
@@ -160,7 +169,8 @@ private fun Destination(page: EdgePage, active: Boolean, modifier: Modifier, doc
     val colors = MaterialTheme.colorScheme
     val ink = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
     val fill = if (active) colors.primaryContainer else if (dock) androidx.compose.ui.graphics.Color.Transparent else colors.surfaceContainer
-    val base = modifier.focusProperties { canFocus = true }.testTag("destination-${page.name}").clip(RoundedCornerShape(28.dp)).background(fill)
+    val shade by animateColorAsState(fill, tween(if(LocalMotionAllowed.current) 185 else 0), label="Destination")
+    val base = modifier.focusProperties { canFocus = true }.testTag("destination-${page.name}").clip(RoundedCornerShape(28.dp)).background(shade)
         .semantics { selected = active }.clickable(role = Role.Button) { navigate(page) }
         .heightIn(min = 52.dp).padding(horizontal = 6.dp, vertical = 4.dp)
     val label: @Composable () -> Unit = {
@@ -258,31 +268,57 @@ private fun ScreenMenu(current: EdgePage, state: OrbState, milestone: Boolean, c
 @Composable
 internal fun Modifier.holdAndSwipeUp(open: () -> Unit): Modifier {
     val onOpen by rememberUpdatedState(open)
-    return pointerInput(Unit) {
+    var armed by remember { mutableStateOf(false) }
+    val ink=MaterialTheme.colorScheme.primary
+    val color by animateColorAsState(if(armed) ink.copy(alpha=.18f) else Color.Transparent,
+        tween(if(!armed && LocalMotionAllowed.current) 150 else 0),label="Hold feedback")
+    return drawWithContent {
+        drawContent()
+        drawRect(color)
+        if(armed) drawRect(ink,style=Stroke(3.dp.toPx()))
+    }.pointerInput(Unit) {
         val distance = 48.dp.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val slop = viewConfiguration.touchSlop
-            var draggingUp = false
-            while (true) {
-                val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
-                if (change.id != down.id || !change.pressed) break
-                val delta = change.position - down.position
-                if (change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
-                    if (delta.getDistance() > slop) break
-                    continue
+            try {
+                // A stationary pointer sends no move event when the long press matures.
+                val cancelled=withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    while(true) {
+                        val c=awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                        if(!c.pressed || c.id!=down.id || (c.position-down.position).getDistance()>slop) break
+                    }
+                    true
                 }
-                val up = -delta.y
-                if (!draggingUp) {
-                    if (delta.getDistance() <= slop) continue
-                    if (up <= abs(delta.x) * 1.3f) break
-                    draggingUp = true
+                if(cancelled==true) return@awaitEachGesture
+                armed=true
+                while(true) {
+                    val c=awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                    if(!c.pressed || c.id!=down.id) break
+                    val delta=c.position-down.position
+                    if(delta.getDistance()<=slop) continue
+                    if(-delta.y<=abs(delta.x)*1.3f) break
+                    c.consume()
+                    if(-delta.y>=distance) { onOpen();break }
                 }
-                change.consume()
-                if (up >= distance && up > abs(delta.x) * 1.3f) {
-                    onOpen()
-                    break
-                }
+            } finally { armed=false }
+        }
+    }
+}
+
+// Only the app header owns this gesture. Leave horizontal paging and the OS edges alone.
+private fun Modifier.calendarSwipe(open: () -> Unit) = composed {
+    val current by rememberUpdatedState(open)
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down=awaitFirstDown(requireUnconsumed=false)
+            while(true) {
+                val c=awaitPointerEvent().changes.singleOrNull() ?: break
+                if(!c.pressed || c.id!=down.id) break
+                val delta=c.position-down.position
+                if(abs(delta.y)>24.dp.toPx() || delta.x>viewConfiguration.touchSlop) break
+                if(delta.x < -viewConfiguration.touchSlop) c.consume()
+                if(delta.x < -48.dp.toPx()) { current();break }
             }
         }
     }

@@ -68,7 +68,12 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
         style=MaterialTheme.typography.bodySmall)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=8.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Text(if(e==null) dateLabel(System.currentTimeMillis()) else dateLabel(e.date),style=MaterialTheme.typography.labelLarge)
+        val goDate=LocalDateLink.current
+        val stamp=e?.date ?: System.currentTimeMillis()
+        val clock=java.time.Instant.ofEpochMilli(stamp).atZone(ZoneId.systemDefault()).toLocalTime()
+        TextButton({goDate(date(stamp))}) {
+            Text(dateLabel(stamp)+" · "+displayMinute(clock.hour*60+clock.minute,LocalFullClock.current)+"  ›")
+        }
         PrivateField("Title (optional)",d.title,false,!v.busy,512,1) { edge.vault.draft(d.id,d.body,it) }
         var limitHit by remember { mutableStateOf(false) }
         PrivateField("Your words",d.body,false,!v.busy,VaultStore.MAX_ENTRY_BYTES,8,{limitHit=true}) { limitHit=false;edge.vault.draft(d.id,it,d.title) }
