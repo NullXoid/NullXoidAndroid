@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 pushd "%~dp0" || exit /b 1
-echo NullXoid Edge 0.7.0 ^| Isolated Android preview
+echo NullXoid Edge 0.7.1 ^| Isolated Android preview
 echo This builds the separate .testbuild package using the included Gradle wrapper.
 echo Use fictional data in the preview. Your normal Edge installation is left alone.
 if not defined JAVA_HOME if exist "%ProgramFiles%\Android\Android Studio\jbr\bin\java.exe" set "JAVA_HOME=%ProgramFiles%\Android\Android Studio\jbr"
@@ -24,11 +24,11 @@ for %%F in ("build\outputs\apk\debug\*.apk") do (
   set "SOURCE_APK=%%~fF"
 )
 if not defined SOURCE_APK goto :failed
-copy /y "%SOURCE_APK%" "build\preview\Edge-Planner-Preview-0.7.0.apk" >nul || goto :failed
+copy /y "%SOURCE_APK%" "build\preview\Edge-Field-Preview-0.7.1.apk" >nul || goto :failed
 echo.
 echo Tests passed. The ARM64 preview is in the folder that will open.
-echo Copy Edge-Planner-Preview-0.7.0.apk to the phone and open it.
-echo Only continue if Android shows Edge Planner Preview. Keep your regular Vault installed.
+echo Copy Edge-Field-Preview-0.7.1.apk to the phone and open it.
+echo Only continue if Android shows Edge Field Preview. Keep your regular Vault installed.
 start "" explorer.exe "%CD%\build\preview"
 popd
 pause

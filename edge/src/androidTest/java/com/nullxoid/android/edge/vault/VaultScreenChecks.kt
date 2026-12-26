@@ -104,6 +104,26 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
         }
         await("first screen is Calendar") { rendered.pane("Calendar")!=null && rendered.visible("Routines") }
         if(fieldOnly) {
+            val task=PlanItem(java.time.LocalDate.now(),"Keep me open",task=true)
+            val active=SessionTimer("test-clock","Practice",task.day,null,task.taskRef(),null,120000,
+                SystemClock.elapsedRealtime(),System.currentTimeMillis(),boot=android.provider.Settings.Global.getInt(context.contentResolver,android.provider.Settings.Global.BOOT_COUNT,-1))
+            instrument.runOnMainSync {
+                controller.calendarWrite("Ready") { db -> db.save(task);db.setTimer(active,true) }
+            }
+            await("routine timer tab") { rendered.click("Routines") }
+            await("pause active timer") { rendered.click("Pause") }
+            await("paused timer shows resume and finish") { rendered.visible("Resume") && rendered.click("Finish") }
+            await("finish from pause enters review") { rendered.visible("Review session") && rendered.click("Cancel") }
+            await("resume after cancelled review") { rendered.click("Resume") }
+            await("finish while running") { rendered.visible("Pause") && rendered.click("Finish") }
+            await("save session") { rendered.click("Save session") }
+            await("exactly one log and task still open") {
+                !controller.state.value.busy && screenRead(controller) { store ->
+                    val agenda=store.agenda(task.day,android.os.CancellationSignal())
+                    store.currentTimer()==null && agenda.activities.singleOrNull()?.minutes==2 &&
+                        !agenda.tasks.single().done && agenda.totals[task.id]?.minutes==2
+                }
+            }
             await("open journal from Calendar") { rendered.click("Journal") }
             await("new journal entry") { rendered.click("New entry") }
             await("voice entry control") { rendered.click("Voice note") }

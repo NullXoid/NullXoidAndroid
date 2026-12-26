@@ -141,7 +141,7 @@ internal fun WeekHeader(ui: CalendarState) {
             Surface(shape=RoundedCornerShape(16.dp),color=if(active)MaterialTheme.colorScheme.primaryContainer
                 else MaterialTheme.colorScheme.surfaceContainer,
                 modifier=Modifier.clickable(enabled=date.year in 1900..2100){ui.day=date}.semantics{selected=active}) {
-                Column(Modifier.widthIn(min=44.dp).padding(horizontal=5.dp,vertical=9.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                Column(Modifier.widthIn(min=48.dp).padding(horizontal=5.dp,vertical=9.dp),horizontalAlignment=Alignment.CenterHorizontally){
                     Text(date.dayOfWeek.getDisplayName(TextStyle.SHORT,Locale.getDefault()),style=MaterialTheme.typography.labelSmall)
                     Text(date.dayOfMonth.toString())
                 }
