@@ -134,6 +134,8 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             await("draft stored") { controller.state.value.draftSaved && controller.state.value.draft.body==draft }
             await("lock while editing") { rendered.click("Lock vault") }
             await("draft redacted") { rendered.lockPanel(entry,draft) }
+            await("journal tab while locked") { rendered.click("Journal") }
+            await("locked journal keeps draft private") { rendered.pane("Journal")!=null && rendered.lockPanel(entry,draft) }
             unlock(false)
             await("calendar after unlock") {
                 rendered.pane("Calendar")!=null && rendered.visible("Routines") && rendered.excludes(draft,entry)

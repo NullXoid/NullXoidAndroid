@@ -113,7 +113,9 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     }
 
     val pager = rememberPagerState { 2 }
-    var utility by remember(vault.epoch) { mutableStateOf<EdgePage?>(EdgePage.CALENDAR) }
+    // A dock choice on the locked screen must never select the first private frame.
+    val open = vault.phase == VaultPhase.OPEN
+    var utility by remember(vault.epoch,open) { mutableStateOf<EdgePage?>(EdgePage.CALENDAR) }
     var selectedDay by remember(vault.epoch) { mutableStateOf(java.time.LocalDate.now()) }
     var showTimer by remember(vault.epoch) { mutableStateOf(false) }
     var memorySource by remember(vault.epoch) { mutableStateOf<WriterRef?>(null) }
@@ -126,7 +128,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     var openError by remember(vault.epoch) { mutableStateOf(false) }
     // These state holders are replaced on lock. Give the dock and chooser a new callback
     // with the same lifetime, even when the pager and the visible page haven't changed.
-    val navigate: (EdgePage) -> Unit = remember(vault.epoch, pager) {
+    val navigate: (EdgePage) -> Unit = remember(vault.epoch, open, pager) {
         { dest: EdgePage ->
             request = null
             memorySource = null
@@ -185,7 +187,6 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         dismissButton = { TextButton(onClick = { deferred = null; returnPage = EdgePage.JOURNAL; editor = true; navigate(EdgePage.JOURNAL) }) { Text("Resume draft") } })
     if (openError) AlertDialog(onDismissRequest = { openError = false },
         title = { Text("This entry is unavailable") }, confirmButton = { TextButton(onClick = { openError = false }) { Text("Close") } })
-    val open = vault.phase == VaultPhase.OPEN
     val chat = edge.chat.state.collectAsState()
     var organizing by remember(vault.epoch) { mutableStateOf<OrganizeTarget?>(null) }
     if (open && vault.allowsChat()) organizing?.let { target ->
