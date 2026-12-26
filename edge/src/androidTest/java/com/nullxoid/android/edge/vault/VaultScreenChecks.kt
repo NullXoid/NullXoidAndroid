@@ -418,6 +418,9 @@ internal class RenderedVault(private val instrument: Instrumentation) {
         }
         action.performClick()
     }
+    fun exactLabel(text: String): Boolean = inspect { _, nodes ->
+        nodes.any { shown(it) && texts(it).any { s -> s.text == text } }
+    }
     fun visible(text: String): Boolean = inspect { _, nodes ->
         nodes.any { shown(it) && texts(it).any { s -> s.text.contains(text) } }
     }
@@ -554,6 +557,11 @@ internal class RenderedVault(private val instrument: Instrumentation) {
     }
     fun fieldShows(text: String): Boolean = inspect { views, _ ->
         views.filterIsInstance<EditText>().any { it.isShown && it.text.toString() == text }
+    }
+    fun scrollSettings() = inspect { views, nodes ->
+        val step = (views.firstOrNull()?.height ?: return@inspect false) * .28f
+        nodes.firstOrNull { shown(it) && it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null }
+            ?.config?.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, step) == true
     }
     fun scrollEditorToEnd() = inspect { _, nodes ->
         nodes.firstOrNull { shown(it) && it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null }
@@ -1085,7 +1093,16 @@ private fun checkNavigation(ui: UiAutomation, rendered: RenderedVault) {
 private fun checkDockRoute(ui: UiAutomation, screen: RenderedVault, source: String, target: String, theme: String? = null) {
     screen.choose(source)
     if (theme != null) {
-        await("browse appearance $theme") { screen.click(theme) }
+        // Vault, clock and voice settings precede Appearance on smaller displays.
+        await("browse appearance $theme") {
+            if (screen.pane(source) == null) false
+            else if (screen.exactLabel(theme)) screen.click(theme)
+            else {
+                screen.scrollSettings()
+                ui.waitForIdle(180, 1200)
+                false
+            }
+        }
         await("browse selected $theme") { screen.visible("✓ $theme") }
     } else if (source == "Settings" && target == "Discuss") {
         swipe(ui, requireNotNull(screen.pane(source)), .5f, .75f, .5f, .35f)
