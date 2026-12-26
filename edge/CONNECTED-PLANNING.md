@@ -35,3 +35,22 @@ The UI waits 210 ms after typing. Superseded queries cancel their SQLCipher read
 ## Further work
 
 Durable source links remain a separate schema decision. The old design sketch allocated schema 14 before the field release used it. Do not apply that sketch to this vault. A dedicated move workflow and optional model-assisted suggestions are outside this first implementation. Existing Calendar editing remains available.
+
+## Local validation on December 26, 2026
+
+Tested code at `1ba0d7b`. The S23 trial and its source checkout stayed on 0.7.1. All device data below came from fictional fixtures on disposable x86-64 emulators.
+
+- The JVM suite passed 125 Edge and 25 downloader tests with no skips. Host runtime checks, planner SQL tests and model catalog generation checks passed.
+- Android API 37 passed six checks including fixture creation on 0.7.1, in-place upgrade to 0.8.0, encrypted records and wrapper verification, planning, search, scale, and the interactive launch and lock flow. The package UID stayed the same.
+- Android API 31 passed ten checks on the identical emulator APK pair. These covered planning, search, scale, the launch and lock flow, voice and timer storage, recall, planner connections, Memory, organization and chat deletion. An earlier run lost an ADB wake command between tests. A clean run passed.
+- Both final UI runs searched across sections, opened the matching conversation, chose a writer title, saved one activity, used a temporary Calendar question and checked the original message count and draft. The longer API 37 navigation suite also passed on the earlier layout after replacing a stale Journal-only assertion. The final layout shows all six filters in two rows at standard font size.
+- Both ARM64 packages built and passed manifest, ABI, dependency and alignment checks. Release is unsigned. No owner update, physical performance test or model generation was performed.
+
+### Search measurements
+
+Each row is one run on a synthetic 5,000-entry journal. Times are in milliseconds for the vault work alone. The UI debounce, rendering, touch response and phone thermal behavior are outside the measurement.
+
+| Android API | Cold unique match | All sources, no match | Phrase with digits | First 32 common matches |
+| --- | ---: | ---: | ---: | ---: |
+| 37 | 48.3 | 41.8 | 34.6 | 3.5 |
+| 31 | 101.6 | 83.0 | 77.1 | 16.7 |
