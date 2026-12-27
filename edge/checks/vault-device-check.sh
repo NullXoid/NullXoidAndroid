@@ -393,7 +393,7 @@ upgrade_check() {
   local model_probe=no_backup/models/update-continuity.fixture
   local prepare=prepareArchive recover=recoverAfterFreshInstall reopen=reopenRestoredAfterProcessDeath
   if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 12 ]]; then
-    [[ "$("$analyzer" manifest version-code "$old_app")" == 19 && "$("$analyzer" manifest version-code "$app_apk")" == 20 ]] || return 1
+    [[ "$("$analyzer" manifest version-code "$old_app")" == 19 && "$("$analyzer" manifest version-code "$app_apk")" == 22 ]] || return 1
     prepare=prepareSchema12Archive
     recover=recoverSchema12AfterFreshInstall
     reopen=reopenRestoredSchema12AfterProcessDeath
