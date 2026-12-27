@@ -1,6 +1,8 @@
 package com.nullxoid.android.edge
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -15,12 +17,15 @@ internal fun upNext(items: List<PlanItem>, pins: Set<String>, now: LocalDateTime
         .thenByDescending { it.task }.thenBy { it.id })
 
 @Composable internal fun DayTools(ui: CalendarState,week: CalendarWeek,agenda: Agenda,now: LocalDateTime,enabled: Boolean) {
-    val next=upNext(agenda.items,week.priorities,now).firstOrNull()
+    val pending=upNext(agenda.items,week.priorities,now)
+    val next=pending.firstOrNull()
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        OutlinedButton({ui.showNext=true},Modifier.weight(1f),enabled=enabled){Text("Up next")}
+        FilledTonalButton({ui.showNext=true},Modifier.weight(1f),enabled=enabled){Text("Review day")}
         OutlinedButton({ui.showSun=true},Modifier.weight(1f),enabled=enabled){Text("Daylight")}
     }
-    if(next!=null) Text("Up next · "+next.title+" · "+next.clockLabel(),style=MaterialTheme.typography.bodyMedium)
+    if(agenda.items.isNotEmpty()) Text("${pending.size} open · ${agenda.items.size-pending.size} done"+
+        (next?.let { "  ·  Up next · "+it.title } ?: ""),maxLines=2,
+        overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium)
     week.place?.let { place ->
         val events=remember(ui.day,place) { Solar.times(ui.day,place) }
         Text("Approximate · "+place.zone,style=MaterialTheme.typography.labelSmall)
@@ -34,26 +39,47 @@ internal fun upNext(items: List<PlanItem>, pins: Set<String>, now: LocalDateTime
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun PrioritySheet(ui: CalendarState,agenda: Agenda,week: CalendarWeek,now: LocalDateTime,enabled: Boolean) {
-    CalendarSheet("Up next · "+ui.day.calendarLabel(),{ui.showNext=false}) {
-        Text("For this day, your priorities come first, then overdue tasks, then due and start times. Unscheduled items follow.")
-        val sorted=upNext(agenda.items,week.priorities,now)
-        if(sorted.isEmpty()) Text("No open tasks or activities on this date.")
-        for(item in sorted) {
-            val pinned=item.id in week.priorities
-            Text(item.title,style=MaterialTheme.typography.titleMedium)
-            Text((if(pinned)"Priority · " else "")+(if(item.overdue(now))"Overdue · " else "")+
-                (if(item.task)"Task · " else "Activity · ")+item.clockLabel())
-            Row {
-                TextButton({
-                    ui.showNext=false
-                    if(item.task) ui.openTask(item.taskRef()) else ui.editing=PlanEdit(item)
-                },enabled=enabled){Text("Open")}
-                TextButton({
-                    ui.controller.calendarWrite("Order updated."){it.prioritize(item,!pinned)}
-                },enabled=enabled){Text(if(pinned)"Remove priority" else "Prioritize")}
+    val pending=upNext(agenda.items,week.priorities,now)
+    val done=agenda.items.filter { it.done }
+    CalendarDialog("Review day",{ui.showNext=false}) {
+        LazyColumn(Modifier.fillMaxSize(),state=ui.reviewList,contentPadding=PaddingValues(vertical=12.dp),
+            verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            item {
+                Text(ui.day.calendarLabel(),style=MaterialTheme.typography.titleLarge)
+                Text("${pending.size} open · ${done.size} completed",color=MaterialTheme.colorScheme.primary)
+                if(agenda.overnight.isNotEmpty()) Text("Overnight activities count on their start date.",
+                    style=MaterialTheme.typography.bodySmall)
+                if(pending.isEmpty()) Text("No open plans on this date.")
             }
-            HorizontalDivider()
+            items(pending,key={it.id}) { item ->
+                val pinned=item.id in week.priorities
+                val reason=item.moveLimit(week.timer)
+                Surface(color=MaterialTheme.colorScheme.surfaceContainer,shape=MaterialTheme.shapes.large) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Text((if(pinned)"Priority · " else "")+(if(item.overdue(now))"Overdue · " else "")+
+                            (if(item.task)"Task · " else "Activity · ")+item.clockLabel(),
+                            style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+                        Text(item.title,style=MaterialTheme.typography.titleMedium)
+                        if(reason!=null) Text(reason,style=MaterialTheme.typography.bodySmall)
+                        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            if(reason==null) FilledTonalButton({ui.controller.move(item)},enabled=enabled) { Text("Move") }
+                            TextButton({
+                                ui.showNext=false
+                                if(item.task) ui.openTask(item.taskRef()) else ui.editing=PlanEdit(item)
+                            },enabled=enabled){Text("Open")}
+                            TextButton({
+                                ui.controller.calendarWrite("Order updated."){it.prioritize(item,!pinned)}
+                            },enabled=enabled){Text(if(pinned)"Remove priority" else "Prioritize")}
+                        }
+                    }
+                }
+            }
+            if(done.isNotEmpty()) item { Text("Completed",style=MaterialTheme.typography.titleMedium) }
+            items(done,key={it.id}) { item ->
+                Text(item.title+" · "+item.clockLabel(),color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

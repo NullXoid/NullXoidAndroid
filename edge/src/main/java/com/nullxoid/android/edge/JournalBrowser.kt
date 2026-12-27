@@ -69,6 +69,7 @@ private fun BrowseQuery.viewKey() = ViewKey(sort, milestones, shared, search, da
 
 /** Created for one unlocked visibility epoch; navigation data never enters an Activity saved-state bundle. */
 internal class BrowserSession {
+    var universe by mutableStateOf<UniverseVisit?>(null)
     var sort by mutableStateOf(JournalSort.DATE)
     var stars by mutableStateOf(false)
     var shared by mutableStateOf(false)
@@ -124,6 +125,11 @@ private sealed interface Jump {
 internal fun JournalBrowser(controller: VaultController, v: VaultView, session: BrowserSession, searchPage: Boolean,
                            open: (String?) -> Unit, resume: () -> Unit) {
     val zone = localZone()
+    val sky=session.universe
+    if(!searchPage && sky!=null) {
+        UniversePage(controller,v,sky,zone,{session.universe=null},open)
+        return
+    }
     val chooseScreen = LocalScreenChooser.current
     val needle = if (searchPage) session.search.trim() else ""
     val q = remember(session.sort, session.stars, session.shared, needle, session.day, zone) {
@@ -230,7 +236,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
         WindowInsets.systemGestures.getRight(density, direction) else WindowInsets.systemGestures.getLeft(density, direction)
     val railInset = with(density) { (systemEnd.toDp() - 16.dp).coerceAtLeast(0.dp) }
     val enteringSearch = searchPage && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    Column(Modifier.fillMaxSize().arrive()) {
+    Column(Modifier.fillMaxSize()) {
         if (!enteringSearch) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             PageHeading(if (searchPage) "Journal filters" else "Journal",Modifier.weight(1f))
             if (!searchPage) {
@@ -251,6 +257,10 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
             Box {
                 TextButton(onClick = { menu = true }) { Text(filters) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if(!searchPage) DropdownMenuItem(text={Text("Personal Universe")},onClick={
+                        menu=false
+                        session.universe=UniverseVisit(YearMonth.from(session.day ?: LocalDate.now(zone)),zone)
+                    })
                     DropdownMenuItem(text = { Text("All entries") }, onClick = { session.all(); menu = false })
                     DropdownMenuItem(text = { Text(if (q.milestones) "✓ Milestones" else "Milestones") },
                         onClick = { session.stars = !session.stars; menu = false })
@@ -260,6 +270,9 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
             }
             TextButton(onClick = { showPicker("sort") }) { Text(if (q.sort == JournalSort.DATE) "Newest first" else "A–Z titles") }
             ToolButton(Glyph.CALENDAR,"Jump to date") { showPicker("date") }
+            if(!searchPage) ToolButton(Glyph.STAR,"Personal Universe") {
+                session.universe=UniverseVisit(YearMonth.from(session.day ?: LocalDate.now(zone)),zone)
+            }
             if (q.sort == JournalSort.TITLE) TextButton(onClick = { showPicker("letters") }) { Text("Jump to letter") }
         }
         if (chosen != null) TextButton(onClick = { session.day = null }) { Text("${chosen.format(dayFormat)} · Clear date") }

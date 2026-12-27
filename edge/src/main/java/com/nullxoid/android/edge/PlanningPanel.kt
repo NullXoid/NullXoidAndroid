@@ -17,7 +17,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
-internal fun PlanningPanel(vault: VaultController, calendar: (LocalDate) -> Unit) {
+internal fun PlanningPanel(vault: VaultController, moved: (PlanItem)->Unit, calendar: (LocalDate) -> Unit) {
     val session by vault.activePlanning.collectAsState()
     val current = session ?: return
     key(current) {
@@ -29,6 +29,7 @@ internal fun PlanningPanel(vault: VaultController, calendar: (LocalDate) -> Unit
         }
         when (current) {
             is Planning -> CreatePlan(vault,current,close) { close(); calendar(it) }
+            is Moving -> MovePanel(vault,current,close) { item -> close(); moved(item) }
             is Asking -> AskOnce(vault,current,close)
         }
     }
@@ -37,7 +38,7 @@ internal fun PlanningPanel(vault: VaultController, calendar: (LocalDate) -> Unit
 private fun LocalDate.longLabel() = format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
 
 @Composable
-private fun CheckField(label: String, selected: Boolean, change: (Boolean) -> Unit) {
+internal fun CheckField(label: String, selected: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(selected,role=Role.Checkbox,onValueChange=change),
         verticalAlignment=Alignment.CenterVertically) {
         Checkbox(selected,onCheckedChange=null)

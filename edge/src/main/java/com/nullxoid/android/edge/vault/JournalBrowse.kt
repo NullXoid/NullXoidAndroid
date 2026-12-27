@@ -31,6 +31,10 @@ internal data class BrowseRow(
     val id: String, val title: String, val preview: String, val date: Long,
     val starTitle: String?, val starDay: Long?, val section: Int, val sortKey: String
 )
+internal data class StarCursor(val stamp: Long,val entry: String)
+internal data class SkyPoint(val id: String,val cursor: StarCursor,val title: String,val day: LocalDate)
+internal data class SkyPage(val points: List<SkyPoint>,val next: StarCursor?,val total: Int,
+                            val earlier: YearMonth?,val later: YearMonth?)
 internal data class DateCounts(val entries: Int, val milestones: Int)
 
 internal class JournalBrowse(private val db: SQLiteDatabase, private val signal: CancellationSignal) {
@@ -53,6 +57,38 @@ internal class JournalBrowse(private val db: SQLiteDatabase, private val signal:
         milliseconds(first.atStartOfDay(zone).toInstant())..milliseconds(endExclusive.atStartOfDay(zone).toInstant().minusMillis(1))
 
     private fun localDate(millis: Long, zone: ZoneId) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+
+    // stars.day is a journal timestamp in milliseconds. Calendar plans use a different unit.
+    fun universe(month: YearMonth, zone: ZoneId, after: StarCursor?=null): SkyPage {
+        val bounds=range(month.atDay(1),month.plusMonths(1).atDay(1),zone)
+        val args=mutableListOf(bounds.first.toString(),bounds.last.toString())
+        val count=db.rawQuery("SELECT count(*) FROM stars WHERE day BETWEEN ? AND ?",args.toTypedArray(),signal)
+            .use { check(it.moveToFirst()); it.getInt(0) }
+        fun neighbor(previous: Boolean): YearMonth? {
+            val order=if(previous) "< ? ORDER BY day DESC" else "> ? ORDER BY day"
+            val boundary=if(previous) bounds.first else bounds.last
+            return db.rawQuery("SELECT day FROM stars WHERE day $order LIMIT 1",arrayOf(boundary.toString()),signal)
+                .use { if(it.moveToFirst()) YearMonth.from(localDate(it.getLong(0),zone)) else null }
+        }
+        val more=if(after==null) "" else {
+            require(after.stamp in bounds)
+            args+=after.stamp.toString()
+            args+=after.entry
+            " AND (s.day,s.entry)>(CAST(? AS INTEGER),?)"
+        }
+        val points=mutableListOf<SkyPoint>()
+        db.rawQuery("""SELECT s.id,s.entry,s.day,s.title FROM stars s JOIN journal j ON j.entry=s.entry
+            WHERE s.day BETWEEN ? AND ? $more ORDER BY s.day,s.entry LIMIT 33""",args.toTypedArray(),signal).use { c ->
+            while(c.moveToNext()) points+=SkyPoint(c.getString(0),StarCursor(c.getLong(2),c.getString(1)),
+                c.getString(3),localDate(c.getLong(2),zone))
+        }
+        return SkyPage(points.take(32),if(points.size>32) points[31].cursor else null,count,neighbor(true),neighbor(false))
+    }
+
+    fun milestone(point: SkyPoint): String? =
+        db.rawQuery("SELECT description FROM stars WHERE id=? AND entry=? AND day=? AND title=?",
+            arrayOf(point.id,point.cursor.entry,point.cursor.stamp.toString(),point.title),signal)
+            .use { if(it.moveToFirst()) it.getString(0) else null }
 
     private fun order(q: BrowseQuery): String = when (q.sort) {
         JournalSort.DATE -> "j.created DESC,j.entry"

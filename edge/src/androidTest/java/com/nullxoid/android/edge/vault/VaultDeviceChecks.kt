@@ -184,6 +184,7 @@ class VaultDeviceChecks {
     @Test fun upgradeExistingV3WithoutRestore() = verifyInstalledUpgrade(3)
     @Test fun upgradeExistingV5WithoutRestore() = verifyInstalledUpgrade(5)
     @Test fun upgradeExistingV7WithoutRestore() = verifyInstalledUpgrade(7)
+    @Test fun upgradeExistingV15WithoutRestore() = verifyInstalledUpgrade(15)
     @Test fun upgradeExistingV14WithoutRestore() = verifyInstalledUpgrade(14)
     @Test fun upgradeExistingV13WithoutRestore() = verifyInstalledUpgrade(13)
     @Test fun upgradeExistingV12WithoutRestore() = verifyInstalledUpgrade(12)
@@ -724,6 +725,12 @@ class VaultDeviceChecks {
             session.select(null)
             thread.shutdown();thread.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS);timer.shutdownNow()
         }
+    }
+
+    @Test fun continuityAndUniverse() {
+        check(context.packageName=="com.nullxoid.android.edge.testbuild")
+        check(android.os.Build.SUPPORTED_ABIS.first()=="x86_64")
+        verifyPromptAndLock(context,File(transfer,"credential"),"Unused note","Fictional draft",continuity=true)
     }
 
     @Test fun fieldLaunchAndLock() {

@@ -50,7 +50,7 @@ internal enum class EdgePage(val title: String, val detail: String) {
 
 @Composable
 internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgePage) -> Unit, back: () -> Unit,
-    privacyEpoch: Long, canLock: Boolean, lock: () -> Unit, status: OrbState, milestone: Boolean,
+    visits: EdgeVisits, privacyEpoch: Long, canLock: Boolean, lock: () -> Unit, status: OrbState, milestone: Boolean,
     pageContent: @Composable (EdgePage) -> Unit) {
     var choosing by remember(privacyEpoch, canLock) { mutableStateOf(false) }
     var refocus by remember(privacyEpoch) { mutableStateOf(false) }
@@ -64,7 +64,8 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
     // equal across sessions even when they capture different navigation callbacks.
     val dateLink=LocalDateLink.current
     val go: (EdgePage) -> Unit = { dest -> dismissKeyboard(); navigate(dest) }
-    BackHandler(enabled = page != null && !choosing, onBack = back)
+    val canReturn = page != null || visits.available
+    BackHandler(enabled = canReturn && !choosing, onBack = back)
     LaunchedEffect(pager, page) {
         snapshotFlow { pager.currentPage }.drop(1).collect { dismissKeyboard() }
     }
@@ -83,7 +84,7 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
             Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (page != null && !ime) ToolButton(Glyph.BACK,"Back",action=back)
+                    if (canReturn && !ime) ToolButton(Glyph.BACK,"Back",action=back)
                     if (compact) ScreenOpener(status, milestone, opener, true, openChooser)
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(min=48.dp).then(
                         if (canLock && page != EdgePage.CALENDAR) Modifier.clickable(role=Role.Button,
@@ -102,7 +103,7 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
                 if(canLock && page!=EdgePage.CALENDAR && !ime && !compact) TimerShortcut()
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (page != null) {
-                        Column(Modifier.fillMaxSize().arrive(page).semantics { paneTitle = page.title }
+                        Column(Modifier.fillMaxSize().arrive(visits.instance,direction=visits.direction).semantics { paneTitle = page.title }
                             .then(if (page == EdgePage.SETTINGS) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                             .padding(horizontal = if (page == EdgePage.CALENDAR && LocalConfiguration.current.screenWidthDp < 376)
                                 12.dp else 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -110,7 +111,7 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
                             pageContent(page)
                         }
                     } else {
-                        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().arrive(), verticalAlignment = Alignment.Top) { index ->
+                        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().arrive(visits.instance,direction=visits.direction), verticalAlignment = Alignment.Top) { index ->
                             val dest = EdgePage.entries[index]
                             Column(Modifier.fillMaxSize().semantics { paneTitle = dest.title }.padding(horizontal = 16.dp)) {
                                 pageContent(dest)

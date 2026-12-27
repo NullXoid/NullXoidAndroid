@@ -12,7 +12,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nullxoid.android.edge.vault.*
 import kotlinx.coroutines.CancellationException
-import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -42,7 +41,7 @@ private fun ConnectionCard(area: EdgePage?, label: String, value: String, open: 
 
 @Composable
 internal fun ConnectedCards(anchor: CardAnchor, controller: VaultController, state: VaultView, close: ()->Unit,
-                            journal: (String)->Unit, calendar: (LocalDate)->Unit, memory: (String)->Unit) {
+                            journal: (String)->Unit, calendar: (RelatedPlan)->Unit, memory: (String)->Unit) {
     val version by controller.searchVersion.collectAsState()
     var showPlans by remember(anchor) { mutableStateOf(anchor is CardAnchor.Plan ||
         !controller.app.getSharedPreferences("appearance",0).getBoolean("coverCalendar",false)) }
@@ -74,7 +73,7 @@ internal fun ConnectedCards(anchor: CardAnchor, controller: VaultController, sta
             if (!showPlans) OutlinedButton({showPlans=true}) { Text("Reveal linked plans") }
             for (plan in data.plans) {
                 ConnectionCard(EdgePage.CALENDAR,plan.label+" · "+
-                    plan.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),plan.title) { calendar(plan.day) }
+                    plan.day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),plan.title) { calendar(plan) }
                 if(anchor is CardAnchor.Plan && anchor.id==plan.id) TextButton({remove=plan},enabled=!state.busy) {
                     Text("Unlink this plan")
                 }

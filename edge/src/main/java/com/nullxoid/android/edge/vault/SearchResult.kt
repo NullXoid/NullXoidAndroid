@@ -7,10 +7,12 @@ internal enum class SearchArea(val label: String) {
     JOURNAL("Journal"), DISCUSS("Discuss"), CALENDAR("Calendar"), THOUGHTS("Thoughts"), MEMORY("Memory")
 }
 
+internal data class PlanTarget(val id: String, val revision: Long)
+
 internal sealed interface Destination {
     class Entry(val id: String?): Destination
     class Conversation(val id: String, val number: Long, val sequence: Long?): Destination
-    class Calendar(val day: LocalDate, val tab: Int = 0): Destination
+    class Calendar(val day: LocalDate, val tab: Int = 0, val plan: PlanTarget? = null): Destination
     class Memory(val id: String): Destination
 }
 
@@ -19,7 +21,7 @@ internal class SearchSnapshot(val epoch: Long, val version: Long, val now: Long,
 }
 
 internal class SearchHit(val snapshot: SearchSnapshot, val source: SearchSource, val row: Long,
-                         val title: String, val label: String, val snippet: String, val rank: Int) {
+                         val title: String, val label: String, val snippet: String, val rank: Int, val planId: String? = null) {
     val key get() = source.name+"-"+row
 }
 
@@ -59,7 +61,7 @@ internal class SearchText(input: String) {
             }
             part ?: if (index(record.label) >= 0) "" else return null
         }
-        return SearchHit(snapshot,source,row,caption,record.label,snippet,rank)
+        return SearchHit(snapshot,source,row,caption,record.label,snippet,rank,(record.target as? Destination.Calendar)?.plan?.id)
     }
 
     private fun clip(value: String, at: Int, limit: Int): String {

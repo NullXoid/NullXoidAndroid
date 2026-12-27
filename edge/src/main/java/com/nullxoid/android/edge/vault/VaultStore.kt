@@ -229,6 +229,22 @@ class VaultStore(val root: File) {
         }
     }
 
+    @Synchronized internal fun confirmMove(session: Moving, review: MoveReview, overlap: Boolean,
+                                            signal: CancellationSignal, commit: (() -> Unit) -> Unit) {
+        session.submit(review,overlap)
+        val db=database()
+        val ticket=epoch.get()
+        signal.throwIfCanceled()
+        fencedChatWrite(db,{ mark ->
+            commit {
+                checkEpoch(ticket)
+                signal.throwIfCanceled()
+                check(session.active())
+                mark()
+            }
+        }) { Connections(db).move(session,review,signal) }
+    }
+
     @Synchronized internal fun answerOnce(session: Asking, review: Disclosure, signal: CancellationSignal) =
         readPlanning(signal) { data ->
             session.submit(review)

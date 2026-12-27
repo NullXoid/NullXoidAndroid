@@ -103,7 +103,7 @@ internal class Conflicts private constructor(
     fun unchanged(other: Conflicts) = blockers == other.blockers && uncertain == other.uncertain
 
     companion object {
-        fun check(day: LocalDate, time: PlanTime, rows: List<BusyTime>, zone: ZoneId): Conflicts {
+        fun check(day: LocalDate, time: PlanTime, rows: List<BusyTime>, zone: ZoneId, skipStart: Int?=null): Conflicts {
             if (time.start() < 0 || time.end() < 0) return Conflicts(emptyList(),0,null,false)
             val length = safeLength(day,time,zone) ?: return Conflicts(emptyList(),0,null,true)
             val start = time.start()
@@ -118,7 +118,8 @@ internal class Conflicts private constructor(
                 covered = maxOf(covered,right)
             }
             val next = if (hits.isEmpty()) null else (start+15..1440-length step 15).firstOrNull { at ->
-                rows.none { it.from < at+length && it.until > at } &&
+                at!=skipStart && (at+length<1440 || day.plusDays(1).year<=2100) &&
+                    rows.none { it.from < at+length && it.until > at } &&
                     safeLength(day,PlanTime(at,(at+length)%1440),zone) == length
             }
             return Conflicts(hits,minutes,next?.let { PlanTime(it,(it+length)%1440) },false)

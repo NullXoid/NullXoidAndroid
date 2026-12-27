@@ -35,5 +35,5 @@ adb install "$previous"
 uid_before=$(read_identity)
 [[ "$uid_before" =~ ^package:com\.nullxoid\.android\.edge[[:space:]]uid:[0-9]+$ && "$(read_version)" == "$prior_build" ]]
 adb install -r "$candidate"
-[[ "$(read_identity)" == "$uid_before" && "$(read_version)" == 22 ]]
-echo "PASS Android package manager: owner-signed build $prior_build updated in place to 0.8.0 and retained its UID (version code $(read_version))." | tee -a "$GITHUB_STEP_SUMMARY"
+[[ "$(read_identity)" == "$uid_before" && "$(read_version)" == 23 ]]
+echo "PASS Android package manager: owner-signed build $prior_build updated in place to 0.9.0 and retained its UID (version code $(read_version))." | tee -a "$GITHUB_STEP_SUMMARY"

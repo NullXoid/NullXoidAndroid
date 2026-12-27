@@ -97,6 +97,15 @@ private fun Cursor.planItem() = PlanItem(LocalDate.ofEpochDay(getLong(8)), getSt
     if (isNull(17)) 0 else getInt(17))
 
 internal class Planner(private val db: SQLiteDatabase) {
+    fun forMove(id: String, signal: CancellationSignal): PlanItem? =
+        db.rawQuery("$PLAN_COLUMNS WHERE p.id=?",arrayOf(id),signal).use { c ->
+            if(c.moveToFirst()) c.planItem() else null
+        }
+
+    fun spaceOn(day: LocalDate, id: String) =
+        db.rawQuery("SELECT count(*) FROM plans WHERE day=? AND id<>?",arrayOf(day.toEpochDay().toString(),id))
+            .use { it.moveToFirst() && it.getInt(0)<100 }
+
     fun weekItems(start: LocalDate, signal: CancellationSignal): List<PlanItem> = buildList {
         val args = arrayOf(start.minusDays(1).toEpochDay().toString(), start.plusDays(6).toEpochDay().toString())
         db.rawQuery("$PLAN_COLUMNS WHERE p.day BETWEEN ? AND ? ORDER BY p.day DESC,p.rowid DESC LIMIT 800", args, signal).use { c ->
@@ -178,9 +187,7 @@ internal class Planner(private val db: SQLiteDatabase) {
             }
         }
         val day = item.day.toEpochDay()
-        db.rawQuery("SELECT count(*) FROM plans WHERE day=? AND id<>?", arrayOf(day.toString(), item.id)).use {
-            check(it.moveToFirst() && it.getInt(0) < 100)
-        }
+        check(spaceOn(item.day,item.id))
         if (item.revision == 0L) {
             db.rawQuery("SELECT count(*) FROM plans", emptyArray<String>()).use {
                 check(it.moveToFirst() && it.getInt(0) < 20000)

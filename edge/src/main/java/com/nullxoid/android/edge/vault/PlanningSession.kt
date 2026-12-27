@@ -52,6 +52,15 @@ internal class Planning(epoch: Long, val source: PlanSource): PlanningSession(ep
     }
 }
 
+internal class Moving(epoch: Long, val original: PlanItem, val coverSetting: Boolean) : PlanningSession(epoch) {
+    fun preview(data: PlanningData, choice: MoveChoice) = issue(data.move(original,choice,zone))
+
+    fun submit(review: MoveReview, overlap: Boolean) {
+        check(!review.conflicts.uncertain && (review.conflicts.minutes==0 || overlap))
+        consume(review)
+    }
+}
+
 internal class Disclosure(val fields: SelectedFields, val question: PlanQuestion)
 internal class Asking(epoch: Long, val item: OnceItem): PlanningSession(epoch) {
     fun preview(date: Boolean, clock: Boolean, title: Boolean, question: PlanQuestion): Disclosure {
@@ -78,7 +87,21 @@ internal class PlanningData(private val db: SQLiteDatabase, private val signal: 
         if (block == null) open(source) else check(block.same(preference(source)))
     }
 
-    fun conflicts(item: PlanItem, zone: ZoneId): Conflicts {
+    fun move(original: PlanItem, choice: MoveChoice, zone: ZoneId): MoveReview {
+        val live=Planner(db).forMove(original.id,signal)
+        if(live==null || live.revision!=original.revision || live.day!=original.day ||
+            live.time!=original.time || live.task!=original.task || live.done)
+            throw MoveBlocked("The plan changed. Reopen it in Calendar.")
+        live.moveLimit(Connections(db).timer())?.let { throw MoveBlocked(it) }
+        val item=choice.applyTo(live,zone)
+        db.rawQuery("SELECT 1 FROM habit_taps WHERE activity=? LIMIT 1",arrayOf(item.id),signal).use {
+            if(it.moveToFirst()) throw MoveBlocked("This activity has a recorded check-in.")
+        }
+        if(!Planner(db).spaceOn(item.day,item.id)) throw MoveBlocked("That date already has 100 plans.")
+        return MoveReview(choice,item,conflicts(item,zone,live.start.takeIf { item.day==live.day }))
+    }
+
+    fun conflicts(item: PlanItem, zone: ZoneId, skipStart: Int?=null): Conflicts {
         val day = item.day.toEpochDay()
         val rows = mutableListOf<BusyTime>()
         if (!item.task && item.start >= 0 && item.end >= 0) {
@@ -94,7 +117,7 @@ internal class PlanningData(private val db: SQLiteDatabase, private val signal: 
                 }
             }
         }
-        return Conflicts.check(item.day,item.time,rows,zone)
+        return Conflicts.check(item.day,item.time,rows,zone,skipStart)
     }
 
     fun verify(item: OnceItem, expected: SelectedFields) {

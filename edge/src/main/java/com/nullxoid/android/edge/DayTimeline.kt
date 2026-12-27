@@ -10,6 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
@@ -37,17 +39,30 @@ internal fun PlanItem.inProgress(day: LocalDate, minute: Int): Boolean {
     return minute in start+offset until end+offset+(if(time.overnight()) 1440 else 0)
 }
 
-internal fun LazyListScope.dayTimeline(agenda: Agenda,day: LocalDate,now: LocalDateTime,
-    pins: Set<String>,select: (LocalDate)->Unit,detail: @Composable (PlanItem)->Unit) {
+internal class TimelineOrder(agenda: Agenda,day: LocalDate,now: LocalDateTime) {
     val sorted=(agenda.overnight+agenda.items).sortedWith(
         compareBy<PlanItem> { it.timelineMinute(day) }.thenBy { it.done }.thenBy { it.id })
     val minute=if(day==now.toLocalDate()) now.hour*60+now.minute else -1
     val timed=sorted.takeWhile { it.timelineMinute(day)<1440 }
     val split=timed.indexOfFirst { it.timelineMinute(day)>minute }.let { if(it==-1) timed.size else it }
+    fun index(id: String): Int? {
+        val row=sorted.indexOfFirst { it.id==id }
+        if(row<0) return null
+        return 1+row+(if(minute>=0 && row>=split) 1 else 0)+(if(row>=timed.size) 1 else 0)
+    }
+}
+
+internal fun LazyListScope.dayTimeline(order: TimelineOrder,agenda: Agenda,day: LocalDate,
+    pins: Set<String>,visit: CalendarVisit,focus: FocusRequester,select: (LocalDate)->Unit,
+    detail: @Composable (PlanItem)->Unit) {
+    val minute=order.minute
+    val timed=order.timed
+    val split=order.split
+    val sorted=order.sorted
     item { Text("Timeline",style=MaterialTheme.typography.titleMedium) }
     fun rows(plans: List<PlanItem>) {
         items(plans,key={ "when-"+it.id }) { plan ->
-            TimelineItem(plan,day,minute,plan.id in pins,plan.id in agenda.linked,select,detail)
+            TimelineItem(plan,day,minute,plan.id in pins,plan.id in agenda.linked,visit,focus,select,detail)
         }
     }
     rows(timed.take(split))
@@ -72,8 +87,8 @@ internal fun LazyListScope.dayTimeline(agenda: Agenda,day: LocalDate,now: LocalD
 
 @Composable
 private fun TimelineItem(plan: PlanItem,day: LocalDate,minute: Int,pinned: Boolean,linked: Boolean,
-                         select: (LocalDate)->Unit, detail: @Composable (PlanItem)->Unit) {
-    var expanded by remember(day,plan.id) { mutableStateOf(false) }
+                         visit: CalendarVisit,focus: FocusRequester,select: (LocalDate)->Unit, detail: @Composable (PlanItem)->Unit) {
+    val expanded=visit.expanded==plan.id && plan.day==day
     val carry=plan.day<day
     val active=minute>=0 && plan.inProgress(day,minute)
     val colors=MaterialTheme.colorScheme
@@ -93,9 +108,9 @@ private fun TimelineItem(plan: PlanItem,day: LocalDate,minute: Int,pinned: Boole
         Column(Modifier.weight(1f).then(if(LocalMotionAllowed.current) Modifier.animateContentSize(tween(175)) else Modifier)) {
             Surface(Modifier.fillMaxWidth(),shape=shape,
                 color=if(active) colors.primaryContainer else colors.surfaceContainer) {
-                Row(Modifier.semantics { stateDescription=if(carry) "From yesterday" else if(expanded) "Expanded" else "Collapsed" }
+                Row(Modifier.then(if(expanded) Modifier.focusRequester(focus) else Modifier).semantics { stateDescription=if(carry) "From yesterday" else if(expanded) "Expanded" else "Collapsed" }
                     .clickable(role=Role.Button,onClickLabel=if(carry) "Open previous day" else "Toggle details") {
-                        if(carry) select(plan.day) else expanded=!expanded
+                        if(carry) select(plan.day) else visit.expanded=if(expanded) null else plan.id
                     }.heightIn(min=60.dp).padding(horizontal=14.dp,vertical=10.dp),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     Column(Modifier.weight(1f)) {

@@ -5,7 +5,7 @@ import com.nullxoid.android.edge.memory.WriterRef
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -54,7 +54,7 @@ internal fun journalMarkdown(markdown: String) = buildAnnotatedString {
 
 @Composable
 internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:InferenceSession.Phase,
-    source:(String)->Unit,settings:()->Unit, rememberWriter:(PlanSource)->Unit, organize:((String)->Unit)?=null) {
+    source:(String)->Unit,settings:()->Unit, rememberWriter:(PlanSource)->Unit, organize:((String)->Unit)?=null, visits: EdgeVisits?=null) {
     val protection by vault.state.collectAsState()
     val s by chat.state.collectAsState()
     val page=s.page
@@ -88,15 +88,32 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
     var confirmDelete by remember(protection.epoch, page.id) { mutableStateOf(false) }
     val idle=s.phase==ChatPhase.IDLE
     val controls=idle && s.draftSaved
-    val list=rememberLazyListState()
+    val origin=remember(protection.epoch,page.id,page.page,s.focused) {
+        visits?.chat?.takeIf { it.chat==page.id && it.page==page.page && it.focus==s.focused &&
+            it.sequence in page.sequences }
+    }
+    val list=remember(protection.epoch,page.id,page.page,s.focused) {
+        if(origin==null) LazyListState() else LazyListState(page.sequences.indexOf(origin.sequence)+1,origin.offset)
+    }
     var expanded by remember(protection.epoch,page.id,page.page,s.focused) { mutableStateOf<Long?>(null) }
     val showCards=LocalCards.current
     LaunchedEffect(idle) { if (!idle) expanded=null }
-    var follow by remember(page.id,page.page,s.focused) { mutableStateOf(s.focused == null) }
+    var follow by remember(page.id,page.page,s.focused) { mutableStateOf(s.focused == null && origin==null) }
     LaunchedEffect(page.id,page.page,s.focused) {
+        if(origin!=null) return@LaunchedEffect
         val focus = s.focused ?: return@LaunchedEffect
         val position = page.sequences.indexOf(focus)
         if (position >= 0) list.scrollToItem(position+1)
+    }
+    // Only a stable sequence and pixel offset survive a side trip to another screen.
+    val livePage by rememberUpdatedState(page)
+    val liveFollow by rememberUpdatedState(follow)
+    DisposableEffect(list) {
+        onDispose {
+            val seq=livePage.sequences.getOrNull(list.firstVisibleItemIndex-1)
+            visits?.chat=if(seq==null || liveFollow) null else
+                ChatPosition(page.id,page.page,seq,list.firstVisibleItemScrollOffset,s.focused)
+        }
     }
     LaunchedEffect(list) {
         snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving,hasLater) ->
@@ -150,7 +167,7 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
                 TextButton(enabled=controls,onClick={chat.useEntry(null)}) {Text("End sharing")}
             }
         } else if (!compact) Text("Offline · This chat and matching entries you allow for recall.",style=MaterialTheme.typography.labelMedium)
-        LazyColumn(state=list,modifier=Modifier.weight(1f).fillMaxWidth().arrive(page.id),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        LazyColumn(state=list,modifier=Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             item {
                 if (compact && !keyboard) TextButton(enabled=controls,onClick={choose=true}) { Text("Chat ${page.number} ▾") }
                 if((page.page+1)*VaultStore.CHAT_PAGE_SIZE<page.total) TextButton(enabled=controls,onClick={chat.page(page.page+1)}) {Text("Earlier messages")}

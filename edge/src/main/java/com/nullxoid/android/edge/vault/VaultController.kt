@@ -476,6 +476,24 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     }
 
     internal fun planFrom(source: PlanSource) = beginPlanning(Planning(epoch,source))
+    private fun calendarCover()=app.getSharedPreferences("appearance",0).getBoolean("coverCalendar",false)
+    internal fun move(item: PlanItem) = beginPlanning(Moving(epoch,item,calendarCover()))
+
+    internal suspend fun confirmMove(session: Moving,review: MoveReview,overlap: Boolean) {
+        readForScreen { active,signal ->
+            check(session.epoch==epoch && planning.value===session)
+            active.confirmMove(session,review,overlap,signal) { commit ->
+                check(live(session.epoch) && calendarCover()==session.coverSetting)
+                synchronized(gate) {
+                    check(visible && authorized && session.epoch==epoch && planning.value===session)
+                    commit()
+                }
+            }
+        }
+        if(session.epoch==epoch && isOpen.value)
+            states.value=states.value.copy(journalVersion=++journalVersion)
+    }
+
     internal fun askOnce(item: PlanItem) = beginPlanning(Asking(epoch,OnceItem(item)))
 
     private fun beginPlanning(session: PlanningSession) {

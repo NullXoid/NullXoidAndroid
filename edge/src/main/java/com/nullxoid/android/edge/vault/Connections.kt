@@ -199,6 +199,18 @@ internal class Connections(private val db: SQLiteDatabase) {
             check(count("SELECT count(*) FROM habit_taps WHERE day=?",day.toString())<=256)
         }
     }
+    /** Never run the generic save path for a move. Preserve skips, work, steps and links. */
+    fun move(session: Moving, review: MoveReview, signal: CancellationSignal) {
+        val fresh=PlanningData(db,signal).move(session.original,review.choice,session.zone)
+        if(!review.conflicts.unchanged(fresh.conflicts) || fresh.item!=review.item)
+            throw MoveBlocked("The schedule changed. Review the move again.")
+        val item=fresh.item
+        exec("""UPDATE plans SET day=?,starts=?,ends=?,revision=revision+1
+                WHERE id=? AND revision=? AND task=? AND done=0""",
+            item.day.toEpochDay(),item.start,item.end,item.id,item.revision,flag(item.task))
+        checkChanged()
+    }
+
     fun unlink(plan: String) {
         check(db.delete("plan_origins","plan=?",arrayOf(plan)) == 1)
     }

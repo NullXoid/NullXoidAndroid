@@ -910,6 +910,99 @@ class JournalBrowsingChecks {
         rejects { store.taskChoices("",0,CancellationSignal().apply { cancel() }) }
     }
 
+    @Test fun reviewedMove() = withStore("reviewed-move") { store,_ ->
+        val signal=CancellationSignal()
+        val day=LocalDate.of(2027,1,9)
+        val tomorrow=day.plusDays(1)
+        val entry=store.commitEntry(null,"Private original","Studio")
+        val source=PlanSource.entry(checkNotNull(store.entry(entry)))
+        val create=Planning(1,source)
+        val plan=store.readPlanning(signal) {
+            create.preview(it,PlanFields(day,"Proof","Keep margins",false,600,645,link=true))
+        }
+        store.confirmPlan(create,plan,false,signal) { it() }
+        val original=store.agenda(day,signal).items.single()
+        fun write(op:(Connections)->Unit)=store.updateCalendar(op) { it() }
+        write { it.prioritize(original,true); it.save(PlanItem(tomorrow,"Proof",start=630,end=660)) }
+        fun session()=Moving(1,original,false)
+        fun preview(s:Moving,start:Int=600)=store.readPlanning(signal) { s.preview(it,MoveChoice(tomorrow,start)) }
+        fun save(s:Moving,r:MoveReview,overlap:Boolean=false)=store.confirmMove(s,r,overlap,signal) { it() }
+        val first=session()
+        val conflict=preview(first)
+        check(conflict.conflicts.minutes==15 && conflict.conflicts.alternative?.start()==660)
+        rejects { save(first,conflict) }
+        val alt=preview(first,660)
+        rejects { save(first,conflict,true) }
+        rejects { store.confirmMove(first,alt,false,signal) { error("Simulated lock at commit") } }
+        check(store.agenda(day,signal).items.single()==original)
+        rejects { save(first,alt) }
+        val second=session()
+        val changed=preview(second)
+        val busy=store.agenda(tomorrow,signal).items.single()
+        write { it.save(busy.copy(notes="new revision")) }
+        rejects { save(second,changed,true) }
+        val timerSession=session()
+        val timed=preview(timerSession,660)
+        write { it.setTimer(SessionTimer("timer","Proof",day,null,null,original.id,0,-1,1),true) }
+        rejects { save(timerSession,timed) }
+        write { it.stopTimer("timer") }
+        val final=session()
+        val ready=preview(final,660)
+        save(final,ready)
+        rejects { save(final,ready) }
+        check(store.agenda(day,signal).items.isEmpty())
+        val expected=original.copy(day=tomorrow,start=660,end=705,revision=2)
+        val live=store.agenda(tomorrow,signal)
+        check(live.items.single { it.id==original.id }==expected)
+        check(original.id in live.linked && original.id in store.calendarWeek(tomorrow,signal).priorities)
+        val card=store.connected(CardAnchor.Entry(entry),true,signal).plans.single()
+        check(card.day==tomorrow && card.revision==2L && card.id==expected.id)
+        val stamp=store.beginSearch(signal)
+        val hits=store.search(stamp,signal) { it.batch(SearchText("Proof"),SearchSource.PLAN,null,10).hits }
+        check(hits.size==2)
+        val target=store.search(stamp,signal) { it.read(hits.single { row -> row.planId==original.id }) }.target as Destination.Calendar
+        check(target.plan==PlanTarget(original.id,2) && target.day==tomorrow)
+        check(!store.entry(entry)!!.recall)
+        val task=PlanItem(day,"Task",task=true,end=1050)
+        write { it.save(task) }
+        val moving=Moving(1,store.agenda(day,signal).tasks.single(),false)
+        val due=store.readPlanning(signal) { moving.preview(it,MoveChoice(tomorrow,-1)) }
+        save(moving,due)
+        check(store.agenda(tomorrow,signal).tasks.single()==task.copy(day=tomorrow,revision=2))
+    }
+
+    @Test fun universePagingAndSources() = withStore("universe") { store,_ ->
+        val zone=ZoneId.of("America/New_York")
+        val month=YearMonth.of(2026,11)
+        fun at(m: YearMonth)=m.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val end=at(month.plusMonths(1))
+        val ids=(0..68).map { i ->
+            val id=store.commitEntry(null,"One private line $i","Entry $i")
+            store.journalWrite { it.star(id,"Print",if(i==68) end else end-1,"Details") }
+            id
+        }
+        fun page(after:StarCursor?=null)=store.query { it.universe(month,zone,after) }
+        val first=page()
+        val second=page(checkNotNull(first.next))
+        val third=page(checkNotNull(second.next))
+        check(first.total==68 && first.later==month.plusMonths(1) && first.earlier==null)
+        check(third.next==null && third.points.size==4)
+        val points=first.points+second.points+third.points
+        check(points.map { it.cursor.entry }==ids.take(68).sorted())
+        check(points.all { it.day==month.atEndOfMonth() })
+        val star=points.first()
+        val source=star.cursor.entry
+        check(store.query { it.milestone(star) }=="Details")
+        check(!store.entry(source)!!.recall)
+        store.journalWrite { it.star(source,"Updated",end-1,"New") }
+        check(page().points.first().id==star.id && store.query { it.milestone(star) }==null)
+        store.journalWrite { it.removeStar(source) }
+        check(page().total==67 && store.entry(source)!=null)
+        store.deleteEntry(ids.last())
+        check(page().later==null)
+        check(store.query { it.universe(month.plusMonths(1),zone) }.earlier==month)
+    }
+
     @Test fun reviewedPlanning() = withStore("reviewed-planning") { store,key ->
         val signal = CancellationSignal()
         val day = LocalDate.of(2027,1,9)

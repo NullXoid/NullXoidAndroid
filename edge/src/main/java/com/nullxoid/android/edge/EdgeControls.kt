@@ -24,15 +24,17 @@ import androidx.compose.ui.unit.dp
 
 /** Move only the incoming surface. No outgoing vault content is held during a lock. */
 @Composable
-internal fun Modifier.arrive(key: Any = Unit, sheet: Boolean = false): Modifier {
+internal fun Modifier.arrive(key: Any = Unit, sheet: Boolean = false, direction: Int = 0): Modifier {
     if (!LocalMotionAllowed.current) return this
+    val sign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -direction else direction
     val reveal = remember(key) { Animatable(0f) }
     LaunchedEffect(reveal) {
         reveal.animateTo(1f,tween(if (sheet) 210 else 165,easing=LinearOutSlowInEasing))
     }
     return graphicsLayer {
         val remaining = 1f-reveal.value
-        translationY = (if (sheet) 14.dp else 7.dp).toPx()*remaining
+        translationY = if (sign==0) (if (sheet) 14.dp else 7.dp).toPx()*remaining else 0f
+        translationX = sign*12.dp.toPx()*remaining
         alpha = 1f - .68f*remaining
     }
 }
@@ -44,7 +46,7 @@ internal fun PageHeading(label: String, modifier: Modifier = Modifier) {
 }
 
 internal enum class Glyph {
-    BACK, CLOSE, LOCK, SEARCH, COMPOSE, MIC, CALENDAR, LEFT, RIGHT, DOWN, UP, SEND, STOP, EDIT, TRASH, MORE, LINK, LIST, TIME
+    BACK, CLOSE, LOCK, SEARCH, COMPOSE, MIC, CALENDAR, LEFT, RIGHT, DOWN, UP, SEND, STOP, EDIT, TRASH, MORE, LINK, LIST, TIME, STAR
 }
 
 internal fun DrawScope.drawSearchIcon(color: Color) {
@@ -69,6 +71,14 @@ internal fun LineIcon(icon: Glyph, color: Color = LocalContentColor.current) {
         fun arch(x:Int,y:Int,w:Int,h:Int,angle:Float) =
             drawArc(color,angle,180f,false,point(x,y),Size(w*u,h*u),style=stroke)
         when (icon) {
+            Glyph.STAR -> drawPath(Path().apply {
+                moveTo(12*u,2*u)
+                quadraticTo(13*u,11*u,22*u,12*u)
+                quadraticTo(13*u,13*u,12*u,22*u)
+                quadraticTo(11*u,13*u,2*u,12*u)
+                quadraticTo(11*u,11*u,12*u,2*u)
+                close()
+            },color)
             Glyph.LIST -> for(y in listOf(6,12,18)) {
                 drawCircle(color,1.4f*u,point(4,y));segment(9,y,21,y)
             }

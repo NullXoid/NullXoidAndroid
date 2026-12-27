@@ -34,7 +34,7 @@ internal sealed interface CardAnchor {
 
 internal class RelatedThought(val label: String, val body: String, val used: Boolean)
 internal class RelatedMemory(val label: String, val value: String, val id: String, val expiry: Long?)
-internal class RelatedPlan(val id: String, val day: LocalDate, val label: String, val title: String)
+internal class RelatedPlan(val id: String, val day: LocalDate, val label: String, val title: String, val revision: Long)
 internal class CardGroup(val title: String, val body: String, val entry: String?,
                          val thoughts: List<RelatedThought>, val memories: List<RelatedMemory>,
                          val plans: List<RelatedPlan>, val more: Boolean)
@@ -127,11 +127,11 @@ internal class CardData(private val db: SQLiteDatabase, private val signal: Canc
                     c.getString(2),c.getString(0),if(c.isNull(3)) null else c.getLong(3))
             }
         }
-        if(showPlans) query("""SELECT p.id,p.day,p.task,p.title FROM plan_origins o JOIN plans p ON p.id=o.plan
+        if(showPlans) query("""SELECT p.id,p.day,p.task,p.title,p.revision FROM plan_origins o JOIN plans p ON p.id=o.plan
             WHERE $by ORDER BY p.id=? DESC,p.day DESC,p.starts,p.id LIMIT 9""",
             key,(anchor as? CardAnchor.Plan)?.id.orEmpty()).use { c ->
             while(c.moveToNext()) plans+=RelatedPlan(c.getString(0),LocalDate.ofEpochDay(c.getLong(1)),
-                if(c.getInt(2)==1)"Task" else "Activity",c.getString(3))
+                if(c.getInt(2)==1)"Task" else "Activity",c.getString(3),c.getLong(4))
         }
         return CardGroup(title,body,entry,thoughts.take(8),memories.take(8),plans.take(8),
             thoughts.size>8 || memories.size>8 || plans.size>8)

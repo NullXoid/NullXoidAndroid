@@ -6,7 +6,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,6 +57,7 @@ internal class CalendarState(val controller: VaultController) {
     var finishing by mutableStateOf<PlanItem?>(null)
     var pendingFinish by mutableStateOf<SessionTimer?>(null)
     var showSun by mutableStateOf(false)
+    val reviewList = LazyListState()
     var showNext by mutableStateOf(false)
     var timerConfirm by mutableStateOf<SessionTimer?>(null)
 
@@ -79,7 +81,7 @@ internal class CalendarState(val controller: VaultController) {
 
 @Composable
 internal fun CalendarPage(controller: VaultController, vault: VaultView,
-                          selected: LocalDate = LocalDate.now(), showTimer: Boolean=false, initialTab: Int=0, opened: () -> Unit={}) {
+                          visit: CalendarVisit, showTimer: Boolean=false, opened: () -> Unit={}) {
     var covered by remember(vault.epoch) {
         mutableStateOf(controller.app.getSharedPreferences("appearance",android.content.Context.MODE_PRIVATE)
             .getBoolean("coverCalendar",false))
@@ -99,19 +101,19 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
     }
     val today=now.toLocalDate()
     val ui=remember(controller){ CalendarState(controller).also {
-        it.day=if(showTimer) LocalDate.now() else selected
-        it.tab=if(showTimer) 1 else initialTab
+        it.day=if(showTimer) LocalDate.now() else visit.day
+        it.tab=if(showTimer) 1 else visit.tab
     } }
     LaunchedEffect(showTimer) { if(showTimer) opened() }
     var lastToday by remember { mutableStateOf(today) }
     LaunchedEffect(today) {
         if(ui.day==lastToday && ui.editing==null && ui.detail==null && ui.viewing==null &&
             ui.editingRule==null && ui.editingHabit==null && !ui.reflecting && ui.observing==null &&
-            ui.picker==null && ui.historyHabit==null && !ui.showDay && ui.repeat==null && ui.finishing==null) ui.day=today
+            ui.picker==null && ui.historyHabit==null && !ui.showDay && !ui.showNext && controller.activePlanning.value==null && ui.repeat==null && ui.finishing==null) ui.day=today
         lastToday=today
     }
-    var timeline by remember(vault.epoch) { mutableStateOf(true) }
-    var collapsed by remember(vault.epoch) { mutableStateOf(true) }
+    val timeline=visit.timeline
+    val collapsed=visit.collapsed
     val day=ui.day
     var finding by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<PlanItem?>(null) }
@@ -119,11 +121,38 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
     var failed by remember(day,retry,vault.journalVersion) { mutableStateOf(false) }
     var ready by remember(day,retry,vault.journalVersion) { mutableStateOf(false) }
     var pair by remember(day,retry) { mutableStateOf<Pair<Agenda,CalendarWeek>?>(null) }
-    val list=rememberLazyListState()
-    LaunchedEffect(ui.tab){list.scrollToItem(0)}
+    val list=remember(ui.tab) { LazyListState() }
+    val focus=remember { FocusRequester() }
+    var unavailable by remember(day) { mutableStateOf(false) }
+    SideEffect {
+        if(visit.day!=day || visit.tab!=ui.tab) {
+            visit.expanded=null
+            visit.target=null
+            visit.position=null
+        }
+        visit.day=day
+        visit.tab=ui.tab
+    }
+    DisposableEffect(list) {
+        onDispose {
+            if(list.layoutInfo.totalItemsCount>0) {
+                val index=list.firstVisibleItemIndex
+                visit.position=ListPosition(index,list.firstVisibleItemScrollOffset,
+                    list.layoutInfo.visibleItemsInfo.firstOrNull { it.index==index }?.key as? String)
+            }
+        }
+    }
     LaunchedEffect(day,retry,vault.journalVersion) {
         try {
-            pair=controller.readForScreen { store, signal -> store.agenda(day,signal) to store.calendarWeek(day,signal) }
+            val loaded=controller.readForScreen { store, signal -> store.agenda(day,signal) to store.calendarWeek(day,signal) }
+            // Expand before the first list measurement. An animated collapsed row otherwise
+            // clamps scrollToItem to the bottom of a short day, hiding its detail below the fold.
+            visit.target?.let { target ->
+                visit.expanded=loaded.first.items.firstOrNull {
+                    it.id==target.id && it.revision==target.revision
+                }?.id
+            }
+            pair=loaded
             ready=true
         } catch(stop: CancellationException){throw stop}
         catch(_: Exception){pair=null;failed=true}
@@ -131,6 +160,45 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
     val agenda=pair?.first
     val week=pair?.second
     val enabled=!vault.busy && week!=null && ready
+    val hasSchedule=agenda!=null && (agenda.overnight.isNotEmpty() || agenda.items.any { it.start>=0 || it.end>=0 })
+    val order=remember(agenda,day,now,timeline) {
+        if(agenda!=null && timeline && hasSchedule) TimelineOrder(agenda,day,now) else null
+    }
+    LaunchedEffect(ready,day,ui.tab,list) {
+        if(!ready || agenda==null || week==null) return@LaunchedEffect
+        val target=visit.target
+        val restore=visit.position
+        // Month, date/actions, optional status and timer precede the first schedule section.
+        val header=2+(if(vault.message.isNotBlank()) 1 else 0)+(if(week.timer!=null) 1 else 0)
+        fun index(id: String): Int? {
+            if(ui.tab!=0) return null
+            if(order!=null) return order.index(id)?.plus(header)
+            val task=agenda.tasks.indexOfFirst { it.id==id }
+            if(task>=0) return header+1+task
+            val activity=agenda.activities.indexOfFirst { it.id==id }
+            if(activity<0) return null
+            return header+1+activity+(if(agenda.tasks.isEmpty()) 0 else agenda.tasks.size+1)
+        }
+        if(target!=null) {
+            val item=agenda.items.singleOrNull { it.id==target.id && it.revision==target.revision }
+            if(item==null) unavailable=true
+            else {
+                withFrameNanos { }
+                index(item.id)?.let { list.scrollToItem(it) }
+                if(order!=null) {
+                    withFrameNanos { }
+                    if(visit.expanded==item.id) runCatching { focus.requestFocus() }
+                }
+            }
+        } else if(restore!=null) {
+            withFrameNanos { }
+            val anchor=restore.key?.removePrefix("when-")?.let { index(it) }
+            list.scrollToItem(anchor ?: if(restore.key==null) restore.index else 0,
+                if(restore.key!=null && anchor==null) 0 else restore.offset)
+        }
+        visit.position=null
+        visit.target=null
+    }
     LaunchedEffect(ui.pendingFinish,week,enabled) {
         val stopped=ui.pendingFinish ?: return@LaunchedEffect
         if(!enabled || stopped.day.weekStart()!=week.first) return@LaunchedEffect
@@ -174,7 +242,7 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
                 }
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().arrive(ui.tab).testTag("calendar-agenda"),state=list,
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("calendar-agenda"),state=list,
             verticalArrangement=Arrangement.spacedBy(10.dp)) {
             if(failed) item { TextButton(onClick={retry++}) { Text("Unable to load calendar. Retry") } }
             else if(week==null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -186,7 +254,7 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
                         TextButton(onClick={ui.day=LocalDate.now()}) { Text("Today") }
                     }
                     MonthGrid(day,agenda?.counts.orEmpty(),today,collapsed,
-                        toggle={ collapsed=!collapsed },currentDay={ui.day}) { ui.day=it }
+                        toggle={ visit.collapsed=!collapsed },currentDay={ui.day}) { ui.day=it }
                 }
             } else item { WeekHeader(ui) }
             if(vault.message.isNotBlank()) item {
@@ -201,30 +269,31 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
                                 Text(day.format(fullDate),Modifier.weight(1f).semantics { heading() },
                                     style=MaterialTheme.typography.titleLarge)
                                 ToolButton(if(timeline) Glyph.LIST else Glyph.TIME,
-                                    if(timeline) "Show list" else "Show timeline") { timeline=!timeline }
+                                    if(timeline) "Show list" else "Show timeline") { visit.timeline=!timeline }
                             }
+                            if(unavailable) Text("This plan changed. Check the current day.",color=MaterialTheme.colorScheme.error)
                             Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                 Button({ui.editing=PlanEdit(PlanItem(day,task=true))},Modifier.weight(1f),enabled=enabled){Text("Add task")}
                                 OutlinedButton({ui.editing=PlanEdit(PlanItem(day))},Modifier.weight(1f),enabled=enabled){Text("Add activity")}
                             }
+                            DayTools(ui,week,agenda,now,enabled)
                             val count=week.events.count{it.day==day}
                             if(count>0) TextButton(onClick={ui.showDay=true}) { Text("Habits · $count "+if(count==1)"check-in  ›" else "check-ins  ›") }
                             if(agenda.items.isEmpty() && agenda.overnight.isEmpty() && count==0) Text("Add an outcome or plan some time.",
                                 Modifier.padding(vertical=8.dp))
                         }
-                        val hasSchedule = agenda.overnight.isNotEmpty() || agenda.items.any { it.start>=0 || it.end>=0 }
                         val detail: @Composable (PlanItem)->Unit = { plan ->
                             PlanCard(plan,now,enabled,agenda.totals[plan.id],ui::openTask,
+                                move=if(plan.moveLimit(week.timer)==null) ({controller.move(plan)}) else null,
                                 ask={controller.askOnce(plan)},edit={ui.editing=PlanEdit(plan)},remove={removing=plan},
                                 action={if(plan.task) save(plan.copy(done=!plan.done)) else ui.repeat=plan},
                                 openSession={ui.detail=plan.id},
                                 log={ui.editing=PlanEdit(plan.copy(done=true),fromPlan=true)},
                                 rule=week.routine(plan.routineId)?.title,linked=plan.id in agenda.linked)
                         }
-                        if (timeline && hasSchedule) {
-                            dayTimeline(agenda,day,now,week.priorities,{ui.day=it},detail)
+                        if (order!=null) {
+                            dayTimeline(order,agenda,day,week.priorities,visit,focus,{ui.day=it},detail)
                         }
-                        item { DayTools(ui,week,agenda,now,enabled) }
                         if(!timeline || !hasSchedule) {
                             if(agenda.tasks.isNotEmpty()) item { SectionTitle("Tasks · "+agenda.taskProgress) }
                             items(agenda.tasks,key={it.id}) { detail(it) }
@@ -258,7 +327,8 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
         }
         CalendarDialogs(ui,week,vault)
         if(ui.showSun) PlaceEditor(ui,week.place,vault)
-        if(ui.showNext && agenda!=null) PrioritySheet(ui,agenda,week,now,enabled)
+        val planning by controller.activePlanning.collectAsState()
+        if(ui.showNext && agenda!=null && planning !is Moving) PrioritySheet(ui,agenda,week,now,enabled)
     }
     ui.finishing?.let { item ->
         CalendarDialog("Finish task",{if(!vault.busy) ui.finishing=null}) {
@@ -290,7 +360,7 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun PlanCard(item: PlanItem, now: LocalDateTime, enabled: Boolean,
                      totals: ActivityTotals?, openTask: (TaskRef) -> Unit,
-                     ask: () -> Unit, edit: () -> Unit, remove: () -> Unit, action: () -> Unit,
+                     move: (() -> Unit)?, ask: () -> Unit, edit: () -> Unit, remove: () -> Unit, action: () -> Unit,
                      openSession: () -> Unit = {}, log: () -> Unit = {}, rule: String? = null, linked: Boolean = false) {
     val late = item.overdue(now)
     val status = when {
@@ -333,6 +403,11 @@ private fun PlanCard(item: PlanItem, now: LocalDateTime, enabled: Boolean,
             if(!item.task && item.done) TextButton(enabled=enabled,onClick=openSession){Text("View session ›")}
             if(!item.task && !item.done && item.day<=now.toLocalDate()) TextButton(enabled=enabled,onClick=log){Text("Log this activity")}
             if (item.notes.isNotBlank()) Text(item.notes)
+            if(move!=null) TextButton(move,enabled=enabled) {
+                LineIcon(Glyph.CALENDAR)
+                Spacer(Modifier.width(6.dp))
+                Text(if(item.task) "Move task" else "Move activity")
+            }
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 val inset = PaddingValues(horizontal=4.dp,vertical=8.dp)
                 TextButton(modifier=Modifier.weight(1f),enabled=enabled,onClick=action,contentPadding=inset) {

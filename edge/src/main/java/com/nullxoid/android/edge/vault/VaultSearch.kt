@@ -17,7 +17,7 @@ internal enum class SearchSource(val area: SearchArea, val columns: String, val 
     MESSAGE(SearchArea.DISCUSS,"r.conversation_id,c.number,r.role,r.body",
         """messages r JOIN chats c ON c.conversation_id=r.conversation_id
            LEFT JOIN memory_links l ON l.message=r.sequence LEFT JOIN memories m ON m.id=l.id AND m.rev=l.rev"""),
-    PLAN(SearchArea.CALENDAR,"r.day,r.title,r.notes,r.task,r.starts,r.ends,r.done,d.cue,d.steps",
+    PLAN(SearchArea.CALENDAR,"r.day,r.title,r.notes,r.task,r.starts,r.ends,r.done,d.cue,d.steps,r.id,r.revision",
         "plans r LEFT JOIN session_details d ON d.activity=r.id"),
     MEMORY(SearchArea.MEMORY,"r.id,r.topic,r.body,r.category,c.number,r.rev,h.rev",
         """memories r JOIN memories h ON h.id=r.id AND h.rev=(SELECT max(rev) FROM memories WHERE id=r.id)
@@ -62,7 +62,7 @@ internal enum class SearchSource(val area: SearchArea, val columns: String, val 
                 val task = c.getInt(4)==1
                 val kind = if (task) "Task" else "Activity"
                 val state = if (c.getInt(7)==0) "" else if (task) " · Done" else " · Logged"
-                SearchRecord(Destination.Calendar(day(1)),text(2),kind+state+" · "+day(1),text(3),
+                SearchRecord(Destination.Calendar(day(1),plan=PlanTarget(text(10),c.getLong(11))),text(2),kind+state+" · "+day(1),text(3),
                     if (task) time.taskLabel() else time.activityLabel(day(1)),text(8),text(9))
             }
             MEMORY -> {

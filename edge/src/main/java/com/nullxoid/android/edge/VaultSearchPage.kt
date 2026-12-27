@@ -15,6 +15,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -36,9 +38,13 @@ import kotlinx.coroutines.launch
 internal class SearchSession {
     val journal = BrowserSession()
     var area by mutableStateOf<SearchArea?>(null)
+    var advanced by mutableStateOf(false)
+    var bookmark: SearchPosition? = null
 }
 
-private class CursorAt(val index: Int = 0, val before: Long? = null)
+internal class SearchPosition(val needle: String,val area: SearchArea?,val covered: Boolean,
+    val snapshot: SearchSnapshot,val pages: List<CursorAt>,val position: ListPosition,val planId: String?)
+internal class CursorAt(val index: Int = 0, val before: Long? = null)
 private class ResultGroup(val area: SearchArea, val size: Int, initial: CursorAt) {
     val sources = SearchSource.entries.filter { it.area == area }
     var cursor by mutableStateOf<CursorAt?>(initial)
@@ -65,7 +71,7 @@ private class ResultGroup(val area: SearchArea, val size: Int, initial: CursorAt
 internal fun VaultSearchPage(controller: VaultController, view: VaultView, session: SearchSession,
                              entry: (String?) -> Unit, open: (SearchHit,Destination,(Boolean)->Unit) -> Unit) {
     val journal = session.journal
-    var advanced by remember { mutableStateOf(false) }
+    var advanced by session::advanced
     if (advanced) {
         BackHandler { advanced=false }
         Column(Modifier.fillMaxSize()) {
@@ -88,13 +94,24 @@ internal fun VaultSearchPage(controller: VaultController, view: VaultView, sessi
         if (needle.isBlank() || !needle.safeCalendarText(JournalBrowse.MAX_SEARCH_BYTES)) null else SearchText(needle)
     }
     val version by controller.searchVersion.collectAsState()
-    val pages = remember(query,area,covered,refresh,version) { mutableStateListOf(CursorAt()) }
+    val bookmark = remember(query,area,covered,refresh,version) {
+        session.bookmark?.takeIf { it.needle==needle && it.area==area && it.covered==covered }
+    }
+    val sameVersion=bookmark?.snapshot?.let { it.version==version && it.current() }==true
+    val pages = remember(query,area,covered,refresh,version) {
+        mutableStateListOf<CursorAt>().apply {
+            if(bookmark!=null && sameVersion) addAll(bookmark.pages) else add(CursorAt())
+        }
+    }
     val page = pages.last()
+    val restore=bookmark?.takeIf { !sameVersion || it.pages.last()===page }
     val results = remember(page,query,area,covered,refresh,version) {
         SearchArea.entries.filter { (area == null || it == area) && (!covered || it != SearchArea.CALENDAR) }
             .map { ResultGroup(it,if (area == null) 3 else 32,page) }
     }
     val scroll = remember(results) { LazyListState() }
+    val requester=remember(results) { FocusRequester() }
+    var refocus by remember(results) { mutableStateOf<String?>(null) }
     var loading by remember(results) { mutableStateOf(query != null) }
     var error by remember(results) { mutableStateOf(false) }
     var selected by remember(results) { mutableStateOf<Pair<SearchHit,SearchRecord>?>(null) }
@@ -102,13 +119,33 @@ internal fun VaultSearchPage(controller: VaultController, view: VaultView, sessi
     val scope = key(results) { rememberCoroutineScope() }
     LaunchedEffect(results) {
         if (query == null) return@LaunchedEffect
-        delay(210)
+        session.bookmark=null
+        if(restore==null) delay(210)
         try {
             val snapshot = controller.readForScreen { db,signal -> db.beginSearch(signal) }
             snapshot.expiry?.let { at -> launch { awaitMemoryExpiry(at); refresh++ } }
             // Interleave sources so a large collection cannot monopolize the vault worker.
             while (results.any { it.more && !it.full }) {
                 for (group in results) if (group.more && !group.full) group.advance(controller,snapshot,query)
+            }
+            if(restore!=null) {
+                val same=restore.snapshot.version==snapshot.version && restore.snapshot.current()
+                val rows=results.flatMap { it.rows }
+                val match=rows.firstOrNull {
+                    if(restore.planId!=null) it.planId==restore.planId else same && it.key==restore.position.key
+                }
+                if(match!=null) {
+                    val at=rows.indexOf(match)+results.filter { it.rows.isNotEmpty() }
+                        .indexOfFirst { it.area==match.source.area }+1+(if(pages.size>1) 1 else 0)
+                    refocus=match.key
+                    withFrameNanos { }
+                    scroll.scrollToItem(if(same) restore.position.index else at,if(same) restore.position.offset else 0)
+                    withFrameNanos { }
+                    if(scroll.layoutInfo.visibleItemsInfo.none { it.key==match.key }) scroll.scrollToItem(at)
+                    withFrameNanos { }
+                    runCatching { requester.requestFocus() }
+                    refocus=null
+                }
             }
         } catch (stop: CancellationException) { throw stop }
         catch (_: SearchChanged) { refresh++ }
@@ -124,6 +161,8 @@ internal fun VaultSearchPage(controller: VaultController, view: VaultView, sessi
                 val record = controller.readForScreen { store,signal ->
                     store.search(hit.snapshot,signal) { it.read(hit) }
                 }
+                session.bookmark=SearchPosition(needle,area,covered,hit.snapshot,pages.toList(),
+                    ListPosition(scroll.firstVisibleItemIndex,scroll.firstVisibleItemScrollOffset,hit.key),hit.planId)
                 if (hit.source == SearchSource.ENTRY) entry((record.target as Destination.Entry).id)
                 else selected=hit to record
             } catch (stop: CancellationException) { throw stop }
@@ -183,7 +222,7 @@ internal fun VaultSearchPage(controller: VaultController, view: VaultView, sessi
                                 }
                             }
                         }
-                        items(group.rows,key={it.key}) { hit -> SearchCard(hit,query) { choose(hit) } }
+                        items(group.rows,key={it.key}) { hit -> SearchCard(hit,query,if(refocus==hit.key) Modifier.focusRequester(requester) else Modifier) { choose(hit) } }
                         if (area != null && !loading && group.more) item {
                             OutlinedButton({group.cursor?.let { pages.add(it) }},Modifier.fillMaxWidth()) { Text("Next results ›") }
                         }
@@ -282,7 +321,7 @@ private fun SearchGuide(area: SearchArea?) {
 }
 
 @Composable
-private fun SearchCard(hit: SearchHit, query: SearchText, choose: () -> Unit) {
+private fun SearchCard(hit: SearchHit, query: SearchText, modifier: Modifier, choose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     fun marked(text: String) = buildAnnotatedString {
         append(text)
@@ -290,7 +329,7 @@ private fun SearchCard(hit: SearchHit, query: SearchText, choose: () -> Unit) {
         if (at >= 0) addStyle(SpanStyle(background=colors.primaryContainer,color=colors.onPrimaryContainer,
             fontWeight=FontWeight.Bold),at,at+query.query.length)
     }
-    Surface(onClick=choose,shape=RoundedCornerShape(16.dp),color=colors.surfaceContainer) {
+    Surface(onClick=choose,modifier=modifier,shape=RoundedCornerShape(16.dp),color=colors.surfaceContainer) {
         Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text(marked(hit.label),style=MaterialTheme.typography.labelMedium,color=colors.primary)

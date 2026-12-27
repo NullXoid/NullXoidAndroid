@@ -61,7 +61,7 @@ internal class ScreenChatProbe(val empty: () -> Boolean, val ready: () -> Boolea
                                val refresh:()->Unit, val verifyOrganization:()->Unit, val capture:(EdgeActivity,String)->Unit)
 
 /** Exercise the real activity lifecycle, controller and Android credential UI on an English test AVD. */
-internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String, chat: ScreenChatProbe? = null, fieldOnly: Boolean = false) {
+internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String, chat: ScreenChatProbe? = null, fieldOnly: Boolean = false, continuity: Boolean = false) {
     val instrument = InstrumentationRegistry.getInstrumentation()
     val ui = instrument.uiAutomation
     ui.serviceInfo = requireNotNull(ui.serviceInfo).apply {
@@ -105,6 +105,95 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             controller.state.value.step == BackupStep.NONE && !controller.state.value.busy
         }
         await("first screen is Calendar") { rendered.pane("Calendar")!=null && rendered.visible("Routines") }
+        if(continuity) {
+            val day=java.time.LocalDate.now()
+            val tomorrow=day.plusDays(1)
+            val proof=PlanItem(day,"Print the proof","Keep the margin",start=600,end=645)
+            val zone=java.time.ZoneId.systemDefault()
+            screenRead(controller) { db ->
+                listOf("First sketch","Mixed my own ink","My first bookplate").forEachIndexed { i,title ->
+                    val source=db.commitEntry(null,"Fictional studio journal $i",title)
+                    val date=day.withDayOfMonth(4+8*i).atStartOfDay(zone).toInstant().toEpochMilli()
+                    db.journalWrite { it.star(source,title,date,"A private studio milestone.") }
+                }
+            }
+            instrument.runOnMainSync {
+                controller.setTimeout(300)
+                controller.calendarWrite("Ready") { db ->
+                    db.save(proof)
+                    db.save(PlanItem(day,"Pick up envelopes",task=true,end=1050))
+                    db.save(PlanItem(day,"Sort the prints",task=true,done=true))
+                    db.save(PlanItem(tomorrow,"Mix the ink",start=630,end=660))
+                }
+            }
+            fun tap(name: String)=await("continuity tap $name") {
+                rendered.click(name) || run { rendered.scrollSettings(); false }
+            }
+            fun capture(name: String) {
+                ui.waitForIdle(300,1500)
+                captureSyntheticScreen(activity,name)
+            }
+            await("continuity seed") { !controller.state.value.busy && rendered.click("Search vault") }
+            await("search exact plan") { rendered.typeInto("Search your vault","proof") }
+            await("found proof") { rendered.visible(proof.title) }
+            rendered.submitSearch()
+            await("keyboard hidden") { !rendered.keyboardVisible() }
+            tap(proof.title)
+            tap("Open day")
+            await("deep link opens exact row") { rendered.visible("Keep the margin") }
+            tap("Back")
+            await("return to original search") { rendered.fieldShows("proof") && rendered.visible(proof.title) }
+            tap("Back")
+            await("return to calendar") { rendered.pane("Calendar")!=null }
+            tap("Review day")
+            await("open and done counts") { rendered.visible("2 open · 1 completed") }
+            capture("day-review")
+            tap("Move")
+            await("preview overlap") { rendered.visible("Overlaps other plans by 15 min") }
+            capture("move-preview")
+            tap("Review move")
+            await("overlap confirmation required") { rendered.visible("Keep this overlap") }
+            check(!rendered.click("Move activity"))
+            tap("Edit move")
+            val time=if(android.text.format.DateFormat.is24HourFormat(activity)) "11:00 – 11:45" else "11:00 AM – 11:45 AM"
+            tap("Use "+time+" · 45 min")
+            await("move cleared") { rendered.visible("No timed overlap.") }
+            tap("Review move")
+            await("move summary") { rendered.visible("Only this activity moves") }
+            capture("move-review")
+            tap("Move activity")
+            tap("View destination day")
+            await("destination loaded") { activity.hasWindowFocus() && rendered.pane("Calendar")!=null }
+            ui.waitForIdle(500,1600)
+            capture("moved")
+            await("moved plan visible") { rendered.visible(proof.title) && rendered.visible("Keep the margin") }
+            check(screenRead(controller) { db ->
+                val signal=android.os.CancellationSignal()
+                db.agenda(day,signal).items.none { it.id==proof.id } &&
+                    db.agenda(tomorrow,signal).items.single { it.id==proof.id }==
+                    proof.copy(revision=2,day=tomorrow,start=660,end=705)
+            })
+            tap("Journal")
+            tap("Personal Universe")
+            await("milestone sky") { rendered.visible("3 milestones") && rendered.visible("My first bookplate") }
+            capture("universe")
+            tap("View milestone")
+            await("milestone details") { rendered.visible("A private studio milestone.") }
+            capture("universe-detail")
+            tap("Open journal entry")
+            await("source opened") { rendered.fieldShows("Fictional studio journal 2") }
+            tap("Back to milestone")
+            await("return to milestone") { rendered.visible("A private studio milestone.") }
+            tap("Back to Universe")
+            await("return to selection") { rendered.visible("View milestone") && rendered.visible("My first bookplate") }
+            tap("Lock vault")
+            await("private history cleared") { rendered.lockPanel(entry,draft) && rendered.excludes("My first bookplate","Personal Universe") }
+            unlock(false)
+            await("fresh calendar") { rendered.pane("Calendar")!=null && rendered.visible("Routines") }
+            tap("Journal")
+            await("sky cleared after lock") { rendered.visible("New entry") && !rendered.visible("View milestone") }
+            return
+        }
         if(fieldOnly) {
             val task=PlanItem(java.time.LocalDate.now(),"Keep me open",task=true)
             val active=SessionTimer("test-clock","Practice",task.day,null,task.taskRef(),null,120000,
@@ -219,7 +308,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             tapPlan("Save private activity")
             await("plan committed") { rendered.visible("Saved in Calendar") && rendered.click("View in Calendar") }
             await("calendar after planning") { rendered.pane("Calendar")!=null && activity.hasWindowFocus() }
-            await("timeline shows appointment") { rendered.visible("Timeline") && rendered.visible("Meet Alex") }
+            await("timeline shows appointment") { rendered.visible("Timeline") && rendered.visible("Meet Alex") || run { rendered.scrollSettings(); false } }
             ui.waitForIdle(250,1200)
             captureSyntheticScreen(activity,"timeline")
             tapPlan(marker)
