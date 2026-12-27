@@ -3,6 +3,8 @@ package com.nullxoid.android.edge
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
@@ -14,9 +16,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
@@ -25,7 +24,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -137,25 +135,19 @@ internal fun VaultSearchPage(controller: VaultController, view: VaultView, sessi
 
     Column(Modifier.fillMaxSize()) {
         if (!typing) Row(verticalAlignment=Alignment.CenterVertically) {
-            Text("Search",Modifier.weight(1f).semantics { heading() },
-                style=MaterialTheme.typography.headlineMedium.copy(fontFamily=FontFamily.Serif))
+            PageHeading("Search",Modifier.weight(1f))
             TextButton({advanced=true}) { Text("Journal filters") }
         }
         Surface(shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surfaceContainerHigh) {
             Row(Modifier.fillMaxWidth().padding(start=14.dp,end=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                val ink = MaterialTheme.colorScheme.primary
-                Canvas(Modifier.size(22.dp)) {
-                    drawCircle(ink,size.width*.32f,Offset(size.width*.39f,size.height*.39f),style=Stroke(2.dp.toPx()))
-                    drawLine(ink,Offset(size.width*.63f,size.height*.63f),Offset(size.width*.93f,size.height*.93f),
-                        2.dp.toPx(),cap=StrokeCap.Round)
-                }
+                LineIcon(Glyph.SEARCH,MaterialTheme.colorScheme.primary)
                 Box(Modifier.weight(1f).padding(horizontal=6.dp)) {
                     PrivateField("Search your vault",journal.search,false,true,JournalBrowse.MAX_SEARCH_BYTES,1,
                         {limit=true},singleLineSearch=true,showLabel=false) {
                         limit=false; journal.search=it
                     }
                 }
-                if (journal.search.isNotEmpty()) TextButton({journal.search="";limit=false}) { Text("Clear") }
+                if (journal.search.isNotEmpty()) ToolButton(Glyph.CLOSE,"Clear search") { journal.search="";limit=false }
             }
         }
         if (limit || '\u0000' in needle) Text("Use a shorter, plain text search.",color=MaterialTheme.colorScheme.error)
@@ -249,13 +241,16 @@ private fun SearchFilters(area: SearchArea?, typing: Boolean, change: (SearchAre
                 for (option in row) {
                     val selected = area == option
                     val colors = MaterialTheme.colorScheme
+                    val tint by animateColorAsState(
+                        if (selected) colors.primaryContainer else colors.surfaceContainer,
+                        tween(if (LocalMotionAllowed.current) 140 else 0),label="Search section")
                     Box(Modifier.weight(1f).heightIn(min=48.dp)
                         .selectable(selected,role=Role.Tab,onClick={change(option)}),contentAlignment=Alignment.Center) {
                         Surface(Modifier.fillMaxWidth(),shape=RoundedCornerShape(13.dp),
-                            color=if (selected) colors.primary else colors.surfaceContainer,
-                            contentColor=if (selected) colors.onPrimary else colors.onSurfaceVariant) {
+                            color=tint,contentColor=if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant) {
                             Box(Modifier.heightIn(min=40.dp).padding(horizontal=2.dp),contentAlignment=Alignment.Center) {
-                                Text(option?.label ?: "All",style=MaterialTheme.typography.labelLarge)
+                                Text(option?.label ?: "All",style=MaterialTheme.typography.labelLarge,
+                                    fontWeight=if (selected) FontWeight.Bold else FontWeight.Medium)
                             }
                         }
                     }
@@ -303,7 +298,8 @@ private fun SearchCard(hit: SearchHit, query: SearchText, choose: () -> Unit) {
                 if (hit.snippet.isNotEmpty()) Text(marked(hit.snippet),maxLines=3,overflow=TextOverflow.Ellipsis,
                     style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
             }
-            Text("›",Modifier.padding(start=12.dp),style=MaterialTheme.typography.headlineSmall,color=colors.primary)
+            Spacer(Modifier.width(8.dp))
+        LineIcon(Glyph.RIGHT,colors.primary)
         }
     }
 }

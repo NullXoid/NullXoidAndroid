@@ -53,11 +53,11 @@ internal fun ThoughtDialog(edge: EdgeApplication, target: OrganizeTarget, phase:
     DisposableEffect(target) { onDispose { engine.cancel() } }
     Dialog(onDismissRequest=::leave,properties=secure) {
         Surface(Modifier.fillMaxSize().trackInput(edge.vault::interacted)) {
-            Column(Modifier.systemBarsPadding().imePadding().padding(horizontal=16.dp),verticalArrangement=spacing) {
+            Column(Modifier.systemBarsPadding().imePadding().arrive(sheet=true).padding(horizontal=16.dp),verticalArrangement=spacing) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text("Organize",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
-                    TextButton(onClick=edge.vault::lock) { Text("Lock") }
-                    TextButton(onClick=::leave) { Text("Close") }
+                    PageHeading("Organize",Modifier.weight(1f))
+                    ToolButton(Glyph.LOCK,"Lock vault",action=edge.vault::lock)
+                    ToolButton(Glyph.CLOSE,"Close",action=::leave)
                 }
                 val selected = source
                 if (selected==null) {

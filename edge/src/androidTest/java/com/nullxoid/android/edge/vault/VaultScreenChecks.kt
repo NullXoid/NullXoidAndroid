@@ -156,7 +156,9 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
                 rendered.click(label) || run { rendered.scrollSettings(); false }
             }
             await("return to activity") { activity.hasWindowFocus() }
-            rendered.choose("Search")
+            await("direct vault search") { rendered.click("Search vault") }
+            await("clearable query") { rendered.typeInto("Search your vault","cypress") }
+            await("clear from search field") { rendered.click("Clear search") }
             await("vault search") { rendered.typeInto("Search your vault","cedar") }
             await("first search results") { rendered.visible("Workshop notes") }
             rendered.submitSearch()
@@ -165,10 +167,18 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             captureSyntheticScreen(activity,"search")
             await("message preview") { rendered.click(marker) }
             await("message opens in Discuss") { rendered.click("Open in Discuss") }
-            await("focus writer") { rendered.visible("Search match") && rendered.click("Plan this") }
+            await("focus writer") { rendered.visible("Search match") && rendered.visible("Plan this") }
+            ui.waitForIdle(250,1200)
+            captureSyntheticScreen(activity,"match")
+            tapPlan("Plan this")
             await("title choice") { rendered.click("Use original as title") }
             tapPlan("Tomorrow")
             tapPlan("Review private plan")
+            tapPlan("Edit plan")
+            tapPlan("Review private plan")
+            await("plan review") { rendered.visible("Save private activity") || run { rendered.scrollSettings(); false } }
+            ui.waitForIdle(250,1200)
+            captureSyntheticScreen(activity,"review")
             tapPlan("Save private activity")
             await("plan committed") { rendered.visible("Saved in Calendar") && rendered.click("View in Calendar") }
             await("calendar after planning") { rendered.pane("Calendar")!=null && activity.hasWindowFocus() }
@@ -449,7 +459,11 @@ internal class RenderedVault(private val instrument: Instrumentation) {
         return result.get()
     }
 
-    private fun texts(node: SemanticsNode) = node.config.getOrNull(SemanticsProperties.Text).orEmpty()
+    // Exercise the name TalkBack sees for icon actions as well as rendered button text.
+    private fun texts(node: SemanticsNode) = node.config.getOrNull(SemanticsProperties.Text).orEmpty() +
+        if (node.config.contains(SemanticsActions.OnClick))
+            node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().map { androidx.compose.ui.text.AnnotatedString(it) }
+        else emptyList()
     private fun shown(node: SemanticsNode) = !node.boundsInWindow.isEmpty
     fun click(caption: String): Boolean = inspect { _, nodes ->
         nodes.filter { shown(it) && texts(it).any { text -> text.text == caption } }.any { label ->
@@ -481,6 +495,12 @@ internal class RenderedVault(private val instrument: Instrumentation) {
     }
     fun visible(text: String): Boolean = inspect { _, nodes ->
         nodes.any { shown(it) && texts(it).any { s -> s.text.contains(text) } }
+    }
+    fun quickWeekRoundTrip() = inspect { _, nodes ->
+        for (name in listOf("Previous week", "Next week")) {
+            val button = nodes.single { shown(it) && texts(it).any { text -> text.text == name } }
+            check(button.config[SemanticsActions.OnClick].action?.invoke() == true)
+        }
     }
     fun firstSevenDatesVisible() = inspect { _, nodes ->
         val labels = nodes.filter(::shown).flatMap { texts(it) }.map { it.text }.toSet()
@@ -738,8 +758,23 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
         }
         screen.choose("Calendar")
         await("browse private calendar") { screen.visible("Today") && screen.visible("Private to this vault") }
+        await("browse selected week") { screen.visible("Show full month") && screen.visible("Add task") }
+        capture(prefix + "week")
+        val today = java.time.LocalDate.now()
+        val heading = java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")
+        await("previous calendar week") { screen.click("Previous week") }
+        await("previous agenda loaded") { screen.exactLabel(today.minusWeeks(1).format(heading)) && screen.visible("Add task") }
+        await("next calendar week") { screen.click("Next week") }
+        await("current agenda restored") { screen.exactLabel(today.format(heading)) && screen.visible("Add task") }
+        // Both callbacks see the same rendered frame. The second must use the new date.
+        screen.quickWeekRoundTrip()
+        settle()
+        await("consecutive week navigation") { screen.exactLabel(today.format(heading)) && screen.visible("Add task") }
+        await("expand month") { screen.click("Show full month") }
         await("browse seven calendar columns") { screen.firstSevenDatesVisible() }
         capture(prefix + "calendar")
+        await("return to week") { screen.click("Show selected week") }
+        await("agenda in week view") { screen.visible("Show full month") && screen.visible("Add task") }
         if (prefix.isEmpty()) {
             // While the vault worker refreshes, only the grid and controls are present.
             // Never scroll to an item index that may have disappeared during a save.
@@ -792,6 +827,7 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
                 agendaRow("Ends $end", atEnd = true)
                 agendaRow("Tasks · 1 of 1 complete")
                 agendaRow("Plan again", atEnd = true)
+                capture("agenda")
                 await("browse repeat activity") { screen.click("Plan again") }
                 await("browse repeat only once") { screen.click("Plan once") }
                 await("browse repeated date") { screen.click("Use date") }

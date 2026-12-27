@@ -114,7 +114,7 @@ private fun CreatePlan(vault: VaultController, session: Planning, close: () -> U
         picking -> {
             var selected by remember { mutableStateOf(draft.day ?: LocalDate.now()) }
             CalendarSheet("Choose a day",{picking=false}) {
-                MonthGrid(selected, emptyMap(), LocalDate.now()) { selected=it }
+                MonthGrid(selected, emptyMap(), LocalDate.now(),currentDay={selected}) { selected=it }
                 Button({
                     draft.clearBlock()
                     draft.day=selected
@@ -240,11 +240,22 @@ private fun ConfirmPlan(review: PlanPreview, close: () -> Unit, edit: (PlanTime?
     val conflict = review.conflicts
     var overlap by remember(review) { mutableStateOf(false) }
     CalendarSheet(if (item.task) "Review task" else "Review activity",close) {
-        Text(item.title,style=MaterialTheme.typography.titleLarge)
-        Text(item.day.longLabel())
-        Text(item.clockLabel())
-        if (item.notes.isNotBlank()) Text(item.notes)
-        review.block?.let { Text(it.scope.label+" · "+it.minutes+" minutes") }
+        Surface(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.extraLarge,
+            color=MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                Text(item.title,style=MaterialTheme.typography.titleLarge)
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    LineIcon(Glyph.CALENDAR,MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f)) {
+                        Text(item.day.longLabel(),style=MaterialTheme.typography.titleMedium)
+                        Text(item.clockLabel(),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (item.notes.isNotBlank()) Text(item.notes)
+                review.block?.let { Text(it.scope.label+" · "+it.minutes+" minutes") }
+            }
+        }
         if (!item.task && item.start >= 0 && item.end >= 0) {
             HorizontalDivider()
             Text("Checks timed activities in Edge",style=MaterialTheme.typography.labelMedium)
@@ -260,12 +271,17 @@ private fun ConfirmPlan(review: PlanPreview, close: () -> Unit, edit: (PlanTime?
                 }
             }
         }
-        Text("This private copy stays in Calendar if you delete the original. It won’t log time, share the source or add a memory.")
-        Button({save(overlap)},enabled=!conflict.uncertain && (conflict.minutes == 0 || overlap)) {
-            Text(if (item.task) "Save private task" else "Save private activity")
+        Text("This private copy stays in Calendar if you delete the original. It won’t log time, share the source or add a memory.",
+            Modifier.padding(horizontal=6.dp,vertical=8.dp),style=MaterialTheme.typography.bodyMedium,
+            color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Button({save(overlap)},Modifier.weight(1f).heightIn(min=48.dp),
+                enabled=!conflict.uncertain && (conflict.minutes == 0 || overlap)) {
+                Text(if (item.task) "Save private task" else "Save private activity")
+            }
+            ToolButton(Glyph.EDIT,"Edit plan") { edit(null) }
         }
-        OutlinedButton({edit(null)}) { Text("Edit plan") }
-        TextButton(close) { Text("Cancel") }
     }
 }
 

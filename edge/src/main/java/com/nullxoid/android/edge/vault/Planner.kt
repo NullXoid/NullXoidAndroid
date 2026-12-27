@@ -106,7 +106,9 @@ internal class Planner(private val db: SQLiteDatabase) {
     fun read(day: LocalDate, signal: CancellationSignal): Agenda {
         val month = YearMonth.from(day)
         val counts = mutableMapOf<LocalDate, Int>()
-        val bounds = arrayOf(month.atDay(1).toEpochDay().toString(), month.atEndOfMonth().toEpochDay().toString())
+        // A locale's week can extend six days into either adjacent month.
+        val bounds = arrayOf(month.atDay(1).minusDays(6).toEpochDay().toString(),
+            month.atEndOfMonth().plusDays(6).toEpochDay().toString())
         db.rawQuery("SELECT day,count(*) FROM plans WHERE day BETWEEN ? AND ? GROUP BY day", bounds, signal).use { c ->
             while (c.moveToNext()) counts[LocalDate.ofEpochDay(c.getLong(0))] = c.getInt(1)
         }

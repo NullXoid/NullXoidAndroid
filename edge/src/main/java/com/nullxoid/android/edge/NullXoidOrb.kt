@@ -147,10 +147,7 @@ internal fun DestinationSymbol(page: EdgePage, color: Color, modifier: Modifier 
                 drawPath(shape,color,style=outline)
                 for (i in 0..2) drawCircle(color, u, Offset((8+4*i)*u,11*u))
             }
-            EdgePage.SEARCH -> {
-                drawCircle(color,7*u,Offset(10*u,10*u),style=outline)
-                line(15f,15f,21f,21f)
-            }
+            EdgePage.SEARCH -> drawSearchIcon(color)
             EdgePage.CALENDAR -> {
                 drawRoundRect(color, Offset(3*u,5*u), Size(18*u,16*u),
                     androidx.compose.ui.geometry.CornerRadius(3*u), style = outline)

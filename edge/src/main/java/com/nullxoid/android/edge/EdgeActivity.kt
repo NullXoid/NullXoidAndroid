@@ -194,13 +194,6 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         title = { Text("This entry is unavailable") }, confirmButton = { TextButton(onClick = { openError = false }) { Text("Close") } })
     val chat = edge.chat.state.collectAsState()
     var organizing by remember(vault.epoch) { mutableStateOf<OrganizeTarget?>(null) }
-    if (open && vault.allowsChat()) organizing?.let { target ->
-        ThoughtDialog(edge,target,state.phase,{ original ->
-            organizing = null
-            navigate(EdgePage.MEMORY)
-            memorySource = original
-        }) { organizing=null }
-    }
     val organization = edge.organizer.state.collectAsState()
     val trial = edge.trial.state.collectAsState()
     val processing by remember {
@@ -212,13 +205,20 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     val status = orbState(open, state.phase, state.stopped, processing)
     FieldShell(edge.vault, vault, { day -> selectedDay=day; editor=false; navigate(EdgePage.CALENDAR) },
         { showTimer=true; editor=false; navigate(EdgePage.CALENDAR) }) {
+    NavigationFeedback(vault.epoch, open, vault.preferences) { milestone ->
+    if (open && vault.allowsChat()) organizing?.let { target ->
+        ThoughtDialog(edge,target,state.phase,{ original ->
+            organizing = null
+            navigate(EdgePage.MEMORY)
+            memorySource = original
+        }) { organizing=null }
+    }
     if (open && vault.allowsChat()) PlanningPanel(edge.vault) { day ->
         organizing = null
         selectedDay = day
         showTimer = false
         navigate(EdgePage.CALENDAR)
     }
-    NavigationFeedback(vault.epoch, open, vault.preferences) { milestone ->
     EdgeNavigation(pager, utility, navigate, { utility = null }, vault.epoch, open, edge.vault::lock, status, milestone) { page ->
         if (page != EdgePage.SETTINGS) {
             if(!vault.allowsChat()) {

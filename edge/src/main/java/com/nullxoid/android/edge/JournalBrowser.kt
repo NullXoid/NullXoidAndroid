@@ -230,14 +230,13 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
         WindowInsets.systemGestures.getRight(density, direction) else WindowInsets.systemGestures.getLeft(density, direction)
     val railInset = with(density) { (systemEnd.toDp() - 16.dp).coerceAtLeast(0.dp) }
     val enteringSearch = searchPage && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    Column(Modifier.fillMaxSize()) {
-        if (!enteringSearch) FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.Center) {
-            Text(if (searchPage) "Search" else "Journal", Modifier.semantics { heading() }.padding(vertical = 6.dp),
-                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif))
-            if (!searchPage) VoiceShortcut(controller,v)
-            if (!searchPage) Button(onClick = { if (v.dirty) resume() else open(null) }, enabled = !v.busy) {
-                Text(if (v.dirty) "Resume draft" else "New entry")
+    Column(Modifier.fillMaxSize().arrive()) {
+        if (!enteringSearch) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            PageHeading(if (searchPage) "Journal filters" else "Journal",Modifier.weight(1f))
+            if (!searchPage) {
+                VoiceShortcut(controller,v)
+                if (v.dirty) Button(onClick=resume,enabled=!v.busy) { Text("Resume draft") }
+                else ToolButton(Glyph.COMPOSE,"New entry",enabled=!v.busy,filled=true) { open(null) }
             }
         }
         if (searchPage) {
@@ -248,7 +247,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
             if (tooLong) Text("This search is too long. Try a shorter phrase.")
         }
         if (v.message.isNotBlank() && !searchPage) Text(v.message, style = MaterialTheme.typography.labelMedium)
-        if (!enteringSearch) FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (!enteringSearch) FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(2.dp),verticalArrangement=Arrangement.Center) {
             Box {
                 TextButton(onClick = { menu = true }) { Text(filters) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -260,7 +259,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
                 }
             }
             TextButton(onClick = { showPicker("sort") }) { Text(if (q.sort == JournalSort.DATE) "Newest first" else "A–Z titles") }
-            TextButton(onClick = { showPicker("date") }) { Text("Jump to date") }
+            ToolButton(Glyph.CALENDAR,"Jump to date") { showPicker("date") }
             if (q.sort == JournalSort.TITLE) TextButton(onClick = { showPicker("letters") }) { Text("Jump to letter") }
         }
         if (chosen != null) TextButton(onClick = { session.day = null }) { Text("${chosen.format(dayFormat)} · Clear date") }
@@ -347,7 +346,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
 @Composable
 private fun BrowseEntry(row: BrowseRow, selected: LocalDate?, zone: ZoneId, open: () -> Unit) {
     Column(Modifier.fillMaxWidth().testTag("journal-row-" + row.id).clickable(role = Role.Button, onClick = open).heightIn(min = 48.dp)
-        .padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        .padding(vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (selected != null) {
             val entry = localDay(row.date, zone) == selected
             val star = row.starDay?.let { localDay(it, zone) == selected } == true
@@ -355,10 +354,11 @@ private fun BrowseEntry(row: BrowseRow, selected: LocalDate?, zone: ZoneId, open
                 style = MaterialTheme.typography.labelMedium)
         }
         row.starTitle?.let { Text("★  $it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
-        if (row.title.isNotBlank()) Text(row.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-        Text(row.preview, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+        if (row.title.isNotBlank()) Text(row.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)
+        Text(row.preview, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+            color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha=.55f))
 }
 
 @Composable

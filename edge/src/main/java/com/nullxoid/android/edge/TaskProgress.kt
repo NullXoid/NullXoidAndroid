@@ -27,10 +27,10 @@ internal fun CalendarDialog(title: String, close: () -> Unit, content: @Composab
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false,
         securePolicy = SecureFlagPolicy.SecureOn, dismissOnClickOutside = false)) {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
+            Column(Modifier.safeDrawingPadding().imePadding().arrive(title,sheet=true).padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = close) { Text("Close") }
+                    PageHeading(title,Modifier.weight(1f))
+                    ToolButton(Glyph.CLOSE,"Close",action=close)
                 }
                 content()
             }

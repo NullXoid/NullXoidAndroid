@@ -59,14 +59,16 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
     }
     BackHandler { back() }
     // Keep Save above the scrolling writing surface even with an enlarged keyboard.
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(onClick=back, modifier = Modifier.weight(1f, fill = false)) { Text(backLabel) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        ToolButton(Glyph.BACK,backLabel,action=back)
+        Spacer(Modifier.weight(1f))
+        VoiceAction(edge.vault,v)
+        Spacer(Modifier.width(8.dp))
         Button(enabled=!v.busy && d.body.isNotBlank(),onClick={edge.invalidateJournalWork(); awaitingSave=true; edge.vault.commitEntry()}) { Text("Save entry") }
     }
     if (e!=null && v.dirty) Text("Saving these edits clears organized views for this entry.",
         style=MaterialTheme.typography.bodySmall)
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=8.dp),
+    Column(Modifier.fillMaxWidth().arrive().verticalScroll(rememberScrollState()).padding(vertical=8.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
         val goDate=LocalDateLink.current
         val stamp=e?.date ?: System.currentTimeMillis()
@@ -76,7 +78,6 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
         }
         PrivateField("Title (optional)",d.title,false,!v.busy,512,1) { edge.vault.draft(d.id,d.body,it) }
         var limitHit by remember { mutableStateOf(false) }
-        VoiceAction(edge.vault,v)
         e?.let { VoicePlayback(edge.vault,it.id) }
         PrivateField("Your words",d.body,false,!v.busy,VaultStore.MAX_ENTRY_BYTES,8,{limitHit=true}) { limitHit=false;edge.vault.draft(d.id,it,d.title) }
         if(limitHit) Text("This entry can hold 64 KiB of writing. The last edit exceeded that space and was left out.")
@@ -89,7 +90,8 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
             val usable=!v.busy && !v.dirty
             if(v.dirty) Text("Save your edits to use this version with NullXoid.")
             Text("Recall permission",style=MaterialTheme.typography.titleMedium)
-            Text(if(e.recall) "Allowed for future recall" else if(e.conversations.isEmpty()) "Private · excluded from recall" else "Shared in specific conversations")
+            if (e.recall) Text("Allowed for future recall")
+            else if (e.conversations.isEmpty()) Text("Private · excluded from recall")
             if(e.conversations.isNotEmpty()) Text("Shared with "+e.conversations.joinToString { "Chat "+it })
 
             TextButton(enabled=usable,onClick={edge.invalidateJournalWork(); edge.vault.journalChange("Entry kept private.") { it.policy(e.id,false) }}) { Text("Keep private") }

@@ -2,6 +2,8 @@ package com.nullxoid.android.edge
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -108,6 +110,7 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
             ui.picker==null && ui.historyHabit==null && !ui.showDay && ui.repeat==null && ui.finishing==null) ui.day=today
         lastToday=today
     }
+    var collapsed by remember(vault.epoch) { mutableStateOf(true) }
     val day=ui.day
     var finding by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<PlanItem?>(null) }
@@ -170,7 +173,7 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
                 }
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("calendar-agenda"),state=list,
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().arrive(ui.tab).testTag("calendar-agenda"),state=list,
             verticalArrangement=Arrangement.spacedBy(10.dp)) {
             if(failed) item { TextButton(onClick={retry++}) { Text("Unable to load calendar. Retry") } }
             else if(week==null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -181,7 +184,8 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
                         TextButton(enabled=enabled,onClick={finding=true}) { Text("Find task") }
                         TextButton(onClick={ui.day=LocalDate.now()}) { Text("Today") }
                     }
-                    MonthGrid(day,agenda?.counts.orEmpty(),today) { ui.day=it }
+                    MonthGrid(day,agenda?.counts.orEmpty(),today,collapsed,
+                        toggle={ collapsed=!collapsed },currentDay={ui.day}) { ui.day=it }
                 }
             } else item { WeekHeader(ui) }
             if(vault.message.isNotBlank()) item {
@@ -311,33 +315,64 @@ private fun PlanCard(item: PlanItem, now: LocalDateTime, enabled: Boolean,
             if(!item.task && item.done) TextButton(enabled=enabled,onClick=openSession){Text("View session ›")}
             if(!item.task && !item.done && item.day<=now.toLocalDate()) TextButton(enabled=enabled,onClick=log){Text("Log this activity")}
             if (item.notes.isNotBlank()) Text(item.notes)
-            TextButton(enabled=enabled,onClick=ask) { Text("Ask once in Discuss") }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(modifier = Modifier.weight(1.35f), enabled = enabled, onClick = action) { Text(primaryAction) }
-                TextButton(modifier = Modifier.weight(.8f), enabled = enabled, onClick = edit) { Text("Edit") }
-                TextButton(modifier = Modifier.weight(1f), enabled = enabled, onClick = remove) { Text("Delete") }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                val inset = PaddingValues(horizontal=4.dp,vertical=8.dp)
+                TextButton(modifier=Modifier.weight(1f),enabled=enabled,onClick=action,contentPadding=inset) {
+                    Text(primaryAction)
+                }
+                TextButton(modifier=Modifier.weight(1.25f).semantics { contentDescription="Ask once in Discuss" },
+                    enabled=enabled,onClick=ask,contentPadding=inset) {
+                    DestinationSymbol(EdgePage.DISCUSS,LocalContentColor.current,Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Ask once")
+                }
+                ToolButton(Glyph.EDIT,"Edit",enabled,action=edit)
+                ToolButton(Glyph.TRASH,"Delete",enabled,action=remove)
             }
         }
     }
 }
 
 @Composable
-internal fun MonthGrid(day: LocalDate, counts: Map<LocalDate, Int>, today: LocalDate, select: (LocalDate) -> Unit) {
+internal fun MonthGrid(day: LocalDate, counts: Map<LocalDate, Int>, today: LocalDate,
+                       collapsed: Boolean = false, toggle: (() -> Unit)? = null,
+                       currentDay: () -> LocalDate = { day }, select: (LocalDate) -> Unit) {
     val month = YearMonth.from(day)
     val locale = Locale.getDefault()
     val start = WeekFields.of(locale).firstDayOfWeek
     val offset = (month.atDay(1).dayOfWeek.value - start.value + 7) % 7
     val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(enabled = month > YearMonth.of(1900, 1), onClick = { select(day.minusMonths(1)) },
-            modifier = Modifier.semantics { contentDescription = "Previous month" }) { Text("‹", style = MaterialTheme.typography.titleLarge) }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Text(day.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)), style = MaterialTheme.typography.titleMedium)
-        }
-        TextButton(enabled = month < YearMonth.of(2100, 12), onClick = { select(day.plusMonths(1)) },
-            modifier = Modifier.semantics { contentDescription = "Next month" }) { Text("›", style = MaterialTheme.typography.titleLarge) }
+    val first = day.with(java.time.temporal.TemporalAdjusters.previousOrSame(start))
+    val min = LocalDate.of(1900,1,1)
+    val max = LocalDate.of(2100,12,31)
+    val title = day.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+    // Two presses can arrive before Compose publishes the next frame.
+    fun advance(delta: Long) {
+        val current = currentDay()
+        val next = if (collapsed) current.plusWeeks(delta) else current.plusMonths(delta)
+        select(next.coerceIn(min,max))
     }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ToolButton(Glyph.LEFT,if (collapsed) "Previous week" else "Previous month",
+            enabled=if (collapsed) first > min else month > YearMonth.from(min)) {
+            advance(-1)
+        }
+        Box(Modifier.weight(1f),contentAlignment=Alignment.Center) {
+            if (toggle==null) Text(title,style=MaterialTheme.typography.titleMedium)
+            else TextButton(onClick=toggle,modifier=Modifier.semantics {
+                contentDescription=if (collapsed) "Show full month" else "Show selected week"
+            }) {
+                Text(title,style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f,fill=false))
+                LineIcon(if (collapsed) Glyph.DOWN else Glyph.UP)
+            }
+        }
+        ToolButton(Glyph.RIGHT,if (collapsed) "Next week" else "Next month",
+            enabled=if (collapsed) first.plusDays(6) < max else month < YearMonth.from(max)) {
+            advance(1)
+        }
+    }
+    val sizeMotion = if (toggle!=null && LocalMotionAllowed.current) Modifier.animateContentSize(tween(210)) else Modifier
+    BoxWithConstraints(Modifier.fillMaxWidth().then(sizeMotion)) {
         // Text scales inside each day. Keep seven touch targets visible at 336 dp and above.
         val wide = maxWidth >= 336.dp
         val gridWidth = maxOf(maxWidth, 336.dp)
@@ -353,13 +388,17 @@ internal fun MonthGrid(day: LocalDate, counts: Map<LocalDate, Int>, today: Local
                         }
                     }
                 }
-                repeat((offset + month.lengthOfMonth() + 6) / 7) { week ->
+                repeat(if (collapsed) 1 else (offset + month.lengthOfMonth() + 6) / 7) { week ->
                     Row {
                         repeat(7) { col ->
                             val number = week * 7 + col + 1 - offset
-                            if (number !in 1..month.lengthOfMonth()) Spacer(Modifier.weight(1f))
+                            val date = when {
+                                collapsed -> first.plusDays(col.toLong())
+                                number in 1..month.lengthOfMonth() -> month.atDay(number)
+                                else -> null
+                            }
+                            if (date==null || date !in min..max) Spacer(Modifier.weight(1f))
                             else {
-                                val date = month.atDay(number)
                                 val count = counts[date] ?: 0
                                 val active = date == day
                                 val shape = RoundedCornerShape(16.dp)
@@ -371,7 +410,7 @@ internal fun MonthGrid(day: LocalDate, counts: Map<LocalDate, Int>, today: Local
                                     .semantics { contentDescription = date.format(fullDate) +
                                         (if (date == today) ", today" else "") + (if (count > 0) ", $count planned" else "") },
                                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(number.toString(), color = ink, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                                    Text(date.dayOfMonth.toString(), color = ink, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
                                     if (count > 0) Canvas(Modifier.size(5.dp)) { drawCircle(ink) }
                                 }
                             }
@@ -470,7 +509,7 @@ private fun PlanEditor(edit: PlanEdit, vault: VaultView, controller: VaultContro
                     if (picking) {
                         if (edit.chooseDate) Text("Choose another day. The title, times and task link carry over. Logged time and notes stay with the original.",
                             style = MaterialTheme.typography.bodyMedium)
-                        MonthGrid(pendingDay, emptyMap(), LocalDate.now()) { pendingDay = it }
+                        MonthGrid(pendingDay, emptyMap(), LocalDate.now(),currentDay={pendingDay}) { pendingDay = it }
                         Text(pendingDay.format(fullDate))
                     } else {
                         edit.review?.let { t ->

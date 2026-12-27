@@ -83,33 +83,34 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
             Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (page != null && !ime) TextButton(onClick = back) { Text("Back") }
+                    if (page != null && !ime) ToolButton(Glyph.BACK,"Back",action=back)
                     if (compact) ScreenOpener(status, milestone, opener, true, openChooser)
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(min=48.dp).then(
                         if (canLock && page != EdgePage.CALENDAR) Modifier.clickable(role=Role.Button,
                             onClickLabel="Open Calendar") { dismissKeyboard();dateLink(java.time.LocalDate.now()) }.calendarSwipe { dismissKeyboard();dateLink(java.time.LocalDate.now()) }
-                        else Modifier)) {
+                        else Modifier),verticalArrangement=Arrangement.Center) {
                         if (!compact && canLock && page != EdgePage.CALENDAR) Text(java.time.LocalDate.now().calendarLabel(), style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                         Text(status.label, style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
-                    if (canLock) TextButton(onClick = lock) { Text("Lock vault") }
+                    if (canLock && !compact && page != EdgePage.SEARCH)
+                        ToolButton(Glyph.SEARCH,"Search vault") { go(EdgePage.SEARCH) }
+                    if (canLock) ToolButton(Glyph.LOCK,"Lock vault",action=lock)
                 }
                 if(canLock && page!=EdgePage.CALENDAR && !ime && !compact) TimerShortcut()
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (page != null) {
-                        Column(Modifier.fillMaxSize().semantics { paneTitle = page.title }
+                        Column(Modifier.fillMaxSize().arrive(page).semantics { paneTitle = page.title }
                             .then(if (page == EdgePage.SETTINGS) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                             .padding(horizontal = if (page == EdgePage.CALENDAR && LocalConfiguration.current.screenWidthDp < 376)
                                 12.dp else 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (page == EdgePage.SETTINGS) Text(page.title, Modifier.semantics { heading() },
-                                style = MaterialTheme.typography.headlineLarge)
+                            if (page == EdgePage.SETTINGS) PageHeading(page.title)
                             pageContent(page)
                         }
                     } else {
-                        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { index ->
+                        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().arrive(), verticalAlignment = Alignment.Top) { index ->
                             val dest = EdgePage.entries[index]
                             Column(Modifier.fillMaxSize().semantics { paneTitle = dest.title }.padding(horizontal = 16.dp)) {
                                 pageContent(dest)
@@ -219,11 +220,15 @@ private fun ScreenMenu(current: EdgePage, state: OrbState, milestone: Boolean, c
                 listOf(colors.primaryContainer, colors.surfaceContainer, colors.background)
             ))
                 .pointerInput(Unit) { detectTapGestures { dismiss() } })
-            Surface(Modifier.safeDrawingPadding().padding(16.dp).widthIn(max = 410.dp).fillMaxWidth(),
+            Surface(Modifier.safeDrawingPadding().padding(16.dp).arrive(sheet=true).widthIn(max = 410.dp).fillMaxWidth(),
                 color = colors.surface, shape = RoundedCornerShape(30.dp), shadowElevation = 8.dp) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Choose a screen", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Text("Choose a screen",Modifier.weight(1f).padding(start=8.dp).semantics { heading() },
+                            style=MaterialTheme.typography.titleLarge)
+                        ToolButton(Glyph.CLOSE,"Close",action=dismiss)
+                    }
                     if (linear) {
                         Column(Modifier.fillMaxWidth().testTag("linear-menu"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             EdgePage.entries.forEach { dest ->
@@ -253,10 +258,9 @@ private fun ScreenMenu(current: EdgePage, state: OrbState, milestone: Boolean, c
                             }
                         }
                     }
-                    Text(state.label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        if (canLock) TextButton(onClick = lock) { Text("Lock vault") }
-                        TextButton(onClick = dismiss) { Text("Close") }
+                    Row(Modifier.fillMaxWidth().padding(start=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text(state.label,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                        if (canLock) ToolButton(Glyph.LOCK,"Lock vault",action=lock)
                     }
                 }
             }

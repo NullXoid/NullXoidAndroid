@@ -187,14 +187,18 @@ internal fun MemoryCenter(vault: VaultController, original: PlanSource?, match: 
     }.sortedByDescending { it.revision.confirmedAt }
     LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(12.dp),
         contentPadding=PaddingValues(bottom=24.dp)) {
-        item { Heading("Memory") }
+        item { PageHeading("Memory") }
         item {
-            Surface(shape=MaterialTheme.shapes.large, color=MaterialTheme.colorScheme.secondaryContainer) {
+            Surface(shape=MaterialTheme.shapes.large, color=MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text(if(current.enabled) "Memory is on" else "Memory is off",
-                        style=MaterialTheme.typography.titleLarge)
+                    Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        DestinationSymbol(EdgePage.MEMORY,MaterialTheme.colorScheme.primary)
+                        Text(if(current.enabled) "Memory is on" else "Memory is off",style=MaterialTheme.typography.titleMedium)
+                    }
                     Text(if(current.enabled) "Discuss can recall approved facts by topic. Nothing is saved automatically."
-                        else "Review saved facts here. Discuss cannot use them until you turn memory on.")
+                        else "You can review saved facts here. Turn on Memory to use them in Discuss.",
+                        style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     if(from!=null) Text("Turn on memory to review your message before saving.")
                     OutlinedButton(onClick={confirm=MemoryChange.Switch(!current.enabled)}) {
                         Text(if(current.enabled) "Turn off memory" else "Turn on memory")

@@ -8,7 +8,7 @@ This development branch starts at 0.7.1 commit `7ccf398`. Edge build 22 retains 
 2. Choose the original quote, choose the saved wording or write a new title. Pick Activity or Task, select a day and optionally enter times and notes. A task has an optional due time. An end earlier than the start belongs to the next day.
 3. For a chat source, turn on Memory and save a Preferences fact with topic **Work block** and value **45 minutes** to try the shortcut. Use **Check my work block preference**, inspect the scope and tap **Apply**. An explicit assignment in this conversation takes precedence. Entering times manually removes this dependency.
 4. Select **Review private plan**. Edge checks unfinished, fully timed activities across the day boundaries. If times overlap, try the offered slot, edit the plan or explicitly accept that overlap. Only the final save adds a calendar item.
-5. Open the day in Calendar. Choose **Ask once in Discuss**, check the selected fields and choose a question. Review the exact disclosure before **Use once**. Title starts off. Duration requires date and a complete activity interval.
+5. Open the day in Calendar. Choose **Ask once** beside the Discuss symbol, check the selected fields and choose a question. Review the exact disclosure before **Use once**. Title starts off. Duration requires date and a complete activity interval.
 
 The approved plan is an independent private copy. Deleting the source or forgetting a preference leaves it intact. No task is completed, timer started, habit credited or sharing permission changed. **Remember original message** on a saved chat passage opens the existing Memory review for the original writer message. Journal passages have no Memory shortcut.
 
@@ -18,7 +18,7 @@ The vault controller owns one temporary planning or question session per visible
 
 ## Search
 
-Search accepts a literal phrase, including punctuation and non-Latin text. Select **All** for previews grouped by section or choose a section for pages of up to 32 matches. Exact and prefix titles rank ahead of body matches within each page. **Journal filters** keeps the familiar date jumping, sort, sharing and milestone controls. A covered Calendar is omitted until **Reveal Calendar results**.
+Tap the magnifier in the toolbar or choose **Search** from the screen chooser. Search accepts a literal phrase, including punctuation and non-Latin text. Select **All** for previews grouped by section or choose a section for pages of up to 32 matches. Exact and prefix titles rank ahead of body matches within each page. **Journal filters** keeps the familiar date jumping, sort, sharing and milestone controls. A covered Calendar is omitted until **Reveal Calendar results**.
 
 | Section | Searchable fields |
 | --- | --- |
@@ -31,6 +31,19 @@ Search accepts a literal phrase, including punctuation and non-Latin text. Selec
 Opening a result checks the vault revision again. Chat navigation resolves the original conversation and message page. Search does not grant model access. Attachment bytes, audio, secrets, deleted records and transient model output are excluded. No external search provider or second persistent index is used.
 
 The UI waits 210 ms after typing. Superseded queries cancel their SQLCipher reads. The store uses encrypted journal folds and bounded rowid scans, then returns short snippets. The visible query belongs to the current unlocked epoch. Filters, selected results and private fields stay out of Android saved state.
+
+## Visual changes in the 0.8.0 preview
+
+- Calendar opens at the selected week. Tap the month heading to switch month and week. The arrows step by the visible period. Both views use the locale’s first day of the week. The day picker still opens a month. The existing count query extends six days past each month boundary so a week can show the days on either side.
+- Pencil actions edit an existing plan. The pencil with a plus starts a journal entry. The microphone opens voice options and never starts recording on its own. A filled send icon changes to a stop control during a turn.
+- Standard toolbar icons have 48 dp targets, descriptive names and long-press tooltips. Explicit words remain on save, recall, sharing and confirmation actions. The calendar bin still opens a confirmation dialog.
+- Pages arrive over 165 ms with a 7 dp rise. The chooser and full-screen review surfaces use 210 ms and 14 dp. Scope changes tint over 140 ms. The calendar grid changes height over 210 ms. The new transitions follow the app and Android motion settings. A lock drops the private UI immediately without an outgoing animation.
+
+### Checking the interface
+
+On an isolated emulator, run the disposable UI checks with synthetic browsing fixtures. The navigation test exercises the calendar week and month, rapid paired arrow presses, task and activity editing, named icon controls, keyboard insets and secure lock. The launch test clears a search, finds a message, edits and saves a proposed plan, asks one question and verifies the original draft. Repeat that flow with Android font scale 1.45 and animator duration scale 0.
+
+The visual pass ran on a disposable API 37 emulator with a 1080 × 2340 display at 440 dpi. Light and dark navigation passed, including keyboard checks, app backgrounding and secure lock. A rapid week change originally left the wrong day selected. The regression test now presses both arrows in one frame and verifies the day. The search-to-plan flow passed at standard size and 145% text, the latter with animations disabled. The 125 Edge and 25 downloader JVM checks and ARM64 debug and unsigned release package checks passed. No physical-device measurements were taken for this pass.
 
 ## Further work
 

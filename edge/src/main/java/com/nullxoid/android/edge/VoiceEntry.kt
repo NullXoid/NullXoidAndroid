@@ -48,7 +48,7 @@ private const val SHORTCUT="voiceShortcut"
 
 @Composable internal fun VoiceAction(controller: VaultController,view: VaultView) {
     var open by remember(view.epoch){ mutableStateOf(false) }
-    OutlinedButton({open=true},enabled=!view.busy) { Text("Voice note") }
+    ToolButton(Glyph.MIC,"Voice note",enabled=!view.busy) { open=true }
     if(open) RecorderSheet(controller,view) { open=false }
 }
 
