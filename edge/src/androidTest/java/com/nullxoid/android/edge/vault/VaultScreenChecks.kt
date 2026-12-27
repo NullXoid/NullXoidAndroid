@@ -777,7 +777,16 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
         await("writer actions only") { screen.visible("Remember") && screen.visible("Plan this") && !screen.visible("Save to journal") }
         capture(prefix+"tray")
         await("switch to reply tray") { screen.click("Reply actions") }
-        await("reply cannot create memories") { screen.visible("Save to journal") && !screen.visible("Plan this") && !screen.visible("Remember") }
+        // At large font sizes the citation can fill the viewport above the reply action.
+        // Check the writer tray closed before scrolling, then verify the actual reply controls.
+        await("writer actions closed") { screen.excludes("Plan this", "Remember") }
+        await("reply cannot create memories") {
+            if (screen.visible("Save to journal")) screen.excludes("Plan this", "Remember")
+            else {
+                screen.scrollEditorToEnd()
+                false
+            }
+        }
         capture(prefix+"reply")
         await("hide reply tray") { screen.click("Close actions") }
         writing("Message", "Send", prefix + "composer-ime")
@@ -996,7 +1005,8 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
     await("scroll to today’s timeline") { screen.scrollPicker(3,"calendar-agenda") }
     await("current time marker") { screen.visible("Now · ") && screen.visible("Dinner with Alex") }
     capture("timeline-now")
-    await("return to date") { screen.scrollPicker(0,"calendar-agenda") }
+    // Stay on the timeline so the expanded controls fit below the first activity
+    // even with enlarged text and the current-time marker above it.
     await("timeline activity detail") { screen.click("Morning walk") }
     await("expanded agenda item") { screen.visible("View session") }
     screen.dock("Journal")
