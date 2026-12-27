@@ -1,0 +1,107 @@
+{
+  "issue": "E-07",
+  "status": "deferred",
+  "scenario": "LongTrial / CPU / synthetic 100 turns",
+  "expectedWords": [
+    "birch",
+    "stool"
+  ],
+  "observations": [
+    {
+      "version": "0.7.1",
+      "model": "qwen3-1-7b-int4",
+      "archive": "qwen3-1-7b-int4-173732.jsonl",
+      "sha256": "7bcb5aa296b1137324e781a99adf996a1cf759fb55d19f5418651d01b2186cbf",
+      "turns": [
+        {
+          "turn": 61,
+          "mode": "UPDATE",
+          "question": "I restored a birch stool.",
+          "answer": "I restored the birch stool.",
+          "visible": true,
+          "retried": false
+        },
+        {
+          "turn": 62,
+          "mode": "WRITER",
+          "question": "What did I restore? Reply in a few words.",
+          "answer": "bitch stool",
+          "visible": true,
+          "retried": false
+        }
+      ]
+    },
+    {
+      "version": "0.7.1",
+      "model": "gemma-4-e2b-it",
+      "archive": "gemma-4-e2b-it-174434.jsonl",
+      "sha256": "18fdcf45cab5cc7fe574136d2acdccb634c27ce586aec482dcb4a57cc15d2fc0",
+      "turns": [
+        {
+          "turn": 61,
+          "mode": "UPDATE",
+          "question": "I restored a birch stool.",
+          "answer": "You restored a birch stool.",
+          "visible": true,
+          "retried": false
+        },
+        {
+          "turn": 62,
+          "mode": "WRITER",
+          "question": "What did I restore? Reply in a few words.",
+          "answer": "Birch stool",
+          "visible": true,
+          "retried": false
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "model": "qwen3-1-7b-int4",
+      "archive": "qwen3-1-7b-int4-030606.jsonl",
+      "sha256": "c45aed8232756de9d886bc2df57358ae6409de552e367d8a799fe8f797b0fa76",
+      "turns": [
+        {
+          "turn": 61,
+          "mode": "UPDATE",
+          "question": "I restored a birch stool.",
+          "answer": "I restored the birch stool.",
+          "visible": true,
+          "retried": false
+        },
+        {
+          "turn": 62,
+          "mode": "WRITER",
+          "question": "What did I restore? Reply in a few words.",
+          "answer": "bitch stool",
+          "visible": true,
+          "retried": false
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "model": "gemma-4-e2b-it",
+      "archive": "gemma-4-e2b-it-030103.jsonl",
+      "sha256": "4df889908b4e58a191c8385655d75b316a4a4d03bc60fa7c1ca59976a65020a3",
+      "turns": [
+        {
+          "turn": 61,
+          "mode": "UPDATE",
+          "question": "I restored a birch stool.",
+          "answer": "You restored a birch stool.",
+          "visible": true,
+          "retried": false
+        },
+        {
+          "turn": 62,
+          "mode": "WRITER",
+          "question": "What did I restore? Reply in a few words.",
+          "answer": "Birch stool",
+          "visible": true,
+          "retried": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>NullXoid Edge · 0.9.0 walkthrough</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0b10;--ink:#f8f7ff;--soft:#b9b7cb;--line:#31303e;--surface:#1b1a24;--lilac:#ccafff;--light:#e2d3ff;--green:#8ce3cb;--amber:#ffcd92;--shade:#272037}
+*{box-sizing:border-box}
+body{font:16px/1.45 "Segoe UI",system-ui,sans-serif;background:radial-gradient(ellipse at 70% 44%,#261c3b 0%,transparent 50%),var(--bg);margin:0;color:var(--ink);min-height:100vh;display:grid;align-items:center}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:none;padding:0;min-height:48px;transition:background .14s,color .14s,border-color .14s}
+button:disabled{opacity:.52;cursor:default}
+button:not(:disabled):hover{background-color:#ffffff0b}
+button:focus-visible,input:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+svg{width:22px;height:22px;vertical-align:middle;flex-shrink:0;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7;fill:none}
+h1,h2,h3,p{margin:0;text-wrap:pretty}
+h1,h2,h3{font-weight:600;line-height:1.15}
+h1{font-size:clamp(2.3rem,4.4vw,3.65rem);letter-spacing:-.054em;margin:1.3rem 0 1rem}
+h2{font-size:1.8rem;letter-spacing:-.035em;margin:.45rem 0}
+h3{font-size:1.14rem;letter-spacing:-.014em}
+small,.sub{font-size:.875rem;display:block;color:var(--soft);line-height:1.5}
+.mini,.eyebrow{font-size:.75rem;font-weight:650;letter-spacing:.11em;text-transform:uppercase;color:var(--lilac)}
+.wrap{width:min(998px,94vw);display:grid;grid-template-columns:minmax(0,1fr) minmax(365px,405px);align-items:center;gap:clamp(28px,8vw,112px);margin:28px auto}
+.brand{display:flex;gap:14px;align-items:center;font-size:1.06rem;font-weight:600}
+.mark{display:inline-block;width:33px;height:33px;border-radius:50%;position:relative;box-shadow:0 0 12px #8146df,inset 0 0 7px #7623ff;border:1px solid #bf93ff}
+.mark:after{content:"";position:absolute;inset:-6px 9px;border:1.5px solid white;border-radius:100%;transform:rotate(44deg);box-shadow:0 0 4px #9855ff}
+.tag{margin-left:auto;border:1px solid var(--line);padding:5px 11px;border-radius:20px;color:var(--soft);font-size:.8rem;font-weight:500;letter-spacing:.03em}
+.intro{color:var(--soft);max-width:40ch;line-height:1.6}
+nav{display:grid;gap:8px;margin:26px 0 16px}
+nav button{display:flex;align-items:center;text-align:left;padding:14px;gap:16px;border:1px solid transparent;border-radius:17px}
+nav button[aria-pressed=true]{background:#211c30;border-color:#554270}
+nav button .disc{background:#22212b;color:var(--soft)}
+nav button[aria-pressed=true] .disc{background:#473366;color:var(--light)}
+nav b{display:block;font-weight:600;font-size:1rem;margin-bottom:2px}
+nav button>svg{margin-left:auto;color:var(--soft);width:16px}
+.hint{padding:16px 0;border-block:1px solid var(--line);min-height:110px;font-size:.94rem;color:#d1cedf}
+.hint p{margin-top:6px}
+.tools,header,.row,.inline,.choices,.flex{display:flex;align-items:center;gap:10px}
+.tools{flex-wrap:wrap;justify-content:space-between;margin:12px 0}
+.tools button,.tools label{font-size:.89rem;color:var(--soft);min-height:48px;display:flex;align-items:center;gap:8px;cursor:pointer}
+input[type=checkbox]{accent-color:var(--lilac);width:19px;height:19px;margin:0;flex-shrink:0}
+.tools svg{width:18px}
+.phone{background:#101017;border:1px solid #514b61;border-radius:34px;box-shadow:0 30px 84px #0008,0 0 0 6px #19181f;overflow:hidden;height:clamp(702px,89vh,810px);display:flex;flex-direction:column;isolation:isolate}
+header{margin:0 12px;padding:9px 0 6px;gap:5px}
+header strong{font-weight:600;font-size:1rem;flex:1}
+.icon,.disc{display:inline-grid;place-items:center;width:48px;height:48px;flex:none;border-radius:50%;color:var(--light)}
+.disc{width:42px;height:42px;background:var(--shade);color:var(--lilac)}
+.pane{overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#464055 transparent;overscroll-behavior:contain;flex:1}
+article{padding:4px 20px 24px;overflow-wrap:anywhere}
+.inline{gap:7px;color:var(--soft);font-size:.87rem}
+.inline svg,.link svg{width:17px;height:17px}
+.between{justify-content:space-between}
+.row{padding:13px 0;text-align:left;width:100%;border-bottom:1px solid var(--line);gap:12px}
+.row:last-child{border-bottom:0}
+.row>span:nth-child(2),.grow{flex:1;min-width:0}
+.row b{display:block;font-weight:600}
+.row>svg:last-child{color:var(--soft);width:18px}
+.card{background:var(--surface);border-radius:21px;padding:16px;margin:16px 0}
+.card.hero{background:linear-gradient(135deg,#33274a,#231f35);border:1px solid #49365f}
+.card .row:first-child{padding-top:0}
+.card .row:last-child{padding-bottom:0}
+.week{display:flex;align-items:center;justify-content:space-between;padding:10px 0 4px}
+.week>span,.week>button{display:grid;place-items:center;gap:3px;padding:8px 0;border-radius:16px;flex:1}
+.week>span{color:#9994af}
+.week small{font-size:.73rem;color:inherit}
+.week [aria-pressed=true],.choices [aria-pressed=true]{background:#d1b9fd;color:#201332}
+.week>button{border:1px solid #49395c}
+.bar{height:5px;border-radius:99px;background:#48405c;overflow:hidden;display:flex;position:relative}
+.bar i{display:block;background:var(--lilac);border-radius:99px}
+.badge{color:var(--lilac);font-size:.8rem;font-weight:600}
+.btn,.secondary,.link{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--lilac);font-weight:600;border-radius:24px;line-height:1.25;padding:12px 14px}
+.btn{background:var(--lilac);color:#221435}
+.secondary{border:1px solid #605172}
+.btn:not(:disabled):hover,.choices button[aria-pressed=true]:hover,.week button[aria-pressed=true]:hover{background:#dfcaff}
+.choices{gap:8px;margin:9px 0 19px}
+.choices button{border-radius:14px;flex:1;background:#23222e;padding:9px 4px;font-size:.93rem}
+.space{margin:19px 0 9px}
+.stack>*+*{margin-top:10px}
+.notice{background:#292339;color:var(--light);border-radius:15px;padding:13px 14px;margin:15px 0;font-size:.92rem}
+.notice.warn{background:#352820;color:var(--amber)}
+.good{color:var(--green)}
+.check{display:flex;align-items:center;gap:12px;min-height:48px;margin:9px 0;cursor:pointer;font-weight:500;font-size:.93rem}
+.timeline{height:30px;position:relative;background:repeating-linear-gradient(90deg,#3a3548 0 1px,transparent 1px 25%);border-right:1px solid #3a3548}
+.timeline i{position:absolute;height:10px;top:3px;background:var(--lilac);border-radius:4px}
+.timeline i.busy{top:17px;background:var(--amber)}
+.legend{font-size:.79rem;display:flex;justify-content:space-between;color:var(--soft);font-variant-numeric:tabular-nums;margin:5px 0 12px}
+.field{border-radius:16px;background:#22212d;padding:13px 15px;display:flex;align-items:center;gap:10px;margin:6px 0 20px}
+.sky{background:radial-gradient(ellipse at 30% 35%,#46336a70,transparent 58%),radial-gradient(ellipse at 84% 78%,#1943584a,transparent 50%),#0c0b16;position:relative;height:209px;border-radius:20px;overflow:hidden;margin:17px 0;border:1px solid #35304a}
+.sky b{position:absolute;display:block;background:#b3a8df;border-radius:50%;pointer-events:none}
+.sky button{position:absolute;width:48px;height:48px;border-radius:50%;transform:translate(-50%,-50%);color:#e1d4ff}
+.sky button svg{fill:currentColor;width:18px;filter:drop-shadow(0 0 6px #ac78ff)}
+.sky button[aria-pressed=true]{border:1px solid #dac9fd80;background:#cba4ff15;color:#fff}
+.sky button[aria-pressed=true] svg{width:25px;height:25px}
+.sky .orbit{position:absolute;inset:11% 7%;border-radius:50%;border:1px dashed #bdaaff30;transform:rotate(-18deg);pointer-events:none}
+.quote{border-left:2px solid var(--lilac);padding:5px 0 5px 18px;margin:25px 0;font-size:1.17rem;line-height:1.6}
+.center{text-align:center;padding-top:18%}
+.center .disc{height:66px;width:66px;margin-bottom:20px}
+.bottom{height:4px;background:#c6bed7;width:95px;align-self:center;border-radius:4px;margin:9px 0}
+[hidden]{display:none!important}
+@media(max-width:790px){
+ body{display:block}
+ .wrap{max-width:460px;display:flex;flex-direction:column;gap:0;margin:15px auto;width:calc(100% - 20px)}
+ aside{display:contents}.brand{width:100%;padding:0 6px}.mark{transform:scale(.8)}h1,.intro,nav small,nav button>svg,.foot{display:none}
+ nav{width:100%;display:flex;gap:5px;margin:13px 0}
+ nav button{padding:6px 3px;flex:1;justify-content:center;border-radius:13px;background:var(--surface)}
+ nav b{font-size:.82rem;text-align:center;margin:0}nav .disc{display:none}
+ .phone{width:100%;height:clamp(565px,calc(100dvh - 147px),805px);border-radius:24px;box-shadow:none}
+ .tools,.hint{order:3;width:100%;margin:5px 0}.hint{order:4}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+html.still *{transition:none!important}
+</style>
+</head>
+<body>
+<main class="wrap">
+<aside>
+<div class="brand"><span class="mark"></span> NullXoid Edge <span class="tag">0.9.0 · Design</span></div>
+<h1>Pick up where<br>you left off.</h1>
+<p class="intro">Follow a plan from Search to Calendar, give it a new time, then revisit a milestone.</p>
+<nav aria-label="Walkthrough"></nav>
+<div class="hint"><div class="eyebrow" id="chapter"></div><p id="tip" aria-live="polite"></p></div>
+<div class="tools"><label><input type="checkbox" id="reduce">Reduce motion</label><button id="reset" data-act="reset">Reset demo</button></div>
+<small class="foot">Interactive concept · Fictional data · Stays in this tab</small>
+</aside>
+<section class="phone" aria-label="Edge concept">
+<header></header>
+<div class="pane"><article></article></div>
+<div class="bottom" aria-hidden="true"></div>
+</section>
+</main>
+<script>
+'use strict'
+const $ = q=>document.querySelector(q)
+const drawings={
+ back:'M19 12H5m7-7-7 7 7 7',right:'m9 5 7 7-7 7',search:'M20 20l-5-5M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0',
+ lock:'M6 10h12v10H6z M8 10V7a4 4 0 0 1 8 0v3M12 14v2',check:'M4 12l5 5L20 6',
+ cal:'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h3m2 3h3',
+ time:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2',
+ task:'M4 4h16v16H4zM8 12l3 3 5-6',book:'M5 3h14v18H5zM9 3v18m3-13h4',
+ star:'M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z',
+ reset:'M3 4v6h6M3 10a9 9 0 1 1 1 7',move:'M3 8h17l-4-4m5 12H4l4 4',
+ link:'M10 14l4-4m-6 1-2 2a4 4 0 0 0 6 6l2-2m-4-10 2-2a4 4 0 0 1 6 6l-2 2'
+}
+const ico=k=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${drawings[k]}"/></svg>`
+const disc=k=>`<span class="disc">${ico(k)}</span>`
+const btn=(act,text,cls='btn',attrs='')=>`<button class="${cls}" data-act="${act}" ${attrs}>${text}</button>`
+const icon=(act,k,label)=>btn(act,ico(k),'icon',`aria-label="${label}" title="${label}"`)
+const row=(act,k,title,desc,detail='')=>btn(act,`${disc(k)}<span><b>${title}</b><small>${desc}</small></span>${detail||ico('right')}`,'row')
+const stages=[['search','Transitions','Find a plan and return to your results.'],['cal','Day review','Review a day and move one plan.'],['star','Universe','Explore milestones you chose to save.']]
+const stars=[
+ ['First sketch','Dec 4','I drew the old station from the other side of the tracks.',18,64],
+ ['Mixed my own ink','Dec 13','A little indigo gave the black ink the softness I wanted.',48,27],
+ ['My first bookplate','Dec 21','I pressed a bookplate into the paper and lifted a clean print.',79,53]
+]
+const motion=matchMedia('(prefers-reduced-motion: reduce)')
+const pane=$('.pane'), art=$('article')
+let chapter, page, historyStack, plans, day, selected, draft, chosen, locked, receipt, animation
+const data=()=>[
+ {id:'proof',name:'Print the proof',day:27,at:600,dur:45,priority:true},
+ {id:'paper',name:'Pick up envelopes',day:27,at:1050,task:true},
+ {id:'cut',name:'Cut the covers',day:27,at:840,dur:30,timer:true},
+ {id:'ink',name:'Mix the ink',day:28,at:630,dur:30,routine:true}
+]
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')
+const date=d=>(d===27?'Sun':'Mon')+', Dec '+d
+const label=p=>p.task?'Due '+clock(p.at):clock(p.at)+'–'+clock(p.at+p.dur)
+const get=id=>plans?.find(p=>p.id===id)
+const dayList=()=>plans.filter(p=>p.day===day).sort((a,b)=>Number(!!b.priority)-Number(!!a.priority)||a.at-b.at)
+const overlap=(p,t)=>p.task?0:plans.filter(b=>b.id!==p.id&&!b.task&&b.day===draft.day).reduce((m,b)=>m+Math.max(0,Math.min(t+p.dur,b.at+b.dur)-Math.max(t,b.at)),0)
+const caption=t=>`<div class="mini space">${t}</div>`
+const title=(a,b)=>`<div class="mini">${a}</div><h2 tabindex="-1">${b}</h2>`
+function start(c,reset=false){
+ if(reset||!plans) plans=data()
+ chapter=c; locked=false; historyStack=[]; day=27; chosen=2
+ selected=draft=receipt=null
+ page=['search','day','universe'][c]; draw('root')
+}
+function push(next,opener){
+ historyStack.push({page,day,selected,chosen,scroll:pane.scrollTop,opener})
+ page=next;draw('forward')
+}
+function back(){
+ if(locked||!historyStack.length)return
+ if(page==='pick')draft=null
+ const prev=historyStack.pop()
+ ;({page,day,selected,chosen}=prev)
+ draw('back',prev)
+}
+function animate(dir){
+ animation?.cancel()
+ if(dir==='stay'||dir==='secure'||motion.matches||$('#reduce').checked)return
+ const sheet=['queue','pick','confirm','star'].includes(page)&&dir!=='back'
+ const offset=sheet?'0, 14px':dir==='root'?'0, 7px':(dir==='back'?'-':'')+'12px, 0'
+ animation=art.animate([{opacity:.45,transform:`translate(${offset})`},{opacity:1,transform:'none'}],
+ {duration:sheet?210:165,easing:'cubic-bezier(0,0,.2,1)'})
+}
+
+function agenda(){
+ const list=dayList(), completed=day===27?1:0
+ return title('December 2026',day===27?'Sunday, Dec 27':'Monday, Dec 28')+
+ `<div class="week">${['S','M','T','W','T','F','S'].map((n,i)=>{
+ const d=27+i,l=`<small>${n}</small>${d>31?d-31:d}`
+ return i<2?btn('day'+d,l,'',`aria-pressed="${day===d}" aria-label="${date(d)}"`):`<span>${l}</span>`
+ }).join('')}</div>
+ <div class="card hero stack"><div class="flex between"><h3>Up next</h3><small>${list.length} open · ${completed} done</small></div>
+ <div class="bar"><i style="width:${100*completed/(list.length+completed)}%"></i></div>
+ <div>${list[0]?.name||'No open plans'}</div>${btn('queue','Review day '+ico('right'))}</div>`+
+ caption('Timeline')+
+ list.slice().sort((a,b)=>a.at-b.at).map(p=>{
+ const expanded=selected===p.id
+ return `<div>${btn('expand-'+p.id,disc(p.task?'task':'time')+`<span><b>${p.name}</b><small>${label(p)}${p.timer?' · Timer active':p.routine?' · Routine':p.priority?' · Priority':''}</small></span>`+ico('right'),'row',`aria-expanded="${expanded}"`)}
+ ${expanded?`<div class="notice">${p.timer?'Finish or stop the timer before moving this plan.':p.routine?'This session belongs to a routine.':(p.priority?'<p class="inline">'+ico('link')+' Linked plan · Priority</p>':'')+btn('pick-'+p.id,'Move '+(p.task?'task':'activity'),'link')}</div>`:''}</div>`
+ }).join('')+(completed?`<div class="row">${disc('check')}<span><b>Sort the prints</b><small>Completed</small></span></div>`:'')
+}
+function queue(){
+ const list=dayList()
+ return title(date(day),'Review day')+`<p class="sub">${list.length} open · ${day===27?1:0} completed</p>`+
+ caption('Up next')+list.map(p=>`<div class="row">${disc(p.task?'task':'time')}<span>
+ <b>${p.name}</b><small>${p.priority?'Priority · ':''}${label(p)}</small>${p.timer?'<small>Timer active</small>':p.routine?'<small>Routine session</small>':''}</span>
+ ${p.timer||p.routine?'':btn('pick-'+p.id,'Move','secondary','style="width:auto" aria-label="Move '+p.name+'"')}</div>`).join('')+
+ `<div class="notice">${day===27?'An active timer keeps its plan in place.':'Routine sessions stay with their schedule.'}</div>`+
+ btn('back','Back to Calendar','secondary')
+}
+function times(p){
+ const m=overlap(p,draft.at), busy=plans.filter(b=>b.id!==p.id&&!b.task&&b.day===draft.day&&b.at>=600&&b.at<720)
+ return `<div class="card"><div class="flex between"><b>${label(draft)}</b><small>45 min</small></div>
+ <div class="timeline space" aria-hidden="true"><i style="left:${(draft.at-600)/1.2}%;width:37.5%"></i>${busy.map(b=>`<i class="busy" style="left:${(b.at-600)/1.2}%;width:${b.dur/1.2}%"></i>`).join('')}</div>
+ <div class="legend"><span>10:00</span><span>11:00</span><span>12:00</span></div>
+ ${busy.map(b=>`<small style="color:var(--amber)">Busy · ${label(b)}</small>`).join('')}
+ <b class="${m?'':'good'}">${m?m+' min overlap':'No timed overlap'}</b></div>`
+}
+function pick(p){
+ const m=overlap(p,draft.at), same=draft.day===p.day&&draft.at===p.at
+ const chips=(values,current,prefix,show)=>`<div class="choices">${values.map(x=>btn(prefix+x,show(x),'',`aria-pressed="${current===x}"`)).join('')}</div>`
+ return title('Move '+(p.task?'task':'activity'),p.name)+
+ `<p class="sub">From ${date(p.day)} · ${label(p)}</p>`+caption('New date')+chips([27,28],draft.day,'to-',date)+
+ (p.task?`<div class="notice">The due time stays at ${clock(p.at)}. Linked activities stay on their own dates.</div>`:
+ caption('Start time')+chips([600,630,660],draft.at,'at-',clock)+times(p)+
+ (m?btn('later','Use next opening · 11:00','link') :''))+
+ btn('confirm','Review move','btn',same?'disabled':'')+btn('back','Cancel','link')
+}
+function confirm(p){
+ const m=overlap(p,draft.at)
+ return title('Review move',p.name)+`<div class="card stack">
+ <span class="mini">From</span><h3>${date(p.day)} · ${label(p)}</h3><hr style="border:0;border-top:1px solid var(--line);margin:17px 0">
+ <span class="mini">To</span><h3 style="color:var(--light)">${date(draft.day)} · ${label(draft)}</h3></div>
+ <p class="sub">Only this ${p.task?'task date':'activity schedule'} changes. Links and priority stay with the plan.</p>`+
+ (m?`<div class="notice warn">${m} min overlap with another activity.</div><label class="check"><input type="checkbox" id="accept">Keep this overlap</label>`:
+ `<div class="notice good">${p.task?'Due time preserved':'No timed overlap'} · Ready to move</div>`)+
+ btn('save','Move '+(p.task?'task':'activity'),'btn',m?'disabled':'')+btn('back','Edit move','link')
+}
+function universe(){
+ let seed=17
+ function n(){seed=seed*16807%2147483647;return seed/2147483647}
+ const dust=Array.from({length:88},()=>`<b style="left:${100*n()}%;top:${100*n()}%;width:${1.8*n()+.5}px;height:1.5px;opacity:${n()*.52+.15}"></b>`).join('')
+ const star=stars[chosen]
+ return title('Journal · December 2026','Personal Universe')+'<p class="sub">3 milestones you saved</p>'+
+ `<div class="sky">${dust}<div class="orbit"></div>${stars.map(([name,d,_,x,y],i)=>btn('choose-'+i,ico('star'),'',
+ `style="left:${x}%;top:${y}%" aria-pressed="${i===chosen}" aria-label="${name}, ${d}"`)).join('')}</div>`+
+ `<div class="card hero stack"><small>${star[1]} · Milestone</small><h3>${star[0]}</h3>${btn('star','View milestone','secondary')}</div>`+
+ caption('By date')+stars.map(([name,d],i)=>row('open-'+i,'star',name,d)).join('')
+}
+
+function draw(dir='stay',restore){
+ const p=get(selected),star=stars[chosen]
+ const tips={
+ search:'Open “Print the proof.” In Calendar, press Back or Esc. The result list should return to the same item.',
+ day:chapter===0?'Back returns to the search result. You can also open Review day or switch between Dec 27 and 28.':'Open Review day, then choose Move beside a plan. Dec 27 and 28 are active in this example.',
+ queue:'Move “Print the proof” to Monday. The timer and completed items stay in place.',
+ pick:'Compare the original time with the next opening. Try Back to discard this draft, or review the move.',
+ confirm:'Try the lock icon, edit the proposal or confirm it. A move with an overlap needs your explicit approval.',
+ success:'View the destination day to check the moved plan. Reset demo restores every example.',
+ universe:'Choose a bright star or use the list. Each star comes from a milestone you saved in Journal.',
+ star:'Open the source, then press Back twice. The same milestone stays selected.',
+ entry:'Back returns to the milestone. This example is read-only and has no model access.',
+ locked:'Lock clears the pending move and return path immediately. Restart to load fresh examples.'
+ }
+ const names={search:'Search',day:'Calendar',queue:'Up next',pick:'Calendar',confirm:'Calendar',success:'Calendar',universe:'Journal',star:'Universe',entry:'Journal',locked:'Edge'}
+ const oldTop=pane.scrollTop
+ const oldFocus=document.activeElement?.dataset.act
+ const content={
+ search:()=>title('Search · All sections','Results for “print”')+`<div class="field">${ico('search')} print</div>`+
+ caption('Calendar')+row('result','cal','Print the proof',date(get('proof').day)+' · '+label(get('proof')))+
+ caption('Journal')+`<div class="row">${disc('book')}<span><b>My first bookplate</b><small>Dec 21 · …lifted a clean print.</small></span></div>`+
+ caption('Discuss')+`<div class="row">${disc('link')}<span><b>Studio notes</b><small>How should I dry a new print?</small></span></div>`+
+ `<div class="notice">One result opens Calendar in this example.</div>`,
+ day:agenda,queue,pick:()=>pick(p),confirm:()=>confirm(p),
+ success:()=>`<div class="center stack">${disc('check')}${title('Calendar','Plan moved')}<h3>${p.name}</h3><p class="sub">${date(p.day)} · ${label(p)}</p><br>${btn('view','View destination day')}${btn('original','Back to original day','link')}</div>`,
+ universe,
+ star:()=>title('Milestone · '+star[1],star[0])+`<div class="card hero stack">${disc('star')}<p>You marked this milestone in Journal.</p><small>Private · One source</small></div>`+
+ btn('entry','Open journal entry')+btn('back','Back to Universe','link'),
+ entry:()=>title('Journal · '+star[1],star[0])+`<p class="inline">${ico('lock')} Private</p><p class="quote">${star[2]}</p>`+btn('back','Back to milestone','secondary'),
+ locked:()=>`<div class="center stack">${disc('lock')}${title('Preview','Vault locked')}<p class="sub">Private screens and drafts closed.</p><br>${btn('reset','Restart demo')}</div>`
+ }
+ $('nav').innerHTML=stages.map(([k,t,s],i)=>btn('stage-'+i,disc(k)+`<span><b>${t}</b><small>${s}</small></span>`+ico('right'),'',
+ `aria-pressed="${i===chapter}" ${locked?'disabled':''}`)).join('')
+ $('#chapter').textContent=locked?'Privacy':('0'+(chapter+1)+' / '+stages[chapter][1])
+ $('#tip').textContent=tips[page]
+ $('header').innerHTML=(historyStack.length?icon('back','back','Back'):'<span style="width:10px"></span>')+
+ `<strong>${names[page]}</strong>`+(locked?'':icon('lock','lock','Lock demo'))
+ art.innerHTML=content[page]()
+ pane.scrollTop=restore?.scroll??(dir==='stay'?oldTop:0)
+ const act=restore?.opener||(dir==='stay'?oldFocus==='later'?'at-660':oldFocus:null)
+ const focus=(act&&art.querySelector('[data-act="'+act+'"]'))||art.querySelector('h2')
+ focus?.focus({preventScroll:true})
+ if(restore?.opener&&focus){
+  const y=focus.getBoundingClientRect(),box=pane.getBoundingClientRect()
+  if(y.bottom>box.bottom||y.top<box.top)pane.scrollTop+=y.top-box.top-30
+ }
+ animate(dir)
+}
+function act(key){
+ if(key==='reset'){start(chapter,true);return}
+ if(locked)return
+ const i=Number(key.split('-')[1])
+ if(key==='lock'){
+  locked=true;page='locked';draft=selected=plans=receipt=null;historyStack=[];day=chosen=0
+  draw('secure');return
+ }
+ if(key.startsWith('stage-')){start(i);return}
+ if(key==='back'){back();return}
+ if(key==='result'){
+  historyStack.push({page,day,chosen,selected,scroll:pane.scrollTop,opener:key})
+  selected='proof';day=get(selected).day;page='day'
+  draw('forward',{opener:'expand-proof',scroll:0});return
+ }
+ if(key==='queue'){push('queue',key);return}
+ if(key.startsWith('day')){
+  day=Number(key.slice(3));selected=null;draw('stay');return
+ }
+ if(key.startsWith('expand-')){
+  const id=key.slice(7)
+  selected=selected===id?null:id;draw('stay');return
+ }
+ if(key.startsWith('pick-')){
+  const plan=get(key.slice(5))
+  if(!plan||plan.timer||plan.routine)return
+  historyStack.push({page,day,chosen,selected,scroll:pane.scrollTop,opener:key})
+  selected=plan.id;draft={...plan,day:day===27?28:27}
+  page='pick';draw('forward');return
+ }
+ if(key.startsWith('to-')){draft.day=i;draw();return}
+ if(key==='later'||key.startsWith('at-')){draft.at=key==='later'?660:i;draw();return}
+ if(key==='confirm'&&page==='pick'){push('confirm',key);return}
+ if(key==='save'&&page==='confirm'&&draft){
+  const p=get(selected)
+  if(overlap(p,draft.at)&&!$('#accept')?.checked)return
+  receipt=day; Object.assign(p,{day:draft.day,at:draft.at});draft=null
+ historyStack=historyStack.filter(frame=>frame.page==='search')
+ page='success';draw('forward');return
+ }
+ if(key==='view'||key==='original'){
+  day=key==='original'?receipt:get(selected).day
+  if(key==='original') selected=null
+  page='day';draw('back',{opener:selected?'expand-'+selected:null,scroll:0});return
+ }
+ if(key.startsWith('choose-')){chosen=i;draw();return}
+ if(key.startsWith('open-')){chosen=i;push('star',key);return}
+ if(key==='star'||key==='entry'){push(key,key);return}
+}
+function syncMotion(){
+ const off=motion.matches||$('#reduce').checked
+ document.documentElement.classList.toggle('still',off)
+ if(off)animation?.cancel()
+}
+motion.addEventListener('change',syncMotion)
+$('#reduce').addEventListener('change',syncMotion)
+$('#reset').insertAdjacentHTML('afterbegin',ico('reset'))
+document.addEventListener('click',e=>{const target=e.target.closest('button[data-act]');if(target&&!target.disabled)act(target.dataset.act)})
+document.addEventListener('change',e=>{if(e.target.id==='accept')$('[data-act="save"]').disabled=!e.target.checked})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();back()}})
+syncMotion();start(0,true)
+</script>
+</body>
+</html>
