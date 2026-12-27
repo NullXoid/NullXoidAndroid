@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>NullXoid Edge · The Climb</title>
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.42 "Segoe UI",system-ui,sans-serif;color-scheme:dark;--paper:#14141f;--muted:#b7b5c9;--line:#303040;--a:#d0bcff;--wash:#2b233e}
+body{margin:0;background:radial-gradient(ellipse at 76% 15%,#1c1930 0,transparent 51%),#0b0b12;color:#faf8ff;min-height:100vh}
+button,select{font:inherit;color:inherit;border:none;background:none;border-radius:14px;min-height:48px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:9px;font-weight:600;padding:10px 16px;text-align:left}
+button:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button:hover{filter:brightness(1.22);background-color:#2a293c}
+button:disabled{opacity:.55;cursor:default}
+svg{display:block;flex:none}
+h1,h2,h3,p{margin:0}p{color:var(--muted)}b{font-weight:600}
+h1{font-size:clamp(1.55rem,3.1vw,2.32rem);line-height:1.1;letter-spacing:-.045em;margin:10px 0 7px;max-width:85%}
+h2{font-size:1.23rem;line-height:1.25;letter-spacing:-.025em}
+h3{font-size:1.025rem}
+small{font-size:.83rem;color:var(--muted)}
+header{border-bottom:1px solid #ffffff16;background:#0e0d16bb}
+.bar,main,footer{width:min(1110px,93vw);margin:auto}
+.bar,.row,.actions,.metrics,.path,footer{display:flex;align-items:center;gap:12px}
+.bar{min-height:77px;gap:10px}
+.brand{position:relative;width:32px;height:32px;margin:0 6px;border-radius:50%;border:2px solid #e1ccff;box-shadow:0 0 10px #905bff,inset 0 0 12px #8248fb}
+.brand:before{content:'';position:absolute;inset:7px -10px;border-radius:50%;transform:rotate(-32deg);border:1.5px solid white;box-shadow:0 0 7px #a274ff}
+.name{font-size:1.15rem;letter-spacing:-.04em;font-weight:700}
+.name span{color:#c6a9ff}.space{flex:1}
+.kicker{font-size:.72rem;letter-spacing:.17em;text-transform:uppercase;color:var(--a);font-weight:700}
+.bar small{margin-left:15px;border-left:1px solid #423e50;padding-left:21px}
+.icon{padding:0;min-width:48px;color:#ded8f2;border-radius:50%}
+.icon[aria-pressed=true]{background:var(--wash);color:var(--a)}
+main{display:grid;grid-template-columns:minmax(246px,28%) minmax(0,1fr);gap:clamp(26px,4.1vw,58px);margin-top:34px}
+aside{padding-top:5px}
+aside h2{margin-bottom:14px}
+#options{display:grid;gap:6px}
+.habit{width:100%;padding:14px;gap:14px;text-align:left;justify-content:flex-start;border:1px solid transparent;border-radius:18px}
+.habit[aria-pressed=true]{background:var(--wash);border-color:color-mix(in srgb,var(--a) 38%,transparent)}
+.habit small{display:block;font-weight:400;margin-top:3px}
+.badge{width:40px;height:40px;display:grid;place-items:center;background:#ffffff0a;color:var(--ink,var(--a));flex:none;border-radius:13px}
+.side{border-top:1px solid var(--line);margin-top:20px;padding:22px 2px 0}
+.side p{font-size:.905rem;line-height:1.55;margin:9px 0 12px}
+.link{padding:0 4px;color:var(--a);font-size:.91rem}
+.card{border-radius:24px;overflow:hidden;background:var(--paper);border:1px solid #ffffff18}
+.scene{position:relative;isolation:isolate;min-height:clamp(325px,30vw,388px);padding:26px 29px 192px}
+#sky,#sky>svg{width:100%;height:100%}
+#sky{position:absolute;inset:0;z-index:-1}
+.scene .kicker{display:flex;align-items:center;gap:9px;color:#e7ddff}
+.scene p{color:#eee7ff;max-width:60%;font-size:.95rem}
+.scene h1,.scene p,.scene .kicker{text-shadow:0 1px 8px #080817}
+.metrics{border-top:1px solid #ffffff0a;gap:0;padding:20px 0}
+.metric{flex:1;display:flex;align-items:center;justify-content:center;gap:12px;padding:0 8px}
+.metric+.metric{border-left:1px solid var(--line)}
+.metric strong{display:block;font-size:1.55rem;line-height:1.15;letter-spacing:-.035em}
+.metric small{display:block;margin-top:3px}
+.path{margin:8px 0 13px;gap:7px;flex-wrap:wrap}
+.path button{font-size:.88rem;padding:0 12px;color:var(--a);border-radius:50px}
+.path span{margin-left:auto;color:var(--muted);font-size:.85rem}
+.row{justify-content:space-between;flex-wrap:wrap}
+.actions{margin-top:10px;flex-wrap:wrap;gap:9px}
+.actions button,.solid,.plain{background:#252535;min-height:54px;flex:1;justify-content:center;text-align:center}
+.actions button{min-width:min(145px,100%)}
+.actions .solid,.solid{background:var(--a);color:#191529}
+.solid:hover{background:var(--a);filter:brightness(1.08)}
+.note{margin-top:16px;border:1px solid var(--line);border-radius:19px;padding:17px 20px;background:linear-gradient(115deg,var(--wash),#171722);line-height:1.5}
+.note p{margin-top:6px;color:#f5efff;font-size:1.04rem}
+.note .row{justify-content:flex-start;gap:15px;margin-top:6px}
+#status{color:var(--a);margin-top:10px;font-size:.93rem}
+#status:empty,.note:empty{display:none}
+footer{flex-wrap:wrap;justify-content:space-between;margin-top:26px;margin-bottom:24px;border-top:1px solid var(--line);padding-top:14px;color:var(--muted);font-size:.82rem}
+.mobile{display:none}
+dialog{background:#181724;border:1px solid #464157;color:inherit;padding:24px;border-radius:23px;width:min(92vw,430px);max-height:88dvh}
+dialog::backdrop{background:#070610bd;backdrop-filter:blur(5px)}
+dialog p{margin:14px 0}dialog h2{flex:1}
+dialog .plain{margin-top:6px;width:100%;justify-content:flex-start;display:flex;flex-wrap:wrap}
+dialog .solid{width:100%;margin-top:12px}
+dialog .plain small{margin-left:auto}
+#sheet .kicker{margin-top:10px}
+#picker{background:var(--wash);width:100%;padding:12px;font-size:.95rem}
+@keyframes appear{from{opacity:.5;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes stream{from{stroke-dashoffset:560}to{stroke-dashoffset:0}}
+@keyframes stride{0%{translate:-13px 8px}65%{translate:-4px -3px}100%{translate:0 0}}
+.moving .beam{stroke-dasharray:560;animation:stream .78s ease-out both}
+.moving .runner{animation:stride .5s ease-out both}
+.moving .note:not(:empty){animation:appear .2s ease-out}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+@media(max-width:920px){
+main{grid-template-columns:minmax(0,1fr);max-width:710px;margin-top:18px;gap:14px}
+aside,.bar small{display:none}
+.mobile{display:block}.bar{min-height:66px}
+}
+@media(max-width:570px){
+body{background:#0d0d16}
+.bar,main,footer{width:93vw}.bar{gap:3px}.brand{width:26px;height:26px;margin-right:12px}
+.name{font-size:1.05rem}
+.scene{min-height:280px;padding:16px 15px 150px}
+.scene p{font-size:.875rem;max-width:75%}
+h1{font-size:1.48rem;max-width:100%;margin:7px 0}
+.metric .badge{display:none}
+.metrics{padding:14px 0}.metric{text-align:center;padding:0 4px}
+.metric strong{font-size:1.28rem}.metric small{font-size:.77rem}
+.path{gap:2px;margin:4px 0 6px}
+.path button{padding:0 6px;font-size:.82rem;gap:5px}
+.path span{font-size:.75rem}
+.actions button{font-size:.89rem;min-width:min(102px,100%);padding:9px 7px;flex-direction:column;gap:5px}
+.note{padding:14px}.note p{font-size:1rem}
+h2{font-size:1.09rem}footer{margin-top:18px}
+}
+@media(max-width:360px){.path span{display:none}.metric{word-break:normal;overflow-wrap:anywhere}.actions button{flex-basis:100%;flex-direction:row}.name{font-size:.97rem}.bar .brand{display:none}}
+@media(max-width:480px){dialog{padding:16px}}
+.large .scene{display:flex;flex-direction:column;min-height:0;padding:16px 16px 0;background:linear-gradient(160deg,var(--wash),#0e0c1e 86%)}
+.large .scene p,.large .scene h1{max-width:none;overflow-wrap:anywhere}
+.large #sky{position:relative;order:5;inset:auto;margin:5px -16px 0;width:calc(100% + 32px);height:223px}
+.large .metrics{align-items:stretch}
+.large .metric{align-items:flex-start}
+.large .actions button{flex-basis:100%;flex-direction:row}
+.large .bar{flex-wrap:wrap}
+.large .bar .brand{display:none}
+.large .name{font-size:.86rem}
+.large .path span{display:none}
+</style></head>
+<body>
+<header><div class="bar">
+<div class="brand" aria-hidden="true"></div><div class="name">NullXoid <span>Edge</span></div>
+<small>Calendar　 /　 Habits</small><div class="space"></div>
+<button class="icon" id="quiet" aria-label="Reduce motion" title="Reduce motion"></button>
+<button class="icon" id="reset" aria-label="Reset examples" title="Reset examples"></button>
+</div></header>
+<main>
+<aside><h2>My habits</h2><div id="options"></div>
+<div class="side"><h3>How to try it</h3><p>Choose <b>Late-night scrolling</b> and log a slip. Look for your Day 7 note, then try a successful night.</p><button class="link" id="mixed">Try a day with mixed results</button></div>
+<div class="side"><b>Run or total?</b><p>Only a recorded setback restarts a run. Partial and blank days leave it alone. Every day on track adds to your total.</p></div></aside>
+<section>
+<div class="mobile"><select id="picker" aria-label="Choose habit"></select></div>
+<div class="card" style="margin-top:4px"><div class="scene">
+<div id="sky" aria-hidden="true"></div>
+<div id="climbTitle" class="kicker"></div><h1 id="title"></h1><p id="aim"></p>
+</div><div class="metrics" id="metrics"></div></div>
+<div class="path" id="markers" aria-label="Milestones"></div>
+<div class="row"><h2 id="checkTitle">Quick check-in</h2><button class="link" id="history">History</button></div>
+<div id="actions" class="actions"></div><div role="status" id="status"></div>
+<div class="note" id="note"></div>
+</section>
+</main>
+<footer><span>0.10.0　·　Design preview　·　Fictional data in this tab only</span><button class="link" id="details">How it works</button></footer>
+<dialog id="panel" aria-labelledby="heading"><div class="row"><h2 id="heading"></h2><button class="icon" aria-label="Close" id="close"></button></div><div id="sheet"></div></dialog>
+<script src="progress.js"></script><script src="scenes.js"></script><script src="review.js"></script>
+</body></html>
