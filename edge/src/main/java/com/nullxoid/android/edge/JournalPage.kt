@@ -27,7 +27,17 @@ import java.time.format.FormatStyle
 @Composable
 internal fun JournalTheme(p: JournalPrefs, content: @Composable () -> Unit) {
     val dark=when(p.theme) { "Dark"->true; "Light"->false; else->isSystemInDarkTheme() }
-    MaterialTheme(colorScheme = if (dark) darkColorScheme(
+    MaterialTheme(colorScheme = if (p.theme=="AMOLED") darkColorScheme(
+        primary=Color(0xffdabdff), onPrimary=Color(0xff2d074e),
+        primaryContainer=Color(0xff42265d), onPrimaryContainer=Color(0xfff8efff),
+        secondary=Color(0xffccb7e1), secondaryContainer=Color(0xff2a193c), onSecondaryContainer=Color(0xfff3e5ff),
+        background=Color.Black, surface=Color.Black, surfaceDim=Color.Black, surfaceBright=Color(0xff282332),
+        surfaceContainerLowest=Color.Black, surfaceContainerLow=Color(0xff0c0a10),
+        surfaceContainer=Color(0xff15111d), surfaceContainerHigh=Color(0xff20182d),
+        surfaceContainerHighest=Color(0xff2c223c), surfaceTint=Color.Transparent,
+        onBackground=Color(0xfff9f4ff), onSurface=Color(0xfff9f4ff), onSurfaceVariant=Color(0xffd2c5e3),
+        surfaceVariant=Color(0xff231831), outline=Color(0xff998aaa), outlineVariant=Color(0xff473959)
+    ) else if (dark) darkColorScheme(
         primary = Color(0xffd3bbff), onPrimary = Color(0xff30194f), onPrimaryContainer = Color(0xfff3eaff),
         primaryContainer = Color(0xff4a3469), secondary = Color(0xffc9c5d5),
         background = Color(0xff111016), surface = Color(0xff17161e), surfaceContainer = Color(0xff24212e),
@@ -98,8 +108,15 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
             TextButton(enabled=usable,onClick={discuss(e.id)}) { Text("Discuss this · Use in this conversation") }
             if(!e.recall) TextButton(enabled=usable,onClick={dialog="recall"}) { Text("Allow future recall") }
             HorizontalDivider()
-            OutlinedButton(enabled=usable,onClick={organize(e.id,e.revision)}) { Text("Organize") }
-            Text("Saving changes to this entry or changing recall permission clears its organized views and drafts.",
+            val showCards=LocalCards.current
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically) {
+                OutlinedButton(enabled=usable,onClick={organize(e.id,e.revision)},modifier=Modifier.weight(1f)) { Text("Organize") }
+                TextButton(enabled=usable,onClick={edge.vault.planFrom(PlanSource.entry(e))},modifier=Modifier.weight(1f)) {
+                    Text("Plan entry")
+                }
+                ToolButton(Glyph.LINK,"Entry connections",enabled=usable) { showCards(CardAnchor.Entry(e.id)) }
+            }
+            Text("Saving changes to this entry or changing recall permission clears its organized views, drafts and plan links. Saved plans stay in Calendar.",
                 style=MaterialTheme.typography.bodySmall)
             e.outline?.let { draft ->
                 Text(if(draft.accepted) "Earlier outline · accepted" else "Earlier outline",style=MaterialTheme.typography.titleLarge)
@@ -154,7 +171,7 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
     val p=v.preferences
     fun save(value:JournalPrefs) = edge.vault.journalChange("Preferences saved locally.") { it.preferences(value) }
     Text("Appearance",style=MaterialTheme.typography.titleLarge)
-    PreferenceChoices(listOf("System","Light","Dark"),p.theme) { save(p.copy(theme=it)) }
+    PreferenceChoices(listOf("System","Light","Dark","AMOLED"),p.theme) { save(p.copy(theme=it)) }
     Text("Milestone feedback",style=MaterialTheme.typography.titleMedium)
     PreferenceChoices(listOf("Quiet","Gentle","Celebratory"),p.celebration) { save(p.copy(celebration=it)) }
     Row(verticalAlignment=Alignment.CenterVertically) {

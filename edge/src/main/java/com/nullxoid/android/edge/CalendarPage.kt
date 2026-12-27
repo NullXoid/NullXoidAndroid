@@ -110,6 +110,7 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
             ui.picker==null && ui.historyHabit==null && !ui.showDay && ui.repeat==null && ui.finishing==null) ui.day=today
         lastToday=today
     }
+    var timeline by remember(vault.epoch) { mutableStateOf(true) }
     var collapsed by remember(vault.epoch) { mutableStateOf(true) }
     val day=ui.day
     var finding by remember { mutableStateOf(false) }
@@ -196,35 +197,44 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
                 when(ui.tab) {
                     0 -> {
                         item {
-                            Text(day.format(fullDate),Modifier.semantics { heading() },style=MaterialTheme.typography.titleLarge)
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text(day.format(fullDate),Modifier.weight(1f).semantics { heading() },
+                                    style=MaterialTheme.typography.titleLarge)
+                                ToolButton(if(timeline) Glyph.LIST else Glyph.TIME,
+                                    if(timeline) "Show list" else "Show timeline") { timeline=!timeline }
+                            }
                             Row(Modifier.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                 Button({ui.editing=PlanEdit(PlanItem(day,task=true))},Modifier.weight(1f),enabled=enabled){Text("Add task")}
                                 OutlinedButton({ui.editing=PlanEdit(PlanItem(day))},Modifier.weight(1f),enabled=enabled){Text("Add activity")}
                             }
                             val count=week.events.count{it.day==day}
                             if(count>0) TextButton(onClick={ui.showDay=true}) { Text("Habits · $count "+if(count==1)"check-in  ›" else "check-ins  ›") }
-                            if(agenda.items.isEmpty() && count==0) Text("Add an outcome or plan some time.",
+                            if(agenda.items.isEmpty() && agenda.overnight.isEmpty() && count==0) Text("Add an outcome or plan some time.",
                                 Modifier.padding(vertical=8.dp))
                         }
+                        val hasSchedule = agenda.overnight.isNotEmpty() || agenda.items.any { it.start>=0 || it.end>=0 }
+                        val detail: @Composable (PlanItem)->Unit = { plan ->
+                            PlanCard(plan,now,enabled,agenda.totals[plan.id],ui::openTask,
+                                ask={controller.askOnce(plan)},edit={ui.editing=PlanEdit(plan)},remove={removing=plan},
+                                action={if(plan.task) save(plan.copy(done=!plan.done)) else ui.repeat=plan},
+                                openSession={ui.detail=plan.id},
+                                log={ui.editing=PlanEdit(plan.copy(done=true),fromPlan=true)},
+                                rule=week.routine(plan.routineId)?.title,linked=plan.id in agenda.linked)
+                        }
+                        if (timeline && hasSchedule) {
+                            dayTimeline(agenda,day,now,week.priorities,{ui.day=it},detail)
+                        }
                         item { DayTools(ui,week,agenda,now,enabled) }
-                        if(agenda.tasks.isNotEmpty()) item { SectionTitle("Tasks · "+agenda.taskProgress) }
-                        items(agenda.tasks,key={it.id}) { task ->
-                            PlanCard(task,now,enabled,agenda.totals[task.id],ui::openTask,
-                                ask={controller.askOnce(task)}, edit={ui.editing=PlanEdit(task)}, remove={removing=task},
-                                action={save(task.copy(done=!task.done))})
+                        if(!timeline || !hasSchedule) {
+                            if(agenda.tasks.isNotEmpty()) item { SectionTitle("Tasks · "+agenda.taskProgress) }
+                            items(agenda.tasks,key={it.id}) { detail(it) }
+                            if(agenda.activities.isNotEmpty()) item { SectionTitle("Activities") }
+                            items(agenda.activities,key={it.id}) { detail(it) }
                         }
                         if(day>=today) items(week.suggestions(day)) { r ->
                             OutlinedButton(enabled=enabled,onClick={
                                 if(day==today) ui.log(r,week) else ui.editing=PlanEdit(week.newSession(r,day,false))
                             }) { Text("Routine · "+r.title+" · "+if(day==today) "Log session" else "Plan session") }
-                        }
-                        if(agenda.activities.isNotEmpty()) item { SectionTitle("Activities") }
-                        items(agenda.activities,key={it.id}) { activity ->
-                            PlanCard(activity,now,enabled,null,ui::openTask,
-                                ask={controller.askOnce(activity)}, edit={ui.editing=PlanEdit(activity)},remove={removing=activity},
-                                action={ui.repeat=activity},openSession={ ui.detail=activity.id },
-                                log={ui.editing=PlanEdit(activity.copy(done=true),fromPlan=true)},
-                                rule=week.routine(activity.routineId)?.title)
                         }
                     }
                     1 -> routineList(ui,week,enabled)
@@ -281,7 +291,7 @@ private fun SectionTitle(text: String) {
 private fun PlanCard(item: PlanItem, now: LocalDateTime, enabled: Boolean,
                      totals: ActivityTotals?, openTask: (TaskRef) -> Unit,
                      ask: () -> Unit, edit: () -> Unit, remove: () -> Unit, action: () -> Unit,
-                     openSession: () -> Unit = {}, log: () -> Unit = {}, rule: String? = null) {
+                     openSession: () -> Unit = {}, log: () -> Unit = {}, rule: String? = null, linked: Boolean = false) {
     val late = item.overdue(now)
     val status = when {
         late -> "Overdue · "
@@ -309,6 +319,14 @@ private fun PlanCard(item: PlanItem, now: LocalDateTime, enabled: Boolean,
                     Text("Schedule · " + item.clockLabel(), style = MaterialTheme.typography.bodySmall)
                 item.linkedTask?.let { parent ->
                     TextButton(onClick = { openTask(parent) }, enabled = enabled) { Text("Task · " + parent.title) }
+                }
+            }
+            if(linked) {
+                val open=LocalCards.current
+                TextButton({open(CardAnchor.Plan(item.id))},enabled=enabled) {
+                    LineIcon(Glyph.LINK)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Connections")
                 }
             }
             if (rule!=null) Text("Routine · "+rule,style=MaterialTheme.typography.bodySmall)
@@ -546,6 +564,11 @@ private fun PlanEditor(edit: PlanEdit, vault: VaultView, controller: VaultContro
                             else if(!item.task && start>=0 && end>=0 && span==0)
                                 Text("Time is ambiguous or missing. Choose different times or clear them to log minutes.",color=MaterialTheme.colorScheme.error)
                             else if(!item.task && candidate.time.overnight()) Text("Ends next day · Counts on the start date")
+                            if(!logged && !item.task && start!=null && start>=0 && end!=null && end>=0 && span>0)
+                                EditConflictPreview(controller,candidate) { slot ->
+                                    from=PlanTime.clock(slot.start())
+                                    to=PlanTime.clock(slot.end())
+                                }
                             TextButton(enabled = enabled, onClick = { from = ""; to = ""; showTime = false }) {
                                 Text(if (item.task) "Use due date only" else "Remove times")
                             }

@@ -423,7 +423,8 @@ upgrade_check() {
   ad install -r -t "$test_apk" >/dev/null || return 1
   [[ "$(ad shell run-as "$app" id -u | tr -d '\r')" == "$uid" ]] ||
     { echo "FAILED Android emulator: package UID changed at update"; return 1; }
-  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 12 ]]; then run_check upgradeExistingV12WithoutRestore || return 1
+  if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 14 ]]; then run_check upgradeExistingV14WithoutRestore || return 1
+  elif [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 12 ]]; then run_check upgradeExistingV12WithoutRestore || return 1
   elif [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 7 ]]; then run_check upgradeExistingV7WithoutRestore || return 1
   elif [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 5 ]]; then run_check upgradeExistingV5WithoutRestore || return 1
   elif [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 3 ]]; then run_check upgradeExistingV3WithoutRestore || return 1
@@ -456,7 +457,7 @@ fi
 if [[ "$suite" == browsing ]]; then
   install_pair
   checks=com.nullxoid.android.edge.vault.JournalBrowsingChecks
-  for test in chatDeletionAndEmptyTurns repeatedRequestsAndMissingEvidence longChatAndJournal memoryPrototype organizationLifecycle organizationRecovery memoryLifecycle memoryRecovery privatePlanningAndRecall linkedActivityProgress connectedPlanner overnightAndScheduleEdits fieldVoiceAndTimer reviewedPlanning vaultWideSearch searchAtScale largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
+  for test in chatDeletionAndEmptyTurns repeatedRequestsAndMissingEvidence longChatAndJournal memoryPrototype organizationLifecycle organizationRecovery memoryLifecycle memoryRecovery privatePlanningAndRecall linkedActivityProgress connectedPlanner overnightAndScheduleEdits fieldVoiceAndTimer reviewedPlanning connectedCardLifecycle vaultWideSearch searchAtScale largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
     independent_check "$test"
   done
   [[ ${#failures[@]} == 0 ]]

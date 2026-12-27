@@ -11,6 +11,35 @@ class PlanReviewTest {
     private val day = LocalDate.of(2027,1,9)
     private fun busy(start: Int, end: Int, version: Long = 1) = BusyTime("a"+start,version,start,end)
 
+    @Test fun scheduleOrdersOvernightDueAndUntimedRows() {
+        val prior=PlanItem(day.minusDays(1),"Night shift",start=1390,end=45)
+        val task=PlanItem(day,"Buy wax",task=true,end=465)
+        val appointment=PlanItem(day,"Sand shelf",start=520,end=565)
+        val anytime=PlanItem(day,"Garden")
+        val finish=PlanItem(day,"Return key",end=640)
+        val rows=listOf(finish,appointment,anytime,prior,task).sortedBy { it.timelineMinute(day) }
+        assertEquals(listOf(prior,task,appointment,finish,anytime),rows)
+        assertTrue(prior.inProgress(day,0))
+        assertFalse(prior.inProgress(day,45))
+        assertTrue(appointment.inProgress(day,520))
+        assertFalse(appointment.inProgress(day,565))
+        assertFalse(appointment.copy(done=true).inProgress(day,525))
+        assertFalse(task.inProgress(day,465))
+    }
+
+    @Test fun conflictAxisLabelsDaysAndClipsOnlyTheDrawing() {
+        val axis=ConflictAxis(1410,1485)
+        assertEquals("23:30",axis.label(1410,true))
+        assertEquals("12:45 AM · next day",axis.label(1485,false))
+        assertEquals("23:50 · previous day",axis.label(-10,true))
+        assertEquals(0f,axis.fraction(0),0f)
+        assertEquals(1f,axis.fraction(2700),0f)
+        assertTrue(axis.fraction(1410)<axis.fraction(1485))
+        val busy=Conflicts.check(day,PlanTime(1410,45),listOf(busy(1440,1500)),zone)
+        assertEquals(listOf(1440 to 1500),busy.intervals)
+        assertEquals(45,busy.minutes)
+    }
+
     @Test fun unionAndNextFit() {
         val times = listOf(busy(570,600),busy(630,660),busy(635,658))
         val c = Conflicts.check(day,PlanTime(600,645),times,zone)

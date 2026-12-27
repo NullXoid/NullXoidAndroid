@@ -33,7 +33,7 @@ private val disposableContext get() = InstrumentationRegistry.getInstrumentation
 }
 
 private fun dropConnections(db: SQLiteDatabase) {
-    for ((name,sql) in (activitySchema + connectionSchema + fieldSchema).entries.reversed()) {
+    for ((name,sql) in (activitySchema + connectionSchema + fieldSchema + cardSchema).entries.reversed()) {
         if (sql.startsWith("CREATE TABLE")) db.execSQL("DROP TABLE $name")
     }
 }
@@ -161,7 +161,7 @@ private fun seedBrowsingJournal(store: VaultStore, key: ByteArray, count: Int) {
     require(count in 1..5000)
     store.chatPage() // keep a selected chat when the fixture adds conversation-only grants
     fixtureDb(store, key) { db ->
-        check(db.version == 14)
+        check(db.version == 15)
         db.beginTransaction()
         try {
             for (i in 0 until count) {
@@ -290,7 +290,7 @@ class JournalBrowsingChecks {
         check(fresh.id !in listOf(first.id, chat, last.id) && fresh.total == 0 && fresh.draft.isEmpty())
         store.close()
         fixtureDb(store, key) { db ->
-            check(db.version == 14)
+            check(db.version == 15)
             for (table in listOf("messages", "empty_turns", "grants", "sources", "source_parts", "reply_status")) {
                 db.rawQuery("SELECT 1 FROM $table LIMIT 1", emptyArray<String>()).use { check(!it.moveToFirst()) }
             }
@@ -603,6 +603,12 @@ class JournalBrowsingChecks {
         write(Change.Reopen)
         write(Change.Edit(1,unclassified,"REVIEW-PINE-417"))
         val prior=read()
+        val signal=CancellationSignal()
+        val plan=Planning(1,PlanSource.kept(prior,prior.saved!!.cards.first()))
+        val proposal=store.readPlanning(signal) { plan.preview(it,
+            PlanFields(LocalDate.of(2027,1,8),"Get cedar","",true,-1,-1,link=true)) }
+        store.confirmPlan(plan,proposal,false,signal) {it()}
+        store.journalWrite { it.preferences(JournalPrefs("AMOLED")) }
         val secret=VaultArchive.newSecret()
         try {
             val bytes=java.io.ByteArrayOutputStream()
@@ -622,7 +628,11 @@ class JournalBrowsingChecks {
             check(after.draft!!.stamp==prior.draft!!.stamp && after.saved!!.stamp==prior.saved!!.stamp)
             check(after.draft.cards.first().wording=="REVIEW-PINE-417" && after.draft.remaining==1)
             check(after.input.bodies.single()==text && store.entry(id)?.recall==false)
+            check(store.connected(CardAnchor.Entry(id),true,signal).plans.single().id==proposal.item.id)
+            check(store.readJournal { it.preferences() }.theme=="AMOLED")
             store.deleteEntry(id)
+            check(store.agenda(proposal.item.day,signal).items.single().id==proposal.item.id)
+            check(store.agenda(proposal.item.day,signal).linked.isEmpty())
             rejects { read() }
         } finally { secret.fill(0) }
     }
@@ -940,8 +950,8 @@ class JournalBrowsingChecks {
         val blocker = PlanItem(day,"Other",start=630,end=660)
         store.updateCalendar({it.save(blocker)}) { it() }
         fun plans() = store.agenda(day,signal).items
-        fun preview(s: Planning, start: Int, block: WorkBlock? = pref) =
-            store.readPlanning(signal) { s.preview(it,PlanFields(day,"Private copy","",false,start,start+45,block)) }
+        fun preview(s: Planning, start: Int, block: WorkBlock? = pref, link: Boolean=false) =
+            store.readPlanning(signal) { s.preview(it,PlanFields(day,"Private copy","",false,start,start+45,block,link)) }
         fun save(s: Planning, p: PlanPreview, overlap: Boolean = false) = store.confirmPlan(s,p,overlap,signal) { it() }
         val first = Planning(1,card)
         val busy = preview(first,600)
@@ -955,12 +965,19 @@ class JournalBrowsingChecks {
         check(plans().size==1)
         val second = Planning(1,card)
         val superseded = preview(second,600)
-        val chosen = preview(second,660)
+        val chosen = preview(second,660,link=true)
         rejects { save(second,superseded,true) }
         save(second,chosen)
         rejects { save(second,chosen) }
         val copy = plans().single { it.id==chosen.item.id }
         check(!copy.done && copy.minutes==0 && copy.revision==1L && store.currentTimer()==null)
+        val anchor=CardAnchor.Writer(WriterRef(chat,sequence))
+        val cards=store.connected(anchor,true,signal)
+        check(cards.plans.single().id==copy.id && cards.memories.single().value=="45 minutes")
+        check(store.connected(CardAnchor.Plan(copy.id),true,signal).thoughts.single().used)
+        check(store.connected(anchor,false,signal).plans.isEmpty())
+        check(store.connected(anchor,false,signal).memories.isEmpty())
+        check(store.readPlanning(signal) { it.conflicts(copy,java.time.ZoneId.systemDefault()) }.minutes==0)
         val ask = Asking(1,OnceItem(copy))
         val allowed = ask.preview(true,true,false,PlanQuestion.LENGTH)
         check(store.answerOnce(ask,allowed,signal)=="45 minutes")
@@ -973,17 +990,22 @@ class JournalBrowsingChecks {
         val approved = preview(forgotten,900)
         memory(MemoryChange.Forget(store.memorySnapshot().heads.single().revision))
         rejects { save(forgotten,approved) }
+        check(store.connected(anchor,true,signal).memories.isEmpty())
         val privateId = store.commitEntry(null,"Keep private. Test 🌳 wood.","Private")
         val passage = kept(Source.Entry(privateId,1))
         check(!open(passage) && passage.writer==null && passage.original.contains("🌳"))
         val journal = Planning(1,passage)
         rejects { preview(journal,900) }
-        val task = store.readPlanning(signal) { journal.preview(it,PlanFields(day,"A task","",true,-1,900)) }
+        val task = store.readPlanning(signal) { journal.preview(it,PlanFields(day,"A task","",true,-1,900,link=true)) }
         save(journal,task)
+        val entryAnchor=CardAnchor.Entry(privateId)
+        check(store.connected(entryAnchor,true,signal).plans.single().id==task.item.id)
+        check(store.connected(entryAnchor,true,signal).memories.isEmpty())
         val changed = Planning(1,passage)
         val invalid = preview(changed,900,null)
         store.commitEntry(privateId,"Updated","Private")
         rejects { save(changed,invalid) }
+        check(store.connected(entryAnchor,true,signal).plans.isEmpty())
         check(store.entry(privateId)?.recall==false && store.entry(privateId)?.conversations!!.isEmpty())
         check(store.messages(chat)==history && store.chatPage().draft=="Untouched chat draft")
         val switched = Planning(1,card)
@@ -993,6 +1015,42 @@ class JournalBrowsingChecks {
         store.close()
         store.open(key)
         check(plans().size==3 && plans().single { it.id==copy.id }.end==705)
+        check(store.connected(anchor,true,signal).plans.single().id==copy.id)
+        store.updateCalendar({it.unlink(copy.id)}) { it() }
+        check(plans().size==3 && store.connected(anchor,true,signal).plans.isEmpty())
+        check(store.messages(chat)==history)
+    }
+
+    @Test fun connectedCardLifecycle() = withStore("linked-cards") { store,key ->
+        val signal=CancellationSignal()
+        val day=LocalDate.of(2027,1,1)
+        val chat=store.chatPage().id
+        val text="Remember the sketchbook"
+        store.chatDraft(chat,text) {it()}
+        val seq=store.sendChatDraft(chat,text) {it()}
+        val source=PlanSource.message(WriterRef(chat,seq),text)
+        fun schedule(link:Boolean):PlanItem {
+            val session=Planning(1,source)
+            val preview=store.readPlanning(signal) { session.preview(it,
+                PlanFields(day,text,"",false,1410,30,link=link)) }
+            store.confirmPlan(session,preview,true,signal) {it()}
+            return preview.item
+        }
+        val free=schedule(false)
+        val linked=schedule(true)
+        val agenda=store.agenda(day,signal)
+        check(agenda.linked==setOf(linked.id) && free.id !in agenda.linked)
+        check(store.agenda(day.plusDays(1),signal).overnight.size==2)
+        store.journalWrite { it.preferences(JournalPrefs("AMOLED","Quiet",false,true)) }
+        store.close()
+        store.open(key)
+        check(store.readJournal { it.preferences() }==JournalPrefs("AMOLED","Quiet",false,true))
+        store.journalWrite { it.preferences(JournalPrefs("Dark")) }
+        check(store.readJournal { it.preferences() }.theme=="Dark")
+        store.deleteChat(chat) {it()}
+        val after=store.agenda(day,signal)
+        check(after.items.size==2 && after.linked.isEmpty())
+        rejects { store.connected(CardAnchor.Plan(linked.id),true,signal) }
     }
 
     @Test fun vaultWideSearch() = withStore("vault-wide") { store,_ ->
@@ -1614,7 +1672,7 @@ class JournalBrowsingChecks {
         }
         store.open(key)
         check(store.query { it.summary(browseFixtureId(42))?.sortKey } == "winter trail notebook")
-        fixtureDb(store, key) { check(it.version == 14) }
+        fixtureDb(store, key) { check(it.version == 15) }
 
         val signal = CancellationSignal().apply { cancel() }
         rejects { store.browse(signal) { it.page(all,0) } }

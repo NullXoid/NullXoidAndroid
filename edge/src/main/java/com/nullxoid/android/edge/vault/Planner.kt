@@ -58,7 +58,8 @@ internal const val PLAN_PAGE = 20
 internal data class PlanPage<T>(val rows: List<T>, val hasNext: Boolean)
 
 internal data class Agenda(val counts: Map<LocalDate, Int>, val items: List<PlanItem>,
-                           val totals: Map<String, ActivityTotals> = emptyMap()) {
+                           val totals: Map<String, ActivityTotals> = emptyMap(),
+                           val linked: Set<String> = emptySet(), val overnight: List<PlanItem> = emptyList()) {
     val tasks = items.filter { it.task }
     val activities = items.filterNot { it.task }
     val taskProgress = "${tasks.count { it.done }} of ${tasks.size} complete"
@@ -129,7 +130,16 @@ internal class Planner(private val db: SQLiteDatabase) {
             while (c.moveToNext()) totals[c.getString(0)] =
                 ActivityTotals(c.getInt(1), c.getInt(2), c.getInt(3), c.getInt(4))
         }
-        return Agenda(counts, items, totals)
+        val linked = mutableSetOf<String>()
+        db.rawQuery("SELECT p.id FROM plans p JOIN plan_origins o ON p.id=o.plan WHERE p.day=?",date,signal).use {
+            while(it.moveToNext()) linked+=it.getString(0)
+        }
+        val overnight = mutableListOf<PlanItem>()
+        db.rawQuery("""$PLAN_COLUMNS WHERE p.day=? AND p.task=0 AND p.starts>p.ends AND p.ends>0
+            ORDER BY p.starts,p.id LIMIT 100""",arrayOf(day.minusDays(1).toEpochDay().toString()),signal).use {
+            while(it.moveToNext()) overnight+=it.planItem()
+        }
+        return Agenda(counts,items,totals,linked,overnight)
     }
 
     private fun <T> page(sql: String, value: String, offset: Int, signal: CancellationSignal,

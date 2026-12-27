@@ -227,6 +227,7 @@ internal fun MemoryCenter(vault: VaultController, original: PlanSource?, match: 
 @Composable
 private fun MemoryDetail(vault: VaultController, view: MemorySnapshot, item: MemoryItem,
                          back: () -> Unit, edit: () -> Unit, forget: () -> Unit) {
+    val showCards=LocalCards.current
     val origin=item.revision.fact.origin
     var expanded by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf<String?>(null) }
@@ -244,6 +245,8 @@ private fun MemoryDetail(vault: VaultController, view: MemorySnapshot, item: Mem
             if (origin is MemorySource.Writer) {
                 TextButton(onClick={expanded=!expanded}) { Text(if(expanded) "Hide original" else "View original message") }
                 if (expanded) Text(text ?: "Opening message…")
+                TextButton(onClick={showCards(com.nullxoid.android.edge.vault.CardAnchor.Writer(
+                    WriterRef(origin.conversation,origin.sequence)))}) { Text("Connections") }
             }
         }
         if(view.enabled) item { Button(onClick=edit,modifier=Modifier.fillMaxWidth()) { Text("Edit memory") } }

@@ -95,6 +95,28 @@ with tempfile.TemporaryDirectory() as folder:
     assert not list(db.execute('PRAGMA foreign_key_check'))
     stmts+=additions
     print('PASS schema 13 → 14 rollback, preservation and reopen')
+    additions=[a or b for a,b in re.findall(r'"""(CREATE .*?)"""|"(CREATE [^"\n]*)"',source('CardData'),re.S)]
+    assert len(additions)==5
+    for commit in (False,True):
+        db.execute('BEGIN')
+        for statement in additions: db.execute(statement)
+        db.execute('PRAGMA user_version=15')
+        if commit: db.commit()
+        else: db.rollback()
+        db.close()
+        db=openDb()
+        assert db.execute('PRAGMA user_version').fetchone()==((15 if commit else 14),)
+        assert bool(db.execute("SELECT name FROM sqlite_master WHERE name='plan_origins'").fetchone())==commit
+        assert records(db,tables)==original
+    assert db.execute('SELECT count(*) FROM plan_origins').fetchone()==(0,)
+    db.execute("INSERT INTO plan_origins VALUES('prior','private',NULL,'a',1)")
+    db.execute("DELETE FROM org_sets WHERE id='a'")
+    assert not list(db.execute('SELECT * FROM plan_origins'))
+    assert db.execute("SELECT title FROM plans WHERE id='prior'").fetchone()==('Original',)
+    db.rollback()
+    assert records(db,tables)==original and not list(db.execute('PRAGMA foreign_key_check'))
+    stmts+=additions
+    print('PASS schema 14 → 15 rollback, preservation, no implicit links and independent plan copies')
     assert all(stmt==db.execute("SELECT sql FROM sqlite_master WHERE name=?",(stmt.split()[2].split('(')[0],)).fetchone()[0] for stmt in stmts)
     raw=re.findall('"""(.*?)"""|"([^"\n]*)"',pl+'\n'+co,re.S)
     queries=[expand(l or s) for l,s in raw if (l or s).startswith(('SELECT ','$PLAN_COLUMNS','INSERT ','DELETE FROM ','UPDATE '))]

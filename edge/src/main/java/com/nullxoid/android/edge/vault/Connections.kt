@@ -199,6 +199,10 @@ internal class Connections(private val db: SQLiteDatabase) {
             check(count("SELECT count(*) FROM habit_taps WHERE day=?",day.toString())<=256)
         }
     }
+    fun unlink(plan: String) {
+        check(db.delete("plan_origins","plan=?",arrayOf(plan)) == 1)
+    }
+
     fun save(p: PlanItem,choice: SessionChoice=SessionChoice(),delete: Boolean=false) {
         // Finishing a timed plan through a second route would leave a stranded timer.
         if(!delete && !p.task && p.revision>0) timer()?.takeIf{it.source==p.id}?.let { active ->

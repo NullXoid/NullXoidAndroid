@@ -203,6 +203,9 @@ class VaultStore(val root: File) {
     @Synchronized internal fun <T> readPlanning(signal: CancellationSignal, read: (PlanningData) -> T) =
         cancellableRead(signal) { read(PlanningData(database(),signal)) }
 
+    @Synchronized internal fun connected(anchor: CardAnchor, showPlans: Boolean, signal: CancellationSignal) =
+        cancellableRead(signal) { CardData(database(),signal).read(anchor,showPlans) }
+
     @Synchronized internal fun confirmPlan(session: Planning, review: PlanPreview, overlap: Boolean,
                                            signal: CancellationSignal, commit: (() -> Unit) -> Unit) {
         session.submit(review,overlap)
@@ -222,6 +225,7 @@ class VaultStore(val root: File) {
             data.verify(session.source,review.block)
             check(review.conflicts.unchanged(data.conflicts(review.item,session.zone)))
             Connections(db).save(review.item,SessionChoice())
+            if (review.link) CardData(db,signal).attach(review.item.id,session.source,review.block)
         }
     }
 
@@ -903,6 +907,7 @@ class VaultStore(val root: File) {
                 Planner(db).validate(validation)
                 Connections(db).validate(validation)
                 OrganizationData(db).validate(validation)
+                CardData(db,validation).validate()
             }
             val memory = MemoryData(db)
             memory.validate(validation ?: CancellationSignal())
@@ -948,7 +953,7 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 -> Unit
+                3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -1033,7 +1038,14 @@ class VaultStore(val root: File) {
             signal.throwIfCanceled()
             db.version = 14
         }
-        verifySchema(db, versionThirteen + fieldSchema)
+        val versionFourteen = versionThirteen + fieldSchema
+        if (db.version == 14) tx(db) {
+            verifySchema(db,versionFourteen)
+            cardSchema.values.forEach { db.execSQL(it) }
+            signal.throwIfCanceled()
+            db.version = 15
+        }
+        verifySchema(db,versionFourteen + cardSchema)
         if (JournalIndex.needsRebuild(db, signal)) tx(db) {
             validateRecordLimits(db, signal)
             db.execSQL("DELETE FROM journal_order")

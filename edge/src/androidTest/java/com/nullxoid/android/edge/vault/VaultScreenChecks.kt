@@ -1,5 +1,7 @@
 package com.nullxoid.android.edge.vault
 
+import com.nullxoid.android.edge.memory.*
+import com.nullxoid.android.edge.organize.*
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Instrumentation
 import android.app.KeyguardManager
@@ -142,12 +144,33 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             // A real search result must lead to the writer, with no draft or generated turn added.
             val marker="Check the fit of the cedar shelf."
             val thread=screenRead(controller) { db ->
-                db.commitEntry(null,"The cedar boards are ready for the next coat of oil.","Workshop notes")
+                val workshop=db.commitEntry(null,"The cedar boards are ready for the next coat of oil.","Workshop notes")
+                fun keep(src:Source): PlanSource {
+                    fun view()=db.readOrganization(src,OutputMode.PLAN)
+                    val cards=ReviewPlan.excerpts(view().input)
+                    db.changeOrganization(view(),Change.Stage(cards,cards.size)) { it() }
+                    db.changeOrganization(view(),Change.Decide(cards.map { it.number }.toSet(),Choice.KEEP)) { it() }
+                    db.changeOrganization(view(),Change.Accept) { it() }
+                    val saved=view()
+                    return PlanSource.kept(saved,saved.saved!!.cards.first())
+                }
+                val signal=android.os.CancellationSignal()
+                val link=Planning(1,keep(Source.Entry(workshop,1)))
+                val scheduled=db.readPlanning(signal) {
+                    link.preview(it,PlanFields(task.day.plusDays(2),"Oil the boards","",true,-1,960,link=true))
+                }
+                db.confirmPlan(link,scheduled,false,signal) { it() }
+                db.updateCalendar({it.save(PlanItem(task.day.plusDays(1),"Meet Alex",start=630,end=660))}) { it() }
                 db.updateCalendar({ it.save(PlanItem(task.day.minusDays(1),"Pick up cedar boards",task=true)) }) { it() }
                 val id=db.chatPage().id
                 db.chatDraft(id,marker){it()}
-                db.sendChatDraft(id,marker){it()}
+                val sequence=db.sendChatDraft(id,marker){it()}
                 db.saveChatAnswer(id,"Fictional response"){it()}
+                keep(Source.Chat(id,listOf(sequence)))
+                db.changeMemory(db.memorySnapshot(),MemoryChange.Switch(true)) {it()}
+                db.changeMemory(db.memorySnapshot(WriterRef(id,sequence)),MemoryChange.Save(
+                    Proposal("work_block","45 minutes",MemorySource.Writer(id,sequence),MemoryScope.Chat(id)),
+                    Category.PREFERENCES,Approval.SAVE_IN_THIS_CHAT,null)) {it()}
                 db.chatDraft(id,"Leave this draft"){it()}
                 db.newChat()
                 id
@@ -167,13 +190,27 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             captureSyntheticScreen(activity,"search")
             await("message preview") { rendered.click(marker) }
             await("message opens in Discuss") { rendered.click("Open in Discuss") }
-            await("focus writer") { rendered.visible("Search match") && rendered.visible("Plan this") }
+            await("focus writer") { rendered.visible("Search match") && rendered.click("Message actions") }
+            await("writer tray") { rendered.visible("Plan this") && rendered.visible("Remember") }
             ui.waitForIdle(250,1200)
             captureSyntheticScreen(activity,"match")
             tapPlan("Plan this")
             await("title choice") { rendered.click("Use original as title") }
             tapPlan("Tomorrow")
+            tapPlan("Start · Set time")
+            await("proposal start") { rendered.chooseTime(10,0) }
+            tapPlan("End · Set time")
+            await("proposal end") { rendered.chooseTime(10,45) }
+            tapPlan("Link to original")
             tapPlan("Review private plan")
+            await("overlap review") { rendered.visible("Overlaps other plans by 15 min") }
+            ui.waitForIdle(300,1500)
+            captureSyntheticScreen(activity,"conflict")
+            check(!rendered.click("Save private activity"))
+            val nextSlot=if(android.text.format.DateFormat.is24HourFormat(activity)) "11:00 – 11:45" else "11:00 AM – 11:45 AM"
+            tapPlan("Try "+nextSlot+" · 45 min")
+            tapPlan("Review private plan")
+            await("rescheduled proposal") { rendered.visible("No overlap found.") && rendered.visible("Linked to original") }
             tapPlan("Edit plan")
             tapPlan("Review private plan")
             await("plan review") { rendered.visible("Save private activity") || run { rendered.scrollSettings(); false } }
@@ -182,6 +219,15 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             tapPlan("Save private activity")
             await("plan committed") { rendered.visible("Saved in Calendar") && rendered.click("View in Calendar") }
             await("calendar after planning") { rendered.pane("Calendar")!=null && activity.hasWindowFocus() }
+            await("timeline shows appointment") { rendered.visible("Timeline") && rendered.visible("Meet Alex") }
+            ui.waitForIdle(250,1200)
+            captureSyntheticScreen(activity,"timeline")
+            tapPlan(marker)
+            tapPlan("Connections")
+            await("connection cards loaded") { rendered.visible("Kept thought") && rendered.visible("Memory · ") }
+            ui.waitForIdle(300,1500)
+            captureSyntheticScreen(activity,"connections")
+            tapPlan("Close")
             tapPlan("Ask once in Discuss")
             tapPlan("When is it scheduled?")
             tapPlan("Use once")
@@ -189,10 +235,17 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             val tomorrow = task.day.plusDays(1)
             check(screenRead(controller) { db ->
                 val page=db.chatPage()
-                db.agenda(tomorrow,android.os.CancellationSignal()).activities.single().title==marker &&
+                db.agenda(tomorrow,android.os.CancellationSignal()).activities.single { it.title==marker }.start==660 &&
                     page.id==thread && page.total==2 && page.draft=="Leave this draft"
             })
             await("open journal from Calendar") { rendered.click("Journal") }
+            await("journal link source") { rendered.click("Workshop notes") }
+            tapPlan("Entry connections")
+            await("linked journal cards") { rendered.visible("Kept thought") && rendered.visible("Oil the boards") }
+            ui.waitForIdle(300,1500)
+            captureSyntheticScreen(activity,"journal-links")
+            tapPlan("Close")
+            tapPlan("Journal home")
             await("new journal entry") { rendered.click("New entry") }
             await("voice entry control") { rendered.click("Voice note") }
             await("voice sheet before permission") { rendered.visible("Allow microphone") }
@@ -720,6 +773,13 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
         screen.dock("Discuss")
         await("sample chat rendered") { screen.visible("Which material") || screen.visible("cedar boards") }
         capture(prefix + "discuss")
+        await("reveal message tray") { screen.click("Message actions") }
+        await("writer actions only") { screen.visible("Remember") && screen.visible("Plan this") && !screen.visible("Save to journal") }
+        capture(prefix+"tray")
+        await("switch to reply tray") { screen.click("Reply actions") }
+        await("reply cannot create memories") { screen.visible("Save to journal") && !screen.visible("Plan this") && !screen.visible("Remember") }
+        capture(prefix+"reply")
+        await("hide reply tray") { screen.click("Close actions") }
         writing("Message", "Send", prefix + "composer-ime")
         screen.choose("Memory")
         await("memory off by default") { screen.visible("Memory is off") }
@@ -786,6 +846,8 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
                     }
                 }
             }
+            await("choose list layout") { screen.click("Show list") }
+            await("list layout active") { screen.visible("Show timeline") }
             agendaRow("Add task")
             await("browse add task") { screen.click("Add task") }
             await("browse due date only") { screen.fieldBounds("Title") != null &&
@@ -910,6 +972,35 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
             }
         }
     }
+    apply(initial.copy(theme="AMOLED"))
+    capture("amoled")
+    screen.openChooser()
+    await("amoled screen menu") { screen.visible("Choose a screen") }
+    capture("amoled-menu")
+    screen.pick("Discuss")
+    await("amoled writer menu") { screen.click("Message actions") }
+    await("amoled action tray") { screen.visible("Remember") }
+    capture("amoled-tray")
+    await("dismiss amoled tray") { screen.click("Close actions") }
+    screenRead(controller) { store ->
+        val date=java.time.LocalDate.now()
+        store.updateCalendar({ data ->
+            data.save(PlanItem(date,"Morning walk",start=495,end=535,done=true))
+            data.save(PlanItem(date,"Sketch the garden",start=610,end=660))
+            data.save(PlanItem(date,"Dinner with Alex",start=1215,end=1275))
+        }) { it() }
+    }
+    screen.choose("Calendar")
+    await("populated timeline") { screen.visible("Morning walk") && screen.visible("Show list") }
+    capture("timeline-open")
+    await("scroll to today’s timeline") { screen.scrollPicker(3,"calendar-agenda") }
+    await("current time marker") { screen.visible("Now · ") && screen.visible("Dinner with Alex") }
+    capture("timeline-now")
+    await("return to date") { screen.scrollPicker(0,"calendar-agenda") }
+    await("timeline activity detail") { screen.click("Morning walk") }
+    await("expanded agenda item") { screen.visible("View session") }
+    screen.dock("Journal")
+    await("end AMOLED check") { screen.visible("A bridge for the garden") && screen.rail()!=null }
     apply(initial)
     val dock = requireNotNull(screen.taggedBounds("dock"))
     swipe(ui, dock, .5f, .6f, .5f, -.5f, hold = true)

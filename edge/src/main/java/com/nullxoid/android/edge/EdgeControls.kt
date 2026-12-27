@@ -44,7 +44,7 @@ internal fun PageHeading(label: String, modifier: Modifier = Modifier) {
 }
 
 internal enum class Glyph {
-    BACK, CLOSE, LOCK, SEARCH, COMPOSE, MIC, CALENDAR, LEFT, RIGHT, DOWN, UP, SEND, STOP, EDIT, TRASH
+    BACK, CLOSE, LOCK, SEARCH, COMPOSE, MIC, CALENDAR, LEFT, RIGHT, DOWN, UP, SEND, STOP, EDIT, TRASH, MORE, LINK, LIST, TIME
 }
 
 internal fun DrawScope.drawSearchIcon(color: Color) {
@@ -69,6 +69,19 @@ internal fun LineIcon(icon: Glyph, color: Color = LocalContentColor.current) {
         fun arch(x:Int,y:Int,w:Int,h:Int,angle:Float) =
             drawArc(color,angle,180f,false,point(x,y),Size(w*u,h*u),style=stroke)
         when (icon) {
+            Glyph.LIST -> for(y in listOf(6,12,18)) {
+                drawCircle(color,1.4f*u,point(4,y));segment(9,y,21,y)
+            }
+            Glyph.TIME -> {
+                drawCircle(color,9*u,point(12,12),style=stroke)
+                segment(12,7,12,12);segment(12,12,16,14)
+            }
+            Glyph.MORE -> for (x in listOf(5,12,19)) drawCircle(color,1.65f*u,point(x,12))
+            Glyph.LINK -> {
+                val ring = CornerRadius(4.5f*u)
+                drawRoundRect(color,point(1,8),Size(13*u,8*u),ring,style=stroke)
+                drawRoundRect(color,point(10,8),Size(13*u,8*u),ring,style=stroke)
+            }
             Glyph.BACK -> { segment(4,12,21,12);segment(4,12,11,5);segment(4,12,11,19) }
             Glyph.CLOSE -> { segment(6,6,18,18);segment(18,6,6,18) }
             Glyph.LOCK -> {

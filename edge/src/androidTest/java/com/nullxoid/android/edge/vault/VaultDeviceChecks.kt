@@ -224,7 +224,7 @@ class VaultDeviceChecks {
                 check(!memory.enabled && memory.items.isEmpty()) { "Upgrade must leave memory off and empty" }
             }
             store.close()
-            check(schemaVersion() == 14) { "Upgrade did not reach the field schema" }
+            check(schemaVersion() == 15) { "Upgrade did not reach the connections schema" }
             check(store.wrappedKey().contentEquals(wrapped)) { "Upgrade changed the vault wrapper" }
             check(keystore.containsAlias(originalAlias) && ring.alias(store.wrappedKey()) == originalAlias)
             open(store, ring)

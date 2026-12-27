@@ -53,13 +53,14 @@ private class PlanDraft {
     var day by mutableStateOf<LocalDate?>(null)
     var start by mutableIntStateOf(-1)
     var end by mutableIntStateOf(-1)
+    var link by mutableStateOf(false)
     var applied by mutableStateOf<WorkBlock?>(null)
     var limit by mutableStateOf("")
     fun clearBlock() {
         if (applied != null) end = -1
         applied = null
     }
-    fun fields() = PlanFields(checkNotNull(day),title,notes,task,start,end,applied)
+    fun fields() = PlanFields(checkNotNull(day),title,notes,task,start,end,applied,link)
 }
 
 @Composable
@@ -193,6 +194,9 @@ private fun CreatePlan(vault: VaultController, session: Planning, close: () -> U
                 }) { Text("Check my work block preference") }
                 else BlockChoice(draft,offer,session)
             }
+            CheckField("Link to original",draft.link) { draft.link=it }
+            if(draft.link) Text("Show the source and any applied preference in Connections. No change to sharing.",
+                style=MaterialTheme.typography.bodySmall)
             val valid = draft.start < 0 || draft.start != draft.end
             if (!valid) Text("Choose different start and end times.",color=MaterialTheme.colorScheme.error)
             else if (draft.end in 0 until draft.start) Text("Ends the next day")
@@ -263,13 +267,17 @@ private fun ConfirmPlan(review: PlanPreview, close: () -> Unit, edit: (PlanTime?
                 conflict.uncertain -> Text("A clock change affects this interval. Choose other times or review it manually in Calendar.")
                 conflict.minutes == 0 -> Text("No overlap found.")
                 else -> {
-                    Text("Overlaps other plans by "+PlanTime.duration(conflict.minutes),color=MaterialTheme.colorScheme.error)
+                    ConflictChart(item.time,conflict)
                     conflict.alternative?.let { slot ->
                         OutlinedButton({edit(slot)}) { Text("Try "+slot.clockLabel(item.day)) }
                     } ?: Text("No later slot fits today. Edit the day or times to choose another.")
                     CheckField("Keep this overlap",overlap) { overlap=it }
                 }
             }
+        }
+        if(review.link) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            LineIcon(Glyph.LINK,MaterialTheme.colorScheme.primary)
+            Text("Linked to original · Private",style=MaterialTheme.typography.labelLarge)
         }
         Text("This private copy stays in Calendar if you delete the original. It won’t log time, share the source or add a memory.",
             Modifier.padding(horizontal=6.dp,vertical=8.dp),style=MaterialTheme.typography.bodyMedium,

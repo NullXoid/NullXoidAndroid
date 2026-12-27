@@ -32,7 +32,7 @@ internal sealed class PlanningSession(val epoch: Long) {
     }
 }
 
-internal class PlanPreview(val item: PlanItem, val block: WorkBlock?, val conflicts: Conflicts) {
+internal class PlanPreview(val item: PlanItem, val block: WorkBlock?, val conflicts: Conflicts, val link: Boolean = false) {
     fun fresh() = block?.validAt(System.currentTimeMillis()) != false
 }
 
@@ -42,7 +42,7 @@ internal class Planning(epoch: Long, val source: PlanSource): PlanningSession(ep
     fun preview(data: PlanningData, fields: PlanFields): PlanPreview {
         val item = fields.item(id,zone)
         data.verify(source,fields.block)
-        return issue(PlanPreview(item,fields.block,data.conflicts(item,zone)))
+        return issue(PlanPreview(item,fields.block,data.conflicts(item,zone),fields.link))
     }
 
     fun submit(review: PlanPreview, acceptOverlap: Boolean) {
@@ -86,6 +86,7 @@ internal class PlanningData(private val db: SQLiteDatabase, private val signal: 
                 AND done=0 AND task=0 AND starts>=0 AND ends>=0""",
                 arrayOf((day-1).toString(),(day+1).toString()),signal).use { c ->
                 while (c.moveToNext()) {
+                    if (c.getString(0)==item.id) continue // editing an activity
                     val delta = (c.getLong(2)-day).toInt()*1440
                     val from = c.getInt(3)
                     val to = c.getInt(4)

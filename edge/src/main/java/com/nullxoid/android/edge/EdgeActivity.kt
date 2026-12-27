@@ -219,6 +219,19 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         showTimer = false
         navigate(EdgePage.CALENDAR)
     }
+    var connections by remember(vault.epoch) { mutableStateOf<com.nullxoid.android.edge.vault.CardAnchor?>(null) }
+    if (open && vault.allowsChat()) connections?.let { anchor ->
+        ConnectedCards(anchor,edge.vault,vault,{connections=null},
+            journal={ id -> connections=null; edit(id,EdgePage.CALENDAR) },
+            calendar={ day ->
+                connections=null
+                selectedDay=day
+                showTimer=false
+                navigate(EdgePage.CALENDAR)
+            },
+            memory={ id -> connections=null; navigate(EdgePage.MEMORY); memoryMatch=id })
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalCards provides { connections=it }) {
     EdgeNavigation(pager, utility, navigate, { utility = null }, vault.epoch, open, edge.vault::lock, status, milestone) { page ->
         if (page != EdgePage.SETTINGS) {
             if(!vault.allowsChat()) {
@@ -237,7 +250,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                     navigate(EdgePage.MEMORY)
                     memorySource = ref
                 }, { id -> organizing=OrganizeTarget.Chat(id) })
-                EdgePage.MEMORY -> key(vault.epoch) {
+                EdgePage.MEMORY -> key(vault.epoch,memoryMatch) {
                     MemoryCenter(edge.vault, memorySource, memoryMatch) { memorySource = null }
                 }
                 EdgePage.SEARCH -> VaultSearchPage(edge.vault,vault,searching,{edit(it,EdgePage.SEARCH)}) { hit,target,done ->
@@ -261,7 +274,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                         }
                     }
                 }
-                EdgePage.CALENDAR -> key(vault.epoch) {
+                EdgePage.CALENDAR -> key(vault.epoch,selectedDay) {
                     CalendarPage(edge.vault,vault,selectedDay,showTimer,calendarTab) { showTimer=false }
                 }
             }
@@ -323,6 +336,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         if (models.message.isNotEmpty()) Text(models.message)
         HorizontalDivider()
         LocalInference(edge, state, closeStalledProcess)
+    }
     }
     }
     }

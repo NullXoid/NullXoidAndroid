@@ -89,6 +89,9 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
     val idle=s.phase==ChatPhase.IDLE
     val controls=idle && s.draftSaved
     val list=rememberLazyListState()
+    var expanded by remember(protection.epoch,page.id,page.page,s.focused) { mutableStateOf<Long?>(null) }
+    val showCards=LocalCards.current
+    LaunchedEffect(idle) { if (!idle) expanded=null }
     var follow by remember(page.id,page.page,s.focused) { mutableStateOf(s.focused == null) }
     LaunchedEffect(page.id,page.page,s.focused) {
         val focus = s.focused ?: return@LaunchedEffect
@@ -157,8 +160,17 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
                 Column(Modifier.fillMaxWidth().padding(top=6.dp),horizontalAlignment=if(mine) Alignment.End else Alignment.Start) {
                     if (page.sequences[indexInPage]==s.focused)
                         Text("Search match",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
-                    Text(if(mine)"You" else "NullXoid",Modifier.padding(bottom=5.dp),
-                        style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    val sequence=page.sequences[indexInPage]
+                    val actions=expanded==sequence
+                    val who=if(mine) "You" else "NullXoid"
+                    if (!keyboard && (mine || msg.memoryTopic==null)) Row(verticalAlignment=Alignment.CenterVertically) {
+                        if(!mine) Text(who,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        ToolButton(if(actions) Glyph.CLOSE else Glyph.MORE,
+                            if(actions) "Close actions" else if(mine) "Message actions" else "Reply actions",
+                            enabled=idle && !protection.busy) { expanded=if(actions) null else sequence }
+                        if(mine) Text(who,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else Text(who,Modifier.padding(bottom=5.dp),style=MaterialTheme.typography.labelMedium,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Surface(shape=RoundedCornerShape(18.dp,18.dp,if(mine) 5.dp else 18.dp,if(mine) 18.dp else 5.dp),
                         color=if(mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
                         if(mine) Text(msg.body,Modifier.padding(12.dp)) else Text(journalMarkdown(msg.body),Modifier.padding(12.dp))
@@ -168,34 +180,43 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
                     for((index, id) in msg.sources.withIndex()) {
                         TextButton(onClick={source(id)}) { Text("Journal source · " + (labels[id] ?: "Entry ${index+1}")) }
                     }
-                    if (mine) {
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            val ref = WriterRef(page.id,page.sequences[indexInPage])
-                            TextButton(enabled=controls && !protection.busy, onClick={
+                    if (mine && actions && !keyboard) {
+                        val ref = WriterRef(page.id,sequence)
+                        val allowed=controls && !protection.busy
+                        MessageTray {
+                            TrayAction("Plan this",EdgePage.CALENDAR,allowed) {
+                                expanded=null
                                 vault.planFrom(PlanSource.message(ref,msg.body))
-                            }) {
-                                LineIcon(Glyph.CALENDAR)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Plan this")
                             }
-                            TextButton(enabled=controls && !protection.busy, onClick={
+                            TrayAction("Remember",EdgePage.MEMORY,allowed) {
+                                expanded=null
                                 rememberWriter(PlanSource.message(ref,msg.body))
-                            }) {
-                                DestinationSymbol(EdgePage.MEMORY,LocalContentColor.current)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Remember")
+                            }
+                            TrayAction("Connections",null,allowed) {
+                                expanded=null
+                                showCards(CardAnchor.Writer(ref))
                             }
                         }
                     } else if (msg.memoryTopic != null) {
                         Text("Saved memory · " + MemoryTopics.label(msg.memoryTopic),
                             style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
-                    } else TextButton(enabled=!protection.busy,onClick={
-                        var full = false
-                        vault.withUnlockedStore({ try { it.saveAnswerAsEntry(page.id,msg) }
-                            catch (capacity: com.nullxoid.android.edge.vault.JournalFullException) { full = true; throw capacity } }) { ok ->
-                            vault.refreshJournal(if (ok) "✓ Saved locally" else if (full) "Journal capacity reached. This reply is still in Discuss." else "The source changed. Reopen the reply.")
+                    } else if(!mine && actions && !keyboard) {
+                        FilledTonalButton(modifier=Modifier.arrive().padding(top=4.dp),enabled=!protection.busy,onClick={
+                            expanded=null
+                            var full = false
+                            vault.withUnlockedStore({
+                                try { it.saveAnswerAsEntry(page.id,msg) }
+                                catch (capacity: com.nullxoid.android.edge.vault.JournalFullException) { full=true; throw capacity }
+                            }) { ok ->
+                                vault.refreshJournal(if(ok) "✓ Saved locally" else if(full)
+                                    "Journal capacity reached. This reply is still in Discuss." else "The source changed. Reopen the reply.")
+                            }
+                        }) {
+                            DestinationSymbol(EdgePage.JOURNAL,LocalContentColor.current)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Save to journal")
                         }
-                    }) {Text("Save to journal")}
+                    }
                 }
             }
             item {
@@ -233,5 +254,23 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
             }
         }
         if(!s.draftSaved && idle && s.notice.isNotBlank()) TextButton(onClick=chat::saveLatest){Text("Retry saving draft")}
+    }
+}
+
+@Composable
+private fun MessageTray(content: @Composable RowScope.()->Unit) {
+    Surface(Modifier.padding(top=6.dp).arrive(),shape=RoundedCornerShape(20.dp),
+        color=MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(Modifier.fillMaxWidth().padding(4.dp),verticalAlignment=Alignment.CenterVertically,content=content)
+    }
+}
+
+@Composable
+private fun RowScope.TrayAction(label: String, page: EdgePage?, enabled: Boolean, action: ()->Unit) {
+    TextButton(action,Modifier.weight(1f),enabled=enabled,contentPadding=PaddingValues(horizontal=2.dp,vertical=7.dp)) {
+        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            if(page==null) LineIcon(Glyph.LINK) else DestinationSymbol(page,LocalContentColor.current)
+            Text(label,style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+        }
     }
 }

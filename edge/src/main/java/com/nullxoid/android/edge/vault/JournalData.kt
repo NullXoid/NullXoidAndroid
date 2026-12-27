@@ -168,6 +168,7 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
             db.delete("entries","id=?",arrayOf(id))
         }
         invalidateReplies(entry)
+        db.delete("plan_origins","entry=?",arrayOf(entry))
         db.delete("org_sets","entry=?",arrayOf(entry))
         db.execSQL("DELETE FROM outlines WHERE entry=?",arrayOf(entry))
         db.execSQL("UPDATE journal SET revision=revision+1 WHERE entry=?",arrayOf(entry))
@@ -219,7 +220,8 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
     }
 
     fun preferences(): JournalPrefs {
-        val query = """SELECT theme,celebration,motion,coalesce(enabled,0)
+        val query = """SELECT CASE WHEN theme='Dark' AND EXISTS(SELECT 1 FROM oled_preference)
+            THEN 'AMOLED' ELSE theme END,celebration,motion,coalesce(enabled,0)
             FROM journal_preferences LEFT JOIN scroll_feedback USING(slot) WHERE slot=1"""
         return db.rawQuery(query, emptyArray<String>()).use { c ->
             if (c.moveToFirst()) JournalPrefs(c.getString(0), c.getString(1), c.getInt(2) == 1, c.getInt(3) == 1)
@@ -229,7 +231,9 @@ internal class JournalData(private val db: SQLiteDatabase, private val signal: C
 
     fun preferences(p: JournalPrefs) {
         db.execSQL("INSERT OR REPLACE INTO journal_preferences VALUES(1,?,?,?)",
-            arrayOf<Any>(p.theme, p.celebration, if (p.motion) 1 else 0))
+            arrayOf<Any>(if (p.theme=="AMOLED") "Dark" else p.theme, p.celebration, if (p.motion) 1 else 0))
+        if (p.theme=="AMOLED") db.execSQL("INSERT OR IGNORE INTO oled_preference VALUES(1)")
+        else db.execSQL("DELETE FROM oled_preference")
         db.execSQL("INSERT OR REPLACE INTO scroll_feedback VALUES(1,?)", arrayOf(if (p.scrollHaptics) 1 else 0))
     }
 
