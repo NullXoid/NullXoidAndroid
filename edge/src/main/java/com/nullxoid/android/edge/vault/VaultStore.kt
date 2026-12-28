@@ -36,7 +36,9 @@ internal data class ChatPage(
 /** One worker-side store per app-private vault directory. All record data lives inside SQLCipher. */
 class VaultStore(val root: File) {
     private class OpenVault(val directory: File, val key: ByteArray, val db: SQLiteDatabase) {
+        val climbs = ClimbCheckpoints()
         fun close() {
+            climbs.clear()
             try { db.close() } finally { key.fill(0) }
         }
     }
@@ -191,7 +193,7 @@ class VaultStore(val root: File) {
 
 
     @Synchronized internal fun <T> climb(signal:CancellationSignal, read:ClimbData.()->T) =
-        cancellableRead(signal) { ClimbData(database(),signal,revision).read() }
+        cancellableRead(signal) { ClimbData(database(),signal,revision,active?.climbs).read() }
 
     @Synchronized internal fun currentTimer() = Connections(database()).timer()
 
@@ -200,7 +202,7 @@ class VaultStore(val root: File) {
 
     @Synchronized internal fun updateCalendar(operation: (Connections) -> Unit, commit: (() -> Unit) -> Unit) {
         val db = database()
-        fencedChatWrite(db,commit) { operation(Connections(db,revision)) }
+        fencedChatWrite(db,commit) { operation(Connections(db,revision,active?.climbs)) }
     }
 
     @Synchronized internal fun <T> readPlanning(signal: CancellationSignal, read: (PlanningData) -> T) =
@@ -227,7 +229,7 @@ class VaultStore(val root: File) {
             val data = PlanningData(db,signal)
             data.verify(session.source,review.block)
             check(review.conflicts.unchanged(data.conflicts(review.item,session.zone)))
-            Connections(db).save(review.item,SessionChoice())
+            Connections(db,revision,active?.climbs).save(review.item,SessionChoice())
             if (review.link) CardData(db,signal).attach(review.item.id,session.source,review.block)
         }
     }
@@ -245,7 +247,7 @@ class VaultStore(val root: File) {
                 check(session.active())
                 mark()
             }
-        }) { Connections(db).move(session,review,signal) }
+        }) { Connections(db,revision,active?.climbs).move(session,review,signal) }
     }
 
     @Synchronized internal fun answerOnce(session: Asking, review: Disclosure, signal: CancellationSignal) =
@@ -268,7 +270,7 @@ class VaultStore(val root: File) {
 
     @Synchronized internal fun writePlan(item: PlanItem, delete: Boolean, commit: (() -> Unit) -> Unit) {
         val db = database()
-        fencedChatWrite(db, commit) { Planner(db).write(item, delete) }
+        fencedChatWrite(db, commit) { Planner(db,active?.climbs).write(item, delete) }
     }
 
     private fun sweepMemory(db: SQLiteDatabase) {

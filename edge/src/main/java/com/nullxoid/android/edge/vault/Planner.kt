@@ -96,7 +96,7 @@ private fun Cursor.planItem() = PlanItem(LocalDate.ofEpochDay(getLong(8)), getSt
     if (isNull(14)) null else getString(14),getString(15).orEmpty(),getString(16).orEmpty(),
     if (isNull(17)) 0 else getInt(17))
 
-internal class Planner(private val db: SQLiteDatabase) {
+internal class Planner(private val db: SQLiteDatabase, private val checkpoints:ClimbCheckpoints?=null) {
     fun forMove(id: String, signal: CancellationSignal): PlanItem? =
         db.rawQuery("$PLAN_COLUMNS WHERE p.id=?",arrayOf(id),signal).use { c ->
             if(c.moveToFirst()) c.planItem() else null
@@ -213,7 +213,7 @@ internal class Planner(private val db: SQLiteDatabase) {
             }
         }
         if (!item.task) {
-            Connections(db).updateSession(item)
+            Connections(db,checkpoints=checkpoints).updateSession(item)
             db.delete("activity_work", "activity=?", arrayOf(item.id))
             if (item.linkedTask != null || item.minutes != 0) {
                 db.compileStatement("INSERT INTO activity_work(activity,task_id,minutes) VALUES(?,?,?)").use { link ->

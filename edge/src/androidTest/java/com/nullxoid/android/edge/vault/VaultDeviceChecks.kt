@@ -184,6 +184,7 @@ class VaultDeviceChecks {
     @Test fun upgradeExistingV3WithoutRestore() = verifyInstalledUpgrade(3)
     @Test fun upgradeExistingV5WithoutRestore() = verifyInstalledUpgrade(5)
     @Test fun upgradeExistingV7WithoutRestore() = verifyInstalledUpgrade(7)
+    @Test fun upgradeExistingV16WithoutRestore() = verifyInstalledUpgrade(16)
     @Test fun upgradeExistingV15WithoutRestore() = verifyInstalledUpgrade(15)
     @Test fun upgradeExistingV14WithoutRestore() = verifyInstalledUpgrade(14)
     @Test fun upgradeExistingV13WithoutRestore() = verifyInstalledUpgrade(13)

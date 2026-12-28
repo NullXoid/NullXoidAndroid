@@ -6,8 +6,9 @@ import net.zetetic.database.sqlcipher.SQLiteDatabase
 import java.time.LocalDate
 
 /** Run writes only in VaultStore's single, revocable transaction. */
-internal class Connections(private val db: SQLiteDatabase, version:Long=0) {
-    val climb=ClimbData(db,CancellationSignal(),version)
+internal class Connections(private val db: SQLiteDatabase, version:Long=0,
+                           private val checkpoints:ClimbCheckpoints?=null) {
+    val climb=ClimbData(db,CancellationSignal(),version,checkpoints)
     private fun exec(sql: String, vararg values: Any?) = db.execSQL(sql,arrayOf<Any?>(*values))
     private fun rows(sql: String, vararg args: String) = db.rawQuery(sql,arrayOf(*args))
     private fun count(sql: String, vararg args: String) = rows(sql,*args).use { c ->
@@ -228,7 +229,7 @@ internal class Connections(private val db: SQLiteDatabase, version:Long=0) {
         }
         val finishing=!delete && p.task && p.done &&
             (p.revision==0L || count("SELECT count(*) FROM plans WHERE id=? AND done=0",p.id)==1L)
-        Planner(db).write(p,delete)
+        Planner(db,checkpoints).write(p,delete)
         if(delete) return
         if(finishing) {
             if(choice.keepIndependent) exec("UPDATE routines SET task=NULL,revision=revision+1 WHERE task=?",p.id)

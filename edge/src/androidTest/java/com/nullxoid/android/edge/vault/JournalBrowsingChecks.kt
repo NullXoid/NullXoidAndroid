@@ -910,6 +910,86 @@ class JournalBrowsingChecks {
         rejects { store.taskChoices("",0,CancellationSignal().apply { cancel() }) }
     }
 
+    @Test fun climbLargeLedger() = withStore("climb-large") { store,key ->
+        val day=LocalDate.now()
+        val h=Habit("Proofs",HabitGoal.BUILD,HabitGoal.BUILD.defaults.mapIndexed { i,label ->
+            HabitAction(label,outcome=if(i==0)Outcome.WIN else Outcome.HOLD)
+        })
+        store.updateCalendar({it.saveHabit(h)}){it()}
+        store.close()
+        // The same distribution as the 0.10.0 field benchmark. Seed before any cached read.
+        fixtureDb(store,key) { db ->
+            db.beginTransaction()
+            try {
+                h.actions.forEachIndexed { i,a ->
+                    db.execSQL("""WITH RECURSIVE seq(n) AS (SELECT ? UNION ALL SELECT n+3 FROM seq WHERE n+3<100000)
+                        INSERT INTO habit_taps(id,habit,action,label,goal,day,stamp,activity,from_session)
+                        SELECT 't'||n,?,?,?,'BUILD',?-CAST(n/200 AS INT),0,NULL,0 FROM seq""",
+                        arrayOf<Any>(i,h.id,a.id,a.label,day.toEpochDay()))
+                }
+                db.execSQL("INSERT INTO climb_outcomes SELECT t.id,r.kind FROM habit_taps t JOIN climb_rules r ON r.action=t.action")
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
+        store.open(key)
+        val signal=CancellationSignal()
+        val target=ClimbTarget(h.id,h.goal)
+        fun read()=store.climb(signal){read(target)}
+        fun now()=SystemClock.elapsedRealtimeNanos()
+        val start=now()
+        val first=read()
+        metric("climb_100k_first_us",micros(start))
+        val p=first.progress
+        check(p.total==500 && p.events==100000 && p.current==500 && p.points.size==5)
+        check(first.history.size==32 && first.more)
+        val warm=List(15) {
+            val t=now()
+            val view=read()
+            micros(t).also { check(view==first) }
+        }.sorted()
+        metric("climb_100k_warm_median_us",warm[7])
+        val latest=store.climb(signal){read(target.copy(tap="t0"))}
+        store.updateCalendar({it.climb.classify(latest,Outcome.RESET)}){it()}
+        val edited=now()
+        val conflict=read()
+        metric("climb_100k_edited_us",micros(edited))
+        check(conflict.progress.pending==day && conflict.progress.events==99800)
+        val pick=conflict.choices.single { it.id=="t0" }
+        store.updateCalendar({it.climb.resolve(conflict,pick)}){it()}
+        val resolved=read().progress
+        check(resolved.pending==null && resolved.current==0 && resolved.best==499 && resolved.events==100000)
+        check(store.climb(signal){progress(h.id,h.goal,day.minusDays(1))}.total==499)
+        store.close()
+        store.open(key)
+        check(read().progress==resolved)
+    }
+
+    @Test fun climbSessionCorrections() = withStore("climb-session") { store,_ ->
+        val today=LocalDate.now()
+        val yesterday=today.minusDays(1)
+        val habit=Habit("Observe",HabitGoal.MONITOR,HabitGoal.MONITOR.defaults.map { HabitAction(it,outcome=Outcome.OBSERVE) })
+        val action=habit.actions.first().id
+        val item=PlanItem(yesterday,"Session",done=true)
+        fun view(day:LocalDate)=store.climb(CancellationSignal()){progress(habit.id,habit.goal,day)}
+        store.updateCalendar({
+            it.saveHabit(habit)
+            it.save(item,SessionChoice(newAction=action))
+            it.tap(action,today)
+        }){it()}
+        val before=view(today)
+        check(before.total==2 && before.current==null && view(yesterday).total==1)
+        val move=item.copy(day=today,revision=1)
+        rejects { store.updateCalendar({
+            it.save(move)
+            check(it.climb.progress(habit.id,habit.goal).total==1)
+        }){error("revoked")} }
+        check(view(today)==before && view(yesterday).total==1)
+        store.writePlan(move,false){it()}
+        check(view(yesterday).events==0 && view(today).total==1 && view(today).events==2)
+        store.updateCalendar({it.save(item.copy(revision=2))}){it()}
+        check(view(today)==before && view(yesterday).total==1)
+    }
+
     @Test fun climbLifecycle() = withStore("climb") { store,key ->
         val signal=CancellationSignal()
         val today=LocalDate.now()

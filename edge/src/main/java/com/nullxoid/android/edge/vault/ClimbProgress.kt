@@ -14,15 +14,16 @@ internal data class Progress(val current:Int?,val best:Int?,val total:Int,val ev
     val points:List<ClimbPoint>,val pending:LocalDate?,val last:Outcome?,val date:LocalDate?)
 
 /** One series, ordered by recorded local date and binary ID. Keep at most five points. */
-internal class ClimbProgress(private val goal:HabitGoal) {
-    private var current=0
-    private var best=0
-    private var total=0
-    private var events=0
-    private val points=mutableListOf<ClimbPoint>()
-    private var pending:LocalDate?=null
-    private var last:Outcome?=null
-    private var date:LocalDate?=null
+internal class ClimbProgress(private val goal:HabitGoal, prefix:Progress?=null) {
+    // Observation series never reset. Their hidden run length equals the observed day count.
+    private var current=prefix?.current ?: prefix?.total ?: 0
+    private var best=prefix?.best ?: current
+    private var total=prefix?.total ?: 0
+    private var events=prefix?.events ?: 0
+    private val points=prefix?.points.orEmpty().toMutableList()
+    private var pending=prefix?.pending
+    private var last=prefix?.last
+    private var date=prefix?.date
     private var day:LocalDate?=null
     private var count=0
     private var win:String?=null
@@ -48,6 +49,17 @@ internal class ClimbProgress(private val goal:HabitGoal) {
             chosen=id to kind
         }
         return true
+    }
+    /** Same reducer for a SQL daily summary and the event-by-event reference path. */
+    fun addDay(d:LocalDate,events:Int,firstWin:String?,hasReset:Boolean,pick:Pair<String,Outcome>?):Boolean {
+        check(day==null && pending==null && (date==null || d>date) && events>0)
+        day=d
+        count=events
+        win=firstWin
+        reset=hasReset
+        chosen=pick
+        finishDay()
+        return pending==null
     }
     private fun finishDay(){
         val d=day ?: return

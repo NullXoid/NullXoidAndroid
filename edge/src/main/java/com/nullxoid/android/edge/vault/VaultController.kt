@@ -54,11 +54,18 @@ internal data class NoteDraft(val id: String? = null, val body: String = "", val
     }
 }
 
+internal enum class VaultPrompt(val title: String, val subtitle: String) {
+    SETUP("Set up NullXoid vault", "Confirm to protect a new vault on this device."),
+    UNLOCK("Unlock NullXoid vault", "Confirm to open your private vault."),
+    RECOVERY("Authorize vault recovery", "Confirm to restore an encrypted backup.")
+}
+
 internal data class VaultView(
     val phase: VaultPhase = VaultPhase.HIDDEN,
     val epoch: Long = 0,
     val exists: Boolean = false,
     val busy: Boolean = false,
+    val prompt: VaultPrompt? = null,
     val original: VaultEntry? = null,
     val journalVersion: Long = 0,
     val draft: NoteDraft = NoteDraft(),
@@ -110,7 +117,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     private val browseSignals = mutableSetOf<CancellationSignal>()
     private var draftScheduled = false // guarded by draftSlot monitor
 
-    private class PendingAuth(val ok: () -> Unit, val discard: () -> Unit) {
+    private class PendingAuth(val action: VaultPrompt, val ok: () -> Unit, val discard: () -> Unit) {
         val signal = CancellationSignal()
         var passed = false
     }
@@ -133,7 +140,8 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         }
         if (auth?.passed == true) { resumeAuthentication(); return }
         if (auth != null) {
-            states.value = emptyView(if (existing) VaultPhase.LOCKED else VaultPhase.NEW).copy(busy = true)
+            states.value = emptyView(if (existing) VaultPhase.LOCKED else VaultPhase.NEW).copy(
+                busy = true, prompt = auth?.action)
             return
         }
         states.value = emptyView(VaultPhase.CHECKING)
@@ -240,7 +248,11 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         }
     }
 
-    private fun authenticate(activity: ComponentActivity, action: String, discard: () -> Unit = {}, ok: () -> Unit) {
+    internal fun cancelAuthentication() {
+        if (auth != null) lockWithNotice("Confirmation canceled. You can try again.")
+    }
+
+    private fun authenticate(activity: ComponentActivity, action: VaultPrompt, discard: () -> Unit = {}, ok: () -> Unit) {
         if (!visible || auth != null || activity.isFinishing || activity.isDestroyed) { discard(); return }
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
             BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -251,11 +263,12 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
             message("Enable a secure screen lock on this phone, then try again.")
             return
         }
-        val pending = PendingAuth(ok, discard)
+        val pending = PendingAuth(action, ok, discard)
         auth = pending
-        states.value = states.value.copy(busy = true, message = "")
+        states.value = states.value.copy(busy = true, prompt = action, message = "")
         try {
-            val prompt = BiometricPrompt.Builder(activity).setTitle(action)
+            val prompt = BiometricPrompt.Builder(activity).setTitle(action.title)
+                .setSubtitle(action.subtitle)
                 .setAllowedAuthenticators(authenticators).build()
             prompt.authenticate(pending.signal, activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -267,7 +280,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
                     if (auth !== pending) return
                     auth = null
                     pending.discard()
-                    if (visible) message("Device authentication did not finish.")
+                    if (visible) message("Confirmation closed. Try again when you’re ready.")
                 }
             })
         } catch (_: Exception) {
@@ -287,9 +300,10 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
 
     internal fun unlock(activity: ComponentActivity, create: Boolean) {
         if (states.value.busy || authorized || create == existing) return
-        authenticate(activity, if (create) "Set up NullXoid vault" else "Unlock NullXoid vault") {
+        authenticate(activity, if (create) VaultPrompt.SETUP else VaultPrompt.UNLOCK) {
             val ticket = epoch
-            states.value = emptyView(if (create) VaultPhase.NEW else VaultPhase.LOCKED).copy(busy = true)
+            states.value = emptyView(if (create) VaultPhase.NEW else VaultPhase.LOCKED).copy(
+                busy = true, message = if (create) "Creating vault…" else "Opening vault…")
             db.execute {
                 var master: ByteArray? = null
                 var wrapper: ByteArray? = null
@@ -360,7 +374,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     }
 
     private fun message(text: String) {
-        states.value = states.value.copy(busy = false, message = text)
+        states.value = states.value.copy(busy = false, prompt = null, message = text)
     }
 
     internal fun draft(id: String?, text: String, title: String = states.value.original?.takeIf { it.id == id }?.title.orEmpty()) {
@@ -740,14 +754,15 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         // Close any prior session before the credential prompt covers the activity. A cancelled
         // import leaves that vault available for a normal unlock, including under immediate lock.
         lock()
-        authenticate(activity, "Authorize vault recovery", { secret.fill(0) }) {
+        authenticate(activity, VaultPrompt.RECOVERY, { secret.fill(0) }) {
             restoreFromProvider(uri, secret)
         }
     }
 
     private fun restoreFromProvider(uri: Uri, secret: ByteArray) {
         val ticket = synchronized(gate) { ++epoch }
-        states.value = emptyView(if (existing) VaultPhase.LOCKED else VaultPhase.NEW).copy(busy = true)
+        states.value = emptyView(if (existing) VaultPhase.LOCKED else VaultPhase.NEW).copy(
+            busy = true, message = "Restoring vault…")
         isOpen.value = false
         onLock()
         val job = VaultTransfer()

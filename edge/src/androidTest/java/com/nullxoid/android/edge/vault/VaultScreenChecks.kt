@@ -90,12 +90,33 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             // Wait for the app window to settle after launch or dismissal of a modal.
             // Dispatch the action once, then wait exclusively for the system prompt.
             await(caption) { activity.hasWindowFocus() && !controller.state.value.busy && rendered.click(caption) }
-            prompt.enter(if (create) "Set up NullXoid vault" else "Unlock NullXoid vault", pin)
+            val title=if (create) "Set up NullXoid vault" else "Unlock NullXoid vault"
+            if(climb)await("visible $caption prompt"){prompt.shows(title)}
+            prompt.enter(title, pin)
             // OPEN can precede the Compose frame that replaces the locked dock. Never click
             // the old Screens action while waiting for the unlocked controls to appear.
             await("visible unlocked vault") {
                 controller.unlocked.value && controller.state.value.phase == VaultPhase.OPEN &&
                     activity.hasWindowFocus() && (chat == null || rendered.visible("Lock vault"))
+            }
+        }
+        if (climb) {
+            await("setup directions") { activity.hasWindowFocus() && rendered.visible("Android prompt") }
+            instrument.runOnMainSync {
+                controller.unlock(activity,true)
+                check(controller.state.value.prompt==VaultPrompt.SETUP && controller.state.value.busy)
+            }
+            // Cancel only once Android owns the focused prompt. A cancel on the launch frame
+            // races SystemUI creating the window and can leave a stale credential surface.
+            fun setupPrompt()=prompt.shows(VaultPrompt.SETUP.title)
+            await("visible setup confirmation") { setupPrompt() }
+            ui.waitForIdle(350,1800)
+            key(ui,KeyEvent.KEYCODE_BACK)
+            SystemClock.sleep(900)
+            if(setupPrompt())key(ui,KeyEvent.KEYCODE_BACK)
+            await("canceled confirmation") {
+                activity.hasWindowFocus() && !controller.unlocked.value && controller.state.value.prompt==null &&
+                    controller.state.value.phase==VaultPhase.NEW && rendered.visible("Set up vault")
             }
         }
         unlock(create = true)
@@ -111,7 +132,8 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
                 HabitAction("I resisted",outcome=Outcome.WIN),HabitAction("I caught myself",outcome=Outcome.HOLD),
                 HabitAction("I slipped",outcome=Outcome.RESET)))
             val series=ClimbTarget(habit.id,habit.goal)
-            val quote="Leaving my phone across the room made it easier to fall asleep."
+            val excerpt="The tram marker is MARBLE672."
+            val quote="$excerpt The museum marker is RIVER981."
             screenRead(controller){db->
                 db.updateCalendar({c->
                     c.saveHabit(habit)
@@ -140,9 +162,25 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             tap("Open note")
             await("saved note"){rendered.visible("Edit reflection")}
             capture("reflection")
-            tap("Ask once")
-            await("no inference"){rendered.visible("Load a model")}
-            tap("Close answer")
+            fun ask(topic:String,answer:String,captureName:String) {
+                tap("Ask once")
+                await("no inference"){rendered.visible("Load a model")}
+                await("reviewed text"){rendered.typeInto("Exact excerpt",excerpt)}
+                await("exact question"){rendered.typeInto("Your question","What is the $topic marker? If missing answer UNKNOWN.")}
+                SystemClock.sleep(400)
+                if(rendered.keyboardVisible())key(ui,KeyEvent.KEYCODE_BACK)
+                await("hidden keyboard"){!rendered.keyboardVisible()}
+                tap("Review question")
+                await("review excludes unselected text"){rendered.visible("Check the exact") && rendered.excludes("RIVER981")}
+                tap("Check excerpt")
+                await("checked fact"){rendered.exactLabel(answer) && rendered.excludes("RIVER981")}
+                if(answer=="UNKNOWN") check(rendered.excludes("MARBLE672"))
+                capture(captureName)
+                tap("Close answer")
+                await("return from question"){rendered.visible("Edit reflection") && rendered.excludes("UNKNOWN")}
+            }
+            ask("museum","UNKNOWN","ask-missing")
+            ask("tram","MARBLE672","ask-found")
             await("return to reflection"){rendered.visible("Edit reflection")}
             tap("Close")
             await("back to climb"){rendered.visible(quote)}
@@ -151,7 +189,9 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             tap("Close")
             await("habits restored"){rendered.visible("Habits")}
             tap("Lock vault")
-            await("no private climb"){rendered.lockPanel(entry,draft) && rendered.excludes(quote,habit.title)}
+            await("no private climb"){rendered.lockPanel(entry,draft) && rendered.excludes(quote,habit.title,"MARBLE672","RIVER981") &&
+                rendered.visible("Android prompt")}
+            capture("unlock")
             unlock(false)
             await("calendar after climb"){rendered.visible("Routines") && rendered.excludes(quote,habit.title)}
             return
@@ -1543,6 +1583,24 @@ private class NativeCredential(private val ui: UiAutomation, private val guard: 
     private var observed = "NONE"
     private var seenEditor = false
     private var seenFocus = false
+
+    // Some SystemUI Compose windows expose their title only by traversing the current
+    // accessibility tree. A text-search query against the cached root can miss it.
+    fun shows(expectedTitle: String): Boolean {
+        if (guard.isDeviceLocked) return false
+        if (android.os.Build.VERSION.SDK_INT >= 33) ui.clearCache()
+        fun named(node: AccessibilityNodeInfo): Boolean {
+            if (node.isVisibleToUser && !node.isPassword && !node.isEditable &&
+                (node.text ?: node.contentDescription)?.toString()==expectedTitle) return true
+            for (i in 0 until node.childCount) if (node.getChild(i)?.let(::named)==true) return true
+            return false
+        }
+        return ui.windows.any { window ->
+            if (!window.isFocused) return@any false
+            val root=window.root ?: return@any false
+            root.packageName?.toString() in credentialPackages && named(root)
+        }
+    }
 
     private fun surface(selectFallback: Boolean = false): Surface? {
         observed = "NONE"

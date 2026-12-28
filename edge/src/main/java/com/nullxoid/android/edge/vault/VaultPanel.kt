@@ -7,6 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -17,6 +22,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,6 +74,28 @@ internal fun VaultPanel(
     openVault: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    if (view.phase == VaultPhase.HIDDEN) return
+    if (view.prompt != null) {
+        // Avoid treating a double tap on Unlock as cancellation while Android attaches its window.
+        var canCancel by remember(view.epoch, view.prompt) { mutableStateOf(false) }
+        LaunchedEffect(view.epoch, view.prompt) {
+            kotlinx.coroutines.delay(1000)
+            canCancel = true
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.secondaryContainer
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Waiting for Android", style = MaterialTheme.typography.labelLarge)
+                Text(view.prompt.title, style = MaterialTheme.typography.titleLarge)
+                Text("Use your fingerprint or screen lock in the Android prompt. If it’s missing, cancel here and try again.")
+                TextButton(enabled = canCancel, onClick = controller::cancelAuthentication) { Text("Cancel confirmation") }
+            }
+        }
+        return
+    }
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (view.phase != VaultPhase.OPEN && view.busy) {
             TextButton(onClick = controller::lock) { Text("Cancel") }
@@ -76,7 +104,7 @@ internal fun VaultPanel(
         if (view.message.isNotEmpty()) Text(view.message, style = MaterialTheme.typography.bodyMedium)
         key(view.epoch, view.phase, view.step) {
             when {
-                view.phase == VaultPhase.HIDDEN || view.phase == VaultPhase.CHECKING -> Unit
+                view.phase == VaultPhase.CHECKING -> Unit
                 view.step != BackupStep.NONE -> {
                     if (vaultScreen || view.step == BackupStep.FIRST_BACKUP) {
                         RecoveryView(activity, controller, view, documents.export)
@@ -87,14 +115,17 @@ internal fun VaultPanel(
                 view.phase == VaultPhase.OPEN -> {
                     if (vaultScreen) VaultOptions(controller, view, documents) else content()
                 }
+                view.busy -> Unit
                 else -> {
                     val create = view.phase == VaultPhase.NEW
-                    Text(if (create) "Protect entries with this phone’s screen lock. An encrypted backup and its recovery key let you move them to another phone."
-                        else "Unlock with this phone’s screen lock or strong biometric.")
-                    Button(enabled = !view.busy, onClick = { controller.unlock(activity, create) }) {
+                    if (create) Text("Protect your vault", style = MaterialTheme.typography.titleLarge)
+                    Text("Tap below, then confirm in the Android prompt with your fingerprint or screen lock.")
+                    Button(modifier = Modifier.fillMaxWidth(), onClick = { controller.unlock(activity, create) }) {
                         Text(if (create) "Set up vault" else "Unlock vault")
                     }
-                    OutlinedButton(enabled = !view.busy, onClick = documents.restore) { Text("Restore encrypted backup") }
+                    if (create) Text("Keep an encrypted backup and its recovery key to move your vault to another phone.",
+                        style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = documents.restore) { Text("Restore encrypted backup") }
                 }
             }
         }

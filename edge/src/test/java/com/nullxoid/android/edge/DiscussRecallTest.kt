@@ -57,6 +57,17 @@ class DiscussRecallTest {
         assertEquals(missing, lookup(query, refs = emptyList()))
     }
 
+    @Test fun competingJournalMarkersDoNotBorrowTheLastReply() {
+        val question="What is the station marker? Reply with only the marker."
+        val first="The station marker is FOX462."
+        val other="The station marker is PEAR321."
+        for(text in listOf("$first $other","$other $first","The tram marker is FOX462.")) {
+            val result=lookup(question,user("What is the tram marker?"),reply("FOX462"),
+                refs=listOf(source.copy(text=text)))
+            assertEquals("I don’t know from the information available here.",result)
+        }
+    }
+
     @Test fun followUpUsesAuthorizedTextAndPreviousQuestionOnly() {
         val prior = user("What did I finish?")
         val linked = VaultMessage("assistant", "Copper!", listOf(source.id))

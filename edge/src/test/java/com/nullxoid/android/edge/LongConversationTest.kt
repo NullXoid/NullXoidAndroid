@@ -71,6 +71,21 @@ class LongConversationTest {
         assertEquals("My favorite color is blue.", old.text)
     }
 
+    @Test fun conflictingJournalFactsStaySeparateFromCurrentChatAcrossLongGaps() {
+        val conflicting=old.copy(id="second",text="My favorite color is gold.")
+        val history=buildList {
+            add(user("My favorite color is jade."))
+            repeat(100){add(user("I practiced drawing."));add(reply("Blue is your favorite."))}
+        }
+        for(refs in listOf(listOf(old,conflicting),listOf(conflicting,old))) {
+            assertTrue("don’t know" in answer(q,emptyList(),refs)!!)
+            assertTrue("don’t know" in answer("What was my favorite color in my journal?",history,refs)!!)
+            assertEquals("jade",answer(q,history,refs))
+        }
+        assertEquals("blue",answer(q,emptyList(),listOf(old,old.copy(id="second"))))
+        assertTrue("don’t know" in answer(q,emptyList(),emptyList())!!)
+    }
+
     @Test fun oldRepliesCannotOverrideWriterUpdatesInGeneration() {
         val pairs = listOf(PrivatePrompt.Pair("My favorite color is blue.", "Blue."),
             PrivatePrompt.Pair(q, "Blue."), PrivatePrompt.Pair("I play drums.", "Drums."),

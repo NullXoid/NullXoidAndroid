@@ -17,7 +17,7 @@ internal data class ClimbMove(val habit:String,val goal:String,val day:Long)
 
 /** The caller supplies one authenticated screen read or one fenced calendar transaction. */
 internal class ClimbData(private val db:SQLiteDatabase,private val signal:CancellationSignal,
-                         private val version:Long=0) {
+                         private val version:Long=0,private val checkpoints:ClimbCheckpoints?=null) {
     private fun rows(sql:String,vararg args:String)=db.rawQuery(sql,arrayOf(*args),signal)
     private fun exec(sql:String,vararg args:Any?)=db.execSQL(sql,arrayOf<Any?>(*args))
     private fun exists(sql:String,vararg args:String)=rows(sql,*args).use { it.moveToFirst() }
@@ -38,23 +38,37 @@ internal class ClimbData(private val db:SQLiteDatabase,private val signal:Cancel
             h.id,h.revision.toString(),h.goal.name,a.id,a.outcome?.name.orEmpty()))
     }
     fun progress(habit:String,goal:HabitGoal,through:LocalDate=LocalDate.now()):Progress {
-        val fold=ClimbProgress(goal)
-        rows("""SELECT t.day,t.id,o.kind,p.tap FROM habit_taps t INDEXED BY climb_history
-            LEFT JOIN climb_outcomes o ON o.tap=t.id LEFT JOIN climb_picks p ON p.tap=t.id
-            WHERE t.habit=? AND t.goal=? AND t.day<=? ORDER BY t.day,t.id""",
-            habit,goal.name,through.toEpochDay().toString()).use { c ->
+        signal.throwIfCanceled()
+        val end=through.toEpochDay()
+        val start=checkpoints?.nearest(habit,goal,end)
+        if(start!=null && (start.key==end || start.value.pending!=null)) return start.value
+        val fold=ClimbProgress(goal,start?.value)
+        val cache=checkpoints?.takeUnless { db.inTransaction() }
+        // Fold one row per classified date. MIN uses the same binary ID order as the history index.
+        rows("""SELECT t.day,count(*),
+                min(CASE WHEN o.kind IN ('WIN','OBSERVE') THEN t.id END),
+                max(o.kind='RESET'),max(p.tap),max(CASE WHEN p.tap IS NOT NULL THEN o.kind END)
+            FROM habit_taps t INDEXED BY climb_history JOIN climb_outcomes o ON o.tap=t.id
+            LEFT JOIN climb_picks p ON p.tap=t.id
+            WHERE t.habit=? AND t.goal=? AND t.day>? AND t.day<=?
+            GROUP BY t.day ORDER BY t.day""",
+            habit,goal.name,(start?.key ?: Long.MIN_VALUE).toString(),end.toString()).use { c ->
             while(c.moveToNext()) {
-                if(c.position%256==0) signal.throwIfCanceled()
-                if(!c.isNull(2) && !fold.add(LocalDate.ofEpochDay(c.getLong(0)),c.getString(1),
-                    Outcome.valueOf(c.getString(2)),!c.isNull(3))) break
+                signal.throwIfCanceled()
+                val day=c.getLong(0)
+                val pick=if(c.isNull(4))null else c.getString(4) to Outcome.valueOf(c.getString(5))
+                if(!fold.addDay(LocalDate.ofEpochDay(day),c.getInt(1),c.getString(2),c.getInt(3)==1,pick))break
+                if(c.position%16==15)cache?.save(habit,goal,day,fold.result())
             }
         }
-        return fold.result()
+        signal.throwIfCanceled()
+        return fold.result().also { cache?.save(habit,goal,end,it) }
     }
     private fun clearDay(m:ClimbMove) {
+        checkpoints?.invalidate(m)
         exec("DELETE FROM climb_picks WHERE habit=? AND goal=? AND day=?",m.habit,m.goal,m.day)
     }
-    private fun refreshLinks(habit:String,goal:String) {
+    private fun refreshLinks(habit:String,goal:String,changed:Long) {
         if(!exists("SELECT 1 FROM climb_stars LIMIT 1"))return
         val links=buildList {
             rows("""SELECT s.tap,s.step,t.day FROM climb_stars s JOIN habit_taps t ON t.id=s.tap
@@ -63,7 +77,9 @@ internal class ClimbData(private val db:SQLiteDatabase,private val signal:Cancel
             }
         }
         if(links.isEmpty())return
-        val result=progress(habit,HabitGoal.valueOf(goal),LocalDate.of(2100,12,31))
+        val last=links.maxOf { it.day }
+        if(changed>last.toEpochDay())return
+        val result=progress(habit,HabitGoal.valueOf(goal),last)
         for(link in links) if(link !in result.points && (result.pending==null || link.day<result.pending))
             exec("DELETE FROM climb_stars WHERE tap=?",link.tap)
     }
@@ -77,7 +93,7 @@ internal class ClimbData(private val db:SQLiteDatabase,private val signal:Cancel
         if(exists("SELECT 1 WHERE changes()=1")){
             val m=whereTap(id)
             clearDay(m)
-            refreshLinks(m.habit,m.goal)
+            refreshLinks(m.habit,m.goal,m.day)
         }
     }
     fun remove(id:String,habit:String,day:LocalDate) {
@@ -86,7 +102,7 @@ internal class ClimbData(private val db:SQLiteDatabase,private val signal:Cancel
         if(exists("SELECT 1 FROM climb_outcomes WHERE tap=?",id))clearDay(m)
         exec("DELETE FROM habit_taps WHERE id=?",id)
         changed()
-        refreshLinks(m.habit,m.goal)
+        refreshLinks(m.habit,m.goal,m.day)
     }
     fun moving(activity:String,day:Long)=buildList {
         rows("""SELECT DISTINCT t.habit,t.goal,t.day FROM habit_taps t JOIN climb_outcomes o ON o.tap=t.id
@@ -96,7 +112,8 @@ internal class ClimbData(private val db:SQLiteDatabase,private val signal:Cancel
     }
     fun moved(old:List<ClimbMove>,day:Long) {
         for(m in old) { clearDay(m);clearDay(m.copy(day=day)) }
-        for(m in old.distinctBy { it.habit to it.goal })refreshLinks(m.habit,m.goal)
+        for((series,changes) in old.groupBy { it.habit to it.goal })
+            refreshLinks(series.first,series.second,minOf(day,changes.minOf { it.day }))
     }
 
     private fun note(tap:String,onlyReusable:Boolean=false):ClimbNote? {
@@ -155,11 +172,9 @@ internal class ClimbData(private val db:SQLiteDatabase,private val signal:Cancel
         val reminder=if(t.tap==null && p.pending==null && p.last==Outcome.RESET && p.date==today && show==today)
             p.points.asReversed().sortedByDescending{ it.step==7 }.filter { it.day<today }.firstNotNullOfOrNull{note(it.tap,true)}
             else null
-        val goals=buildList {
-            rows("SELECT DISTINCT goal FROM habit_taps WHERE habit=?",t.habit).use { c ->
-                while(c.moveToNext())add(HabitGoal.valueOf(c.getString(0)))
-            }
-        }
+        val goals=HabitGoal.entries.filter {
+            exists("SELECT 1 FROM habit_taps INDEXED BY climb_history WHERE habit=? AND goal=? LIMIT 1",t.habit,it.name)
+        }.sortedBy { it.name }
         val recent=history(t,"AND t.day=?",arrayOf(show.toEpochDay().toString()),1,latest=true).firstOrNull()
         return ClimbView(t,version,p,list.take(32),list.size>32,choices,recent,selected,entry,reminder,linked,goals,today,zone)
     }
@@ -174,7 +189,9 @@ internal class ClimbData(private val db:SQLiteDatabase,private val signal:Cancel
         check(progress(t.habit,t.goal).pending==row.day)
         check(row in history(t,"AND t.day=? AND o.kind IN ('WIN','RESET')",arrayOf(row.day.toEpochDay().toString()),256))
         exec("INSERT INTO climb_picks VALUES(?,?,?,?)",t.habit,t.goal.name,row.day.toEpochDay(),row.id)
-        refreshLinks(t.habit,t.goal.name)
+        val day=row.day.toEpochDay()
+        checkpoints?.invalidate(ClimbMove(t.habit,t.goal.name,day))
+        refreshLinks(t.habit,t.goal.name,day)
     }
     fun classify(view:ClimbView,kind:Outcome?) {
         fresh(view)
@@ -187,7 +204,7 @@ internal class ClimbData(private val db:SQLiteDatabase,private val signal:Cancel
         if(kind!=Outcome.WIN && kind!=Outcome.OBSERVE)exec("DELETE FROM climb_stars WHERE tap=?",row.id)
         if(kind==null)exec("DELETE FROM climb_outcomes WHERE tap=?",row.id)
         else exec("INSERT INTO climb_outcomes VALUES(?,?) ON CONFLICT(tap) DO UPDATE SET kind=excluded.kind",row.id,kind.name)
-        refreshLinks(m.habit,m.goal)
+        refreshLinks(m.habit,m.goal,m.day)
     }
     fun saveNote(view:ClimbView,body:String?,again:Boolean) {
         fresh(view)

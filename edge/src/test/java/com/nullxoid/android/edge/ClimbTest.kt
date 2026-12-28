@@ -60,6 +60,41 @@ class ClimbTest {
         f.event(90)
         assertEquals(2,f.result().total)
     }
+    @Test fun dailyCheckpointsMatchEventByEvent() {
+        val random=kotlin.random.Random(27)
+        for(goal in HabitGoal.entries) {
+            val all=ClimbProgress(goal)
+            var daily=ClimbProgress(goal)
+            repeat(420) { i ->
+                val d=day.plusDays(i.toLong())
+                val kinds=List(random.nextInt(1,10)) {
+                    if(goal==HabitGoal.MONITOR)Outcome.OBSERVE else listOf(Outcome.WIN,Outcome.RESET,Outcome.HOLD).random(random)
+                }
+                val mixed=Outcome.WIN in kinds && Outcome.RESET in kinds
+                val pick=if(mixed)kinds.indices.filter { kinds[it]!=Outcome.HOLD }.random(random) else -1
+                kinds.forEachIndexed { j,kind->all.add(d,"id$j",kind,j==pick) }
+                val first=kinds.indexOfFirst { it==Outcome.WIN || it==Outcome.OBSERVE }
+                assertTrue(daily.addDay(d,kinds.size,if(first<0)null else "id$first",Outcome.RESET in kinds,
+                    if(mixed)"id$pick" to kinds[pick] else null))
+                assertEquals(all.result(),daily.result())
+                if(i%16==0)daily=ClimbProgress(goal,daily.result())
+            }
+        }
+    }
+
+    @Test fun invalidationPreservesOnlyEarlierDatesOfTheChangedSeries() {
+        val cache=ClimbCheckpoints()
+        val p=ClimbProgress(HabitGoal.BUILD).result()
+        for(goal in HabitGoal.entries)for(i in 1L..3L)cache.save("a",goal,i,p)
+        cache.save("b",HabitGoal.STOP,2,p)
+        cache.invalidate(ClimbMove("a","STOP",2))
+        assertEquals(1L,cache.nearest("a",HabitGoal.STOP,3)?.key)
+        assertEquals(3L,cache.nearest("a",HabitGoal.BUILD,3)?.key)
+        assertEquals(2L,cache.nearest("b",HabitGoal.STOP,3)?.key)
+        cache.clear()
+        assertNull(cache.nearest("a",HabitGoal.BUILD,3))
+    }
+
     @Test fun fullLedger(){
         val f=ClimbProgress(HabitGoal.STOP)
         repeat(100000){f.event(it/200)}
@@ -79,7 +114,7 @@ class ClimbTest {
             r.drain()
             val result=async(start=CoroutineStart.UNDISPATCHED){askClimb(r.session,request)}
             r.drain()
-            assertEquals(request.question,r.nativeApi.prompts.last())
+            assertEquals(request.prompt.question,r.nativeApi.prompts.last())
             val native=r.nativeApi.output
             native.text("One small step")
             native.ended(false)
@@ -123,7 +158,7 @@ class ClimbTest {
         }
     }
     @Test fun isolatedQuestion(){
-        val prompt=climbQuestion("hidden. Two cups. private.","Two cups.","What helped?")
+        val prompt=climbQuestion("hidden. Two cups. private.","Two cups.","What helped?").prompt
         assertEquals("Reflection (quoted)\nTwo cups.\nQuestion\nWhat helped?",prompt.question)
         assertTrue(prompt.history.isEmpty())
         assertNull(prompt.retryEmpty())
