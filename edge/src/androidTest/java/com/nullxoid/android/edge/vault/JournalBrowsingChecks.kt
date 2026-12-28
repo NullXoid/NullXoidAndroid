@@ -33,7 +33,7 @@ private val disposableContext get() = InstrumentationRegistry.getInstrumentation
 }
 
 private fun dropConnections(db: SQLiteDatabase) {
-    for ((name,sql) in (activitySchema + connectionSchema + fieldSchema + cardSchema).entries.reversed()) {
+    for ((name,sql) in (activitySchema + connectionSchema + fieldSchema + cardSchema + climbSchema).entries.reversed()) {
         if (sql.startsWith("CREATE TABLE")) db.execSQL("DROP TABLE $name")
     }
 }
@@ -161,7 +161,7 @@ private fun seedBrowsingJournal(store: VaultStore, key: ByteArray, count: Int) {
     require(count in 1..5000)
     store.chatPage() // keep a selected chat when the fixture adds conversation-only grants
     fixtureDb(store, key) { db ->
-        check(db.version == 15)
+        check(db.version == 16)
         db.beginTransaction()
         try {
             for (i in 0 until count) {
@@ -290,7 +290,7 @@ class JournalBrowsingChecks {
         check(fresh.id !in listOf(first.id, chat, last.id) && fresh.total == 0 && fresh.draft.isEmpty())
         store.close()
         fixtureDb(store, key) { db ->
-            check(db.version == 15)
+            check(db.version == 16)
             for (table in listOf("messages", "empty_turns", "grants", "sources", "source_parts", "reply_status")) {
                 db.rawQuery("SELECT 1 FROM $table LIMIT 1", emptyArray<String>()).use { check(!it.moveToFirst()) }
             }
@@ -910,6 +910,82 @@ class JournalBrowsingChecks {
         rejects { store.taskChoices("",0,CancellationSignal().apply { cancel() }) }
     }
 
+    @Test fun climbLifecycle() = withStore("climb") { store,key ->
+        val signal=CancellationSignal()
+        val today=LocalDate.now()
+        val h=Habit("Fictional habit",HabitGoal.STOP,listOf(
+            HabitAction("Wait",outcome=Outcome.WIN),HabitAction("Tried",outcome=Outcome.HOLD),
+            HabitAction("Setback",outcome=Outcome.RESET)))
+        val series=ClimbTarget(h.id,h.goal)
+        fun view(id:String?=null)=store.climb(signal){read(series.copy(tap=id))}
+        fun update(f:(Connections)->Unit)=store.updateCalendar(f){it()}
+        val chat=store.chatPage()
+        val entry=store.commitEntry(null,"Private sample","Print")
+        store.journalWrite{it.star(entry,"Print",1000,"Artwork")}
+        update { db->
+            db.saveHabit(h)
+            for(i in 1..48)db.tap(h.actions[if(i==18)2 else 0].id,today.minusDays(49L-i),id="x"+i)
+        }
+        val p=view().progress
+        check(p.current==30 && p.total==47 && p.points.map{it.step}==listOf(1,7,30))
+        val first=view("x7")
+        val quote="Teacup 8X47"
+        update { it.climb.saveNote(first,quote,true) }
+        rejects {update { it.climb.saveNote(first,"stale",false) }}
+        val saved=view("x7")
+        val star=store.climb(signal){stars().single()}
+        update { it.climb.link(saved,star) }
+        val point=SkyPoint(star.id,StarCursor(star.day,entry),star.title,Instant.ofEpochMilli(star.day).atZone(ZoneId.systemDefault()).toLocalDate())
+        check(store.climb(signal){destination(point)}?.climb?.tap=="x7")
+        check(view("x7").star==star && !store.entry(entry)!!.recall)
+        rejects {store.updateCalendar({it.tap(h.actions[2].id,today)}){error("revoked")}}
+        check(view().progress==p)
+        update { it.tap(h.actions[2].id,today,id="slip") }
+        val slip=view()
+        check(slip.progress.current==0 && slip.progress.total==47 && slip.reminder?.body==quote)
+        update { it.tap(h.actions[0].id,today,id="win") }
+        val conflict=view()
+        check(conflict.progress.pending==today && conflict.reminder==null)
+        update { it.tap(h.actions[1].id,today,id="partial") }
+        rejects {update {it.climb.resolve(conflict,conflict.choices.first())}}
+        val review=view()
+        check(review.picked?.id=="partial")
+        update { it.climb.resolve(review,review.choices.single{r->r.id=="slip"}) }
+        check(view().reminder?.body==quote && view().history.size==32 && view().more)
+        check(store.chatPage()==chat && store.memorySnapshot().items.isEmpty())
+        val snapshot=store.beginSearch(signal)
+        val hit=store.search(snapshot,signal){it.batch(SearchText("8X47"),SearchSource.REFLECTION,null,5).hits.single()}
+        check((store.search(snapshot,signal){it.read(hit)}.target as Destination.Calendar).climb?.tap=="x7")
+        store.close()
+        store.open(key)
+        check(view().reminder?.body==quote)
+        val bytes=java.io.ByteArrayOutputStream()
+        val secret=VaultArchive.newSecret()
+        try{
+            store.backup(bytes,secret)
+            check(!bytes.toByteArray().toString(Charsets.ISO_8859_1).contains(quote))
+            store.restore(bytes.toByteArray().inputStream(),secret,DeviceKeyring()::wrapNew)
+            check(view().reminder==null && view("x7").note?.body==quote && view("x7").star==star)
+        }finally{secret.fill(0)}
+        val restored=view("x7")
+        update { it.climb.saveNote(restored,quote,true) }
+        update { it.tap(h.actions[2].id,today.minusDays(48),id="early") }
+        check(view().progress.pending==today.minusDays(48))
+        val keep=view("x7")
+        update { it.climb.classify(keep,Outcome.HOLD) }
+        store.close()
+        store.open(key)
+        check(view("x7").note?.again==false)
+        check(view("x7").star==null && view("x7").note?.body==quote && store.entry(entry)?.star?.id==star.id)
+        update { it.climb.remove("x7",h.id,checkNotNull(keep.selected).day) }
+        rejects {view("x7")}
+        check(store.entry(entry)?.star?.id==star.id)
+        val actual=store.calendarWeek(today,signal).habits.single()
+        update { it.saveHabit(actual.copy(actions=actual.actions.reversed())) }
+        check(store.calendarWeek(today,signal).habits.single().actions==actual.actions.reversed())
+        rejects {store.climb(CancellationSignal().apply{cancel()}){read(series)}}
+    }
+
     @Test fun reviewedMove() = withStore("reviewed-move") { store,_ ->
         val signal=CancellationSignal()
         val day=LocalDate.of(2027,1,9)
@@ -1204,6 +1280,9 @@ class JournalBrowsingChecks {
                 }
             }.also { check(it.distinctBy { hit -> hit.key }.size==it.size) }
         }
+        val tap=store.calendarWeek(day,signal).events.single()
+        val row=store.climb(signal){read(ClimbTarget(habit.id,habit.goal,tap.id))}
+        store.updateCalendar({it.climb.saveNote(row,"Cedar reflection",false)}){it()}
         val hits = search("cEDar")
         val sources = hits.map { it.source }.toSet()
         check(sources == SearchSource.entries.toSet()-SearchSource.MEMORY)
@@ -1765,7 +1844,7 @@ class JournalBrowsingChecks {
         }
         store.open(key)
         check(store.query { it.summary(browseFixtureId(42))?.sortKey } == "winter trail notebook")
-        fixtureDb(store, key) { check(it.version == 15) }
+        fixtureDb(store, key) { check(it.version == 16) }
 
         val signal = CancellationSignal().apply { cancel() }
         rejects { store.browse(signal) { it.page(all,0) } }

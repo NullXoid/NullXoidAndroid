@@ -25,4 +25,4 @@ Use **How it works → Reset and try a mixed day** to resolve two opposing recor
 
 **Phone concepts** · [Stop](previews/stop-390.png) · [Recovery](previews/recovery-390.png) · [Build](previews/build-390.png) · [Reduce](previews/reduce-390.png) · [Monitor](previews/monitor-390.png) · [Large text](previews/recovery-320.png) · [Desktop comparison](previews/recovery-1280.png)
 
-These are browser concepts. The Android project on this design branch remains at 0.9.0, build 23 and vault version 15. No installation or update is part of the walkthrough.
+These browser concepts were designed against 0.9.0, build 23 and vault version 15. See [the Android implementation](../../../edge/THE-CLIMB.md) for build 24, migration behavior and testing scope.

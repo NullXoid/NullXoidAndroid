@@ -40,7 +40,7 @@ private val fullDate get() = DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", L
 internal data class PlanEdit(val initial: PlanItem, val chooseDate: Boolean = false,
     val linkedTap: HabitTap? = null, val timerId: String? = null, val fromPlan: Boolean = false, val review: SessionTimer? = null)
 
-internal class CalendarState(val controller: VaultController) {
+internal class CalendarState(val controller: VaultController,val visit:CalendarVisit=CalendarVisit()) {
     var tab by mutableIntStateOf(0)
     var day by mutableStateOf(LocalDate.now())
     var editing by mutableStateOf<PlanEdit?>(null)
@@ -100,7 +100,7 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
         }
     }
     val today=now.toLocalDate()
-    val ui=remember(controller){ CalendarState(controller).also {
+    val ui=remember(controller){ CalendarState(controller,visit).also {
         it.day=if(showTimer) LocalDate.now() else visit.day
         it.tab=if(showTimer) 1 else visit.tab
     } }
@@ -227,7 +227,13 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
             ui.finishing=null
             removing=null
             if(!delete && !item.task && item.done && showLinks && ui.viewing==null) ui.detail=item.id
-        }) { it.save(item,choice,delete) }
+        }) { db ->
+            choice.newAction?.let { id ->
+                val h=checkNotNull(week).habits.single{h->h.actions.any{it.id==id}}
+                db.climb.checkAction(h,h.actions.single{it.id==id})
+            }
+            db.save(item,choice,delete)
+        }
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -311,6 +317,9 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
                 }
             }
         }
+    }
+    if(week!=null && ui.editing==null && ui.editingHabit==null)visit.climb?.let { target ->
+        ClimbPage(ui,vault,week,target,today,enabled)
     }
     if(finding) TaskPicker(controller,vault.journalVersion,"Find task",{finding=false}) { finding=false;ui.openTask(it) }
     if(ui.editing==null && ui.finishing==null && (ready || failed)) ui.viewing?.let { id ->

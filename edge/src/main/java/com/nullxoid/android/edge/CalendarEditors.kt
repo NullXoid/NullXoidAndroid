@@ -145,18 +145,28 @@ internal fun HabitEditor(ui: CalendarState,vault: VaultView,original: Habit) {
         CalendarChoice("Goal",h.goal.label,enabled){close->
             for(goal in HabitGoal.entries) TextButton({
                 val fresh=h.revision==0L && h.actions.map{it.label}==h.goal.defaults
-                h=h.copy(goal=goal,actions=if(fresh)goal.defaults.map{HabitAction(it)} else h.actions)
+                h=h.copy(goal=goal,actions=if(fresh)goal.defaults.map{HabitAction(it)} else if(goal!=h.goal)h.actions.map { it.copy(outcome=null) } else h.actions)
                 close()
             }){Text(goal.label)}
         }
         Row(verticalAlignment=Alignment.CenterVertically){
             Text("Button labels",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
             TextButton({
-                h=h.copy(actions=h.actions.mapIndexed { i,a->a.copy(label=h.goal.defaults[i],visible=true) })
+                h=h.copy(actions=h.actions.mapIndexed { i,a->a.copy(label=h.goal.defaults[i],visible=true,outcome=null) })
                 retain=emptySet()
             },enabled=enabled){Text("Use defaults")}
         }
         Text("Each button keeps its own count. Earlier entries keep their wording.",style=MaterialTheme.typography.bodySmall)
+        Text("The Climb · Assign a result to count new taps. Log only leaves progress unchanged. Past taps keep their original meaning.",style=MaterialTheme.typography.bodyMedium)
+        if(original.revision>0 && h.goal!=original.goal) Text("Each goal keeps a separate history. Returning to a goal resumes that climb.")
+        if(h.actions.map {it.label}==h.goal.defaults) TextButton({
+            val kinds=when(h.goal){
+                HabitGoal.MONITOR->List(3){Outcome.OBSERVE}
+                HabitGoal.BUILD->listOf(Outcome.WIN,Outcome.HOLD,Outcome.HOLD)
+                else->listOf(Outcome.WIN,Outcome.HOLD,Outcome.RESET)
+            }
+            h=h.copy(actions=h.actions.mapIndexed{i,a->a.copy(outcome=kinds[i].takeIf{a.visible})})
+        },enabled=enabled){Text("Suggest results for these buttons")}
         h.actions.forEachIndexed { i,a ->
             key(a.id){
                 PlannerCard {
@@ -169,13 +179,18 @@ internal fun HabitEditor(ui: CalendarState,vault: VaultView,original: Habit) {
                         },enabled=enabled){Text("Move up")}
                         TextButton({
                             val label=a.label.ifBlank { h.goal.defaults[i] }
-                            changeAction(i,a.copy(visible=!a.visible,label=label))
+                            changeAction(i,a.copy(visible=!a.visible,label=label,outcome=null))
                         },
                             enabled=enabled&&(!a.visible||h.actions.count{it.visible}>1)){Text(if(a.visible)"Hide" else "Show")}
                     }
                     PrivateField("Label "+(i+1),a.label,false,enabled&&a.visible,192,1) {
                         retain=retain-a.id
-                        changeAction(i,a.copy(label=it))
+                        changeAction(i,a.copy(label=it,outcome=null))
+                    }
+                    if(a.visible)CalendarChoice("Climb result",a.outcome?.label ?: "Log only",enabled){close->
+                        TextButton({changeAction(i,a.copy(outcome=null));close()}){Text("Log only")}
+                        for(effect in Outcome.entries.filter {it.fits(h.goal)})
+                            TextButton({changeAction(i,a.copy(outcome=effect));close()}){Text(effect.label)}
                     }
                     if(changed(a))CalendarCheck("Same action · Keep count and links",a.id in retain,enabled){
                         retain=if(it)retain+a.id else retain-a.id

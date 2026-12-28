@@ -190,6 +190,9 @@ class VaultStore(val root: File) {
         cancellableRead(signal) { Planner(database()).activities(taskId, offset, signal) }
 
 
+    @Synchronized internal fun <T> climb(signal:CancellationSignal, read:ClimbData.()->T) =
+        cancellableRead(signal) { ClimbData(database(),signal,revision).read() }
+
     @Synchronized internal fun currentTimer() = Connections(database()).timer()
 
     @Synchronized internal fun calendarWeek(day: java.time.LocalDate, signal: CancellationSignal) =
@@ -197,7 +200,7 @@ class VaultStore(val root: File) {
 
     @Synchronized internal fun updateCalendar(operation: (Connections) -> Unit, commit: (() -> Unit) -> Unit) {
         val db = database()
-        fencedChatWrite(db,commit) { operation(Connections(db)) }
+        fencedChatWrite(db,commit) { operation(Connections(db,revision)) }
     }
 
     @Synchronized internal fun <T> readPlanning(signal: CancellationSignal, read: (PlanningData) -> T) =
@@ -931,6 +934,8 @@ class VaultStore(val root: File) {
                 // A restored snapshot may predate a revocation. Require fresh opt-in.
                 if (validation != null) {
                     memory.pause()
+                    // A restored note must be explicitly selected again for recovery.
+                    db.execSQL("UPDATE climb_notes SET again=0 WHERE again=1")
                     // A running segment cannot be timed across a backup restore.
                     val links=Connections(db)
                     links.timer()?.takeIf { it.running }?.let {
@@ -969,7 +974,7 @@ class VaultStore(val root: File) {
                     db.execSQL("UPDATE chats SET selected=1 WHERE number=(SELECT max(number) FROM chats)")
                     db.version = 3
                 }
-                3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 -> Unit
+                3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 -> Unit
                 else -> throw IOException("Unsupported vault schema")
             }
         }
@@ -1061,7 +1066,16 @@ class VaultStore(val root: File) {
             signal.throwIfCanceled()
             db.version = 15
         }
-        verifySchema(db,versionFourteen + cardSchema)
+        val versionFifteen=versionFourteen + cardSchema
+        if(db.version==15) tx(db) {
+            verifySchema(db,versionFifteen)
+            climbSchema.values.forEach { db.execSQL(it) }
+            verifySchema(db,versionFifteen + climbSchema)
+            signal.throwIfCanceled()
+            db.version=16
+        }
+        verifySchema(db,versionFifteen + climbSchema)
+        ClimbData(db,signal).validate()
         if (JournalIndex.needsRebuild(db, signal)) tx(db) {
             validateRecordLimits(db, signal)
             db.execSQL("DELETE FROM journal_order")

@@ -36,6 +36,8 @@ internal enum class SearchSource(val area: SearchArea, val columns: String, val 
     ROUTINE(SearchArea.CALENDAR,"r.title,r.steps,r.first_day,r.paused","routines r"),
     HABIT(SearchArea.CALENDAR,"r.title,r.goal","habits r"),
     ACTION(SearchArea.CALENDAR,"r.label,h.title","habit_actions r JOIN habits h ON h.id=r.habit"),
+    REFLECTION(SearchArea.CALENDAR,"r.tap,r.body,r.revision,t.habit,t.goal,t.day,h.title",
+        "climb_notes r JOIN habit_taps t ON t.id=r.tap JOIN habits h ON h.id=t.habit"),
     TAP(SearchArea.CALENDAR,"r.label,h.title,r.day,r.goal","habit_taps r JOIN habits h ON h.id=r.habit"),
     TIMER(SearchArea.CALENDAR,"r.title,r.day","session_timer r");
 
@@ -82,6 +84,8 @@ internal enum class SearchSource(val area: SearchArea, val columns: String, val 
                 if (c.getInt(4)==1) "Paused routine" else "Routine",text(2),day(3).toString())
             HABIT -> SearchRecord(Destination.Calendar(LocalDate.now(),2),text(1),"Habit",words(2))
             ACTION -> SearchRecord(Destination.Calendar(LocalDate.now(),2),text(1),"Habit action",text(2))
+            REFLECTION -> SearchRecord(Destination.Calendar(day(6),2,climb=ClimbTarget(text(4),HabitGoal.valueOf(text(5)),text(1),c.getLong(3))),
+                text(7),"Climb reflection · "+day(6),text(2))
             TAP -> SearchRecord(Destination.Calendar(day(3),2),text(1),"Check-in · "+day(3),text(2),words(4))
             TIMER -> SearchRecord(Destination.Calendar(day(2),1),text(1),"Timer · "+day(2))
         }

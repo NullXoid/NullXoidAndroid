@@ -538,9 +538,13 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
 
     internal fun calendarWrite(notice: String, after: () -> Unit = {}, operation: (Connections) -> Unit) {
         val ticket = epoch
+        val covered=calendarCover()
+        val zone=java.time.ZoneId.systemDefault()
+        val today=java.time.LocalDate.now(zone)
         change(notice, after) {
             store.updateCalendar(operation) { commit ->
-                synchronized(gate) { check(ticket == epoch && authorized); commit() }
+                check(covered==calendarCover() && zone==java.time.ZoneId.systemDefault() && today==java.time.LocalDate.now())
+                synchronized(gate) { check(visible && ticket == epoch && authorized); commit() }
             }
         }
     }

@@ -122,7 +122,10 @@ internal fun SessionConnections(week: CalendarWeek,item: PlanItem,available: Lis
         }
     }
     if(existing!=null) Text("This reuses an earlier tap. The count stays the same.")
-    if(choice.newAction!=null) Text("Saving also records one habit entry.")
+    choice.newAction?.let { id ->
+        val effect=week.habits.flatMap{it.actions}.find{it.id==id}?.outcome
+        Text("Saving also records one habit entry."+(effect?.let{" "+it.label+"."} ?: ""))
+    }
     if(r!=null) PrivateField("Next time (optional)",item.cue,false,enabled,512,1){update(item.copy(cue=it))}
 }
 
@@ -246,14 +249,22 @@ internal fun LazyListScope.habitList(ui: CalendarState,week: CalendarWeek,enable
             h.actions.filter{it.visible}.forEach { action ->
                 FilledTonalButton({
                     val id=calendarId()
-                    ui.controller.calendarWrite("Habit entry recorded."){it.tap(action.id,day,id=id)}
+                    ui.controller.calendarWrite("Habit entry recorded."){it.climb.checkAction(h,action);it.tap(action.id,day,id=id)}
                 },Modifier.fillMaxWidth().heightIn(min=52.dp),enabled=enabled && !future) {
-                    Text("＋ "+action.label,Modifier.weight(1f))
+                    Column(Modifier.weight(1f)){
+                        Text("＋ "+action.label)
+                        action.outcome?.let{Text(it.label,style=MaterialTheme.typography.labelSmall)}
+                    }
                     Text(events.count{it.action==action.id}.toString())
                 }
             }
             week.routines.filter { r -> h.actions.any{it.id==r.action} }.forEach{ r ->
                 TextButton({ui.tab=1}){Text("Routine · "+r.title+"  ›")}
+            }
+            FilledTonalButton({ui.visit.climb=ClimbTarget(h.id,h.goal)},Modifier.fillMaxWidth(),enabled=enabled) {
+                LineIcon(Glyph.STAR)
+                Spacer(Modifier.width(8.dp))
+                Text("The Climb")
             }
             val count=week.events.count {it.habit==h.id}
             TextButton({ui.historyHabit=h.id},enabled=enabled) { Text("History · $count this week  ›") }
@@ -263,7 +274,12 @@ internal fun LazyListScope.habitList(ui: CalendarState,week: CalendarWeek,enable
                     TextButton({ui.observing=last},Modifier.weight(1f),enabled=enabled) {
                         Text(if(last.activity==null)"Link to activity" else "View link")
                     }
-                    TextButton({ui.controller.calendarWrite("Last tap undone."){it.removeTap(last)}},enabled=enabled){Text("Undo last")}
+                    var undo by remember(last.id){mutableStateOf(false)}
+                    TextButton({undo=true},enabled=enabled){Text("Undo last")}
+                    if(undo)ConfirmCalendar("Remove this tap and its reflection? Progress and milestone links may change. Journal stars stay saved.","Undo",{undo=false}){
+                        undo=false
+                        ui.controller.calendarWrite("Last tap undone."){it.removeTap(last)}
+                    }
                 }
             }
         }

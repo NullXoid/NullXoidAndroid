@@ -11,6 +11,7 @@ prior_build=$3
 case "$prior_build" in
   18) prior_digest=78875a55fc3940838c337aa1929792c52e3a89fd45b048d49e52e75e6e84a24e ;;
   19) prior_digest=a4c404363288697858dca15509e58ad69e98746c3c10cd0881c5b98ec7bfba25 ;;
+  22) prior_digest=a9e35584ef1ce059797bb40c60aa41ca7d52dbc6c9cb9c583467c64d2d47b6be ;;
   *) echo "Unexpected baseline version" >&2; exit 2 ;;
 esac
 [[ "$(sha256sum "$previous" | cut -d' ' -f1)" == "$prior_digest" ]]
@@ -35,5 +36,5 @@ adb install "$previous"
 uid_before=$(read_identity)
 [[ "$uid_before" =~ ^package:com\.nullxoid\.android\.edge[[:space:]]uid:[0-9]+$ && "$(read_version)" == "$prior_build" ]]
 adb install -r "$candidate"
-[[ "$(read_identity)" == "$uid_before" && "$(read_version)" == 23 ]]
-echo "PASS Android package manager: owner-signed build $prior_build updated in place to 0.9.0 and retained its UID (version code $(read_version))." | tee -a "$GITHUB_STEP_SUMMARY"
+[[ "$(read_identity)" == "$uid_before" && "$(read_version)" == 24 ]]
+echo "PASS Android package manager: owner-signed build $prior_build updated in place to 0.10.0 and retained its UID (version code $(read_version))." | tee -a "$GITHUB_STEP_SUMMARY"

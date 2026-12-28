@@ -6,7 +6,8 @@ import net.zetetic.database.sqlcipher.SQLiteDatabase
 import java.time.LocalDate
 
 /** Run writes only in VaultStore's single, revocable transaction. */
-internal class Connections(private val db: SQLiteDatabase) {
+internal class Connections(private val db: SQLiteDatabase, version:Long=0) {
+    val climb=ClimbData(db,CancellationSignal(),version)
     private fun exec(sql: String, vararg values: Any?) = db.execSQL(sql,arrayOf<Any?>(*values))
     private fun rows(sql: String, vararg args: String) = db.rawQuery(sql,arrayOf(*args))
     private fun count(sql: String, vararg args: String) = rows(sql,*args).use { c ->
@@ -19,11 +20,12 @@ internal class Connections(private val db: SQLiteDatabase) {
     }
     private fun Cursor.parent(i: Int) = if (isNull(i)) null else taskRefAt(i)
     private fun definitions(signal: CancellationSignal): Pair<List<Routine>,List<Habit>> {
+        val effects=climb.rules()
         val actions=mutableMapOf<String,MutableList<HabitAction>>()
         db.rawQuery("SELECT habit,label,visible,id FROM habit_actions ORDER BY position LIMIT 192",
             emptyArray<String>(),signal).use { c ->
             while (c.moveToNext()) actions.getOrPut(c.getString(0)){mutableListOf()}.add(
-                HabitAction(c.getString(1),c.getInt(2)==1,c.getString(3)))
+                HabitAction(c.getString(1),c.getInt(2)==1,c.getString(3),effects[c.getString(3)]))
         }
         val habits=mutableListOf<Habit>()
         db.rawQuery("SELECT title,goal,id,revision FROM habits ORDER BY rowid DESC LIMIT 64",emptyArray<String>(),signal).use { c ->
@@ -157,6 +159,7 @@ internal class Connections(private val db: SQLiteDatabase) {
         db.delete("habit_actions","habit=?",arrayOf(h.id))
         h.actions.forEachIndexed { i,a -> exec("INSERT INTO habit_actions VALUES(?,?,?,?,?)",
             a.id,h.id,a.label,flag(a.visible),i) }
+        climb.configure(h)
         for((r,action) in saved) if(h.actions.any{it.id==action && it.visible})
             exec("UPDATE routines SET suggestion=? WHERE id=?",action,r)
     }
@@ -171,9 +174,10 @@ internal class Connections(private val db: SQLiteDatabase) {
             WHERE a.id=? AND a.visible=1""",id,day.toEpochDay(),if(day==LocalDate.now()) System.currentTimeMillis() else 0L,
             activity,flag(activity!=null),action)
         checkChanged()
+        climb.record(id)
     }
     fun removeTap(event: HabitTap) {
-        check(db.delete("habit_taps","id=?",arrayOf(event.id))==1)
+        climb.remove(event.id,event.habit,event.day)
     }
     fun link(event: HabitTap, activity: String?) {
         if(activity!=null) check(count("""SELECT count(*) FROM plans WHERE id=? AND task=0 AND done=1
@@ -193,7 +197,9 @@ internal class Connections(private val db: SQLiteDatabase) {
         if(!p.done) exec("UPDATE habit_taps SET activity=NULL,from_session=0 WHERE activity=?",p.id)
         else {
             val day=p.day.toEpochDay()
+            val moved=climb.moving(p.id,day)
             exec("UPDATE habit_taps SET day=?,stamp=0 WHERE activity=? AND from_session=1 AND day<>?",day,p.id,day)
+            climb.moved(moved,day)
             exec("UPDATE habit_taps SET activity=NULL WHERE activity=? AND from_session=0 AND day NOT IN (?,?)",
                 p.id,day,p.lastTapDay.toEpochDay())
             check(count("SELECT count(*) FROM habit_taps WHERE day=?",day.toString())<=256)

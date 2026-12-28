@@ -61,7 +61,7 @@ internal class ScreenChatProbe(val empty: () -> Boolean, val ready: () -> Boolea
                                val refresh:()->Unit, val verifyOrganization:()->Unit, val capture:(EdgeActivity,String)->Unit)
 
 /** Exercise the real activity lifecycle, controller and Android credential UI on an English test AVD. */
-internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String, chat: ScreenChatProbe? = null, fieldOnly: Boolean = false, continuity: Boolean = false) {
+internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String, chat: ScreenChatProbe? = null, fieldOnly: Boolean = false, continuity: Boolean = false, climb:Boolean=false) {
     val instrument = InstrumentationRegistry.getInstrumentation()
     val ui = instrument.uiAutomation
     ui.serviceInfo = requireNotNull(ui.serviceInfo).apply {
@@ -105,6 +105,57 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             controller.state.value.step == BackupStep.NONE && !controller.state.value.busy
         }
         await("first screen is Calendar") { rendered.pane("Calendar")!=null && rendered.visible("Routines") }
+        if(climb){
+            val today=java.time.LocalDate.now()
+            val habit=Habit("Late-night scrolling",HabitGoal.STOP,listOf(
+                HabitAction("I resisted",outcome=Outcome.WIN),HabitAction("I caught myself",outcome=Outcome.HOLD),
+                HabitAction("I slipped",outcome=Outcome.RESET)))
+            val series=ClimbTarget(habit.id,habit.goal)
+            val quote="Leaving my phone across the room made it easier to fall asleep."
+            screenRead(controller){db->
+                db.updateCalendar({c->
+                    c.saveHabit(habit)
+                    for(i in 1..48)c.tap(habit.actions[if(i==18)2 else 0].id,today.minusDays(49L-i),id="x"+i)
+                }){it()}
+                val view=db.climb(android.os.CancellationSignal()){read(series.copy(tap="x7"))}
+                db.updateCalendar({it.climb.saveNote(view,quote,true)}){it()}
+            }
+            instrument.runOnMainSync {
+                controller.setTimeout(300)
+                controller.calendarWrite("Ready") {}
+            }
+            fun tap(name:String)=await("climb tap "+name){rendered.click(name) || run{rendered.scrollSettings();false}}
+            fun capture(name:String){
+                ui.waitForIdle(300,1500)
+                SystemClock.sleep(800)
+                captureSyntheticScreen(activity,name)
+            }
+            await("climb seed"){!controller.state.value.busy && rendered.click("Habits")}
+            tap("The Climb")
+            await("day 30"){rendered.visible("Day 30") && rendered.exactLabel("47")}
+            capture("climb")
+            tap("I slipped")
+            await("recovery"){rendered.visible(quote)}
+            capture("recovery")
+            tap("Open note")
+            await("saved note"){rendered.visible("Edit reflection")}
+            capture("reflection")
+            tap("Ask once")
+            await("no inference"){rendered.visible("Load a model")}
+            tap("Close answer")
+            await("return to reflection"){rendered.visible("Edit reflection")}
+            tap("Close")
+            await("back to climb"){rendered.visible(quote)}
+            tap("Stop showing this")
+            await("opt out"){rendered.visible("Reflection kept private.") && rendered.excludes(quote)}
+            tap("Close")
+            await("habits restored"){rendered.visible("Habits")}
+            tap("Lock vault")
+            await("no private climb"){rendered.lockPanel(entry,draft) && rendered.excludes(quote,habit.title)}
+            unlock(false)
+            await("calendar after climb"){rendered.visible("Routines") && rendered.excludes(quote,habit.title)}
+            return
+        }
         if(continuity) {
             val day=java.time.LocalDate.now()
             val tomorrow=day.plusDays(1)

@@ -46,7 +46,7 @@ final class PrivateTurnChecks {
         public void finished(boolean completed) { completions.add(completed); }
     }
 
-    private static final class Native implements InferenceSession.Engine, InferenceSession.Turn {
+    static final class Native implements InferenceSession.Engine, InferenceSession.Turn {
         InferenceSession.Output output;
         final List<String> prompts = new ArrayList<>();
         int cancels;
@@ -68,7 +68,7 @@ final class PrivateTurnChecks {
         public void cancel() { cancels++; }
     }
 
-    private static final class Runtime implements AutoCloseable {
+    static final class Runtime implements AutoCloseable {
         final ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor();
         final ArrayDeque<Runnable> queue = new ArrayDeque<>();
         final Native nativeApi = new Native();

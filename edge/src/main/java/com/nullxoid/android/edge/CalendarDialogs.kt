@@ -139,9 +139,10 @@ private fun TapSheet(ui: CalendarState,week: CalendarWeek,vault: VaultView,tap: 
             }
         }
         TextButton({ui.observing=null;ui.day=tap.day;ui.tab=2}){Text("Open Habits")}
+        TextButton({ui.observing=null;ui.visit.climb=ClimbTarget(tap.habit,HabitGoal.valueOf(tap.goal),tap.id)},enabled=enabled){Text("Reflection and progress")}
         TextButton({remove=true},enabled=enabled){Text("Remove habit entry")}
     }
-    if(remove)ConfirmCalendar("Remove only this habit entry?","Remove",{remove=false}){
+    if(remove)ConfirmCalendar("Remove this tap and its reflection? Progress and milestone links may change. Journal stars stay saved.","Remove",{remove=false}){
         remove=false
         ui.controller.calendarWrite("Habit entry removed.",{ui.observing=null}){it.removeTap(tap)}
     }

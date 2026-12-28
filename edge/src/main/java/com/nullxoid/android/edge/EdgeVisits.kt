@@ -1,14 +1,16 @@
 package com.nullxoid.android.edge
 
 import androidx.compose.runtime.*
+import com.nullxoid.android.edge.vault.ClimbTarget
 import com.nullxoid.android.edge.vault.CardAnchor
 import com.nullxoid.android.edge.vault.PlanTarget
 import java.time.LocalDate
 
 /** References and positions only. Never keep a private composition or persist a navigation bundle. */
 internal class CalendarVisit(
-    var day: LocalDate = LocalDate.now(), var tab: Int = 0, var target: PlanTarget? = null
+    var day: LocalDate = LocalDate.now(), var tab: Int = 0, var target: PlanTarget? = null, initialClimb:ClimbTarget?=null
 ) {
+    var climb by mutableStateOf(initialClimb)
     var timeline by mutableStateOf(true)
     var collapsed by mutableStateOf(true)
     var expanded by mutableStateOf<String?>(null)

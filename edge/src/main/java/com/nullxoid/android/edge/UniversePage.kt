@@ -166,12 +166,16 @@ internal fun UniversePage(controller: VaultController,vault: VaultView,visit: Un
 @Composable
 private fun MilestoneDetail(controller: VaultController,point: SkyPoint,format: DateTimeFormatter,
                             version: Long,open: (String?)->Unit) {
+    var climb by remember(point,version) { mutableStateOf<Destination.Calendar?>(null) }
+    val route=LocalClimbRoute.current
     var description by remember(point,version) { mutableStateOf<String?>(null) }
     var missing by remember(point,version) { mutableStateOf(false) }
     LaunchedEffect(point,version) {
         try {
             description=controller.queryJournal { milestone(point) }
             missing=description==null
+            if(!missing && !controller.app.getSharedPreferences("appearance",0).getBoolean("coverCalendar",false))
+                climb=controller.readForScreen { store,signal -> store.climb(signal){ destination(point) } }
         } catch(stop: CancellationException) { throw stop }
         catch(_: Exception) { missing=true }
     }
@@ -184,6 +188,7 @@ private fun MilestoneDetail(controller: VaultController,point: SkyPoint,format: 
             Text(point.day.format(format),color=MaterialTheme.colorScheme.primary)
             if(!description.isNullOrBlank()) Text(description.orEmpty())
             Button({ open(point.cursor.entry) },Modifier.fillMaxWidth()) { Text("Open journal entry") }
+            climb?.let { target -> OutlinedButton({route(target)},Modifier.fillMaxWidth()){Text("View climb")} }
             Text("Opening the source leaves its sharing settings unchanged.",style=MaterialTheme.typography.bodySmall)
         }
     }

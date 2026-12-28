@@ -12,7 +12,7 @@ internal data class PlanTarget(val id: String, val revision: Long)
 internal sealed interface Destination {
     class Entry(val id: String?): Destination
     class Conversation(val id: String, val number: Long, val sequence: Long?): Destination
-    class Calendar(val day: LocalDate, val tab: Int = 0, val plan: PlanTarget? = null): Destination
+    class Calendar(val day: LocalDate, val tab: Int = 0, val plan: PlanTarget? = null,val climb:ClimbTarget?=null): Destination
     class Memory(val id: String): Destination
 }
 

@@ -158,7 +158,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     }
     fun visitCalendar(target: Destination.Calendar, timer: Boolean=false) {
         follow(EdgePage.CALENDAR)
-        visits.calendar=CalendarVisit(target.day,target.tab,target.plan)
+        visits.calendar=CalendarVisit(target.day,target.tab,target.plan,target.climb)
         showTimer=timer
     }
     fun goBack() {
@@ -185,9 +185,9 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     } }
     val openVault: () -> Unit = { follow(EdgePage.SETTINGS) }
     val documents = rememberVaultDocuments(edge.vault, openVault)
-    fun edit(id: String?, from: EdgePage, cards: CardAnchor?=null) {
+    fun edit(id: String?, from: EdgePage, cards: CardAnchor?=null, linkedStar:String?=null) {
         val star=if(from==EdgePage.JOURNAL && id!=null) browsing.universe?.takeIf { it.detail }?.selected else null
-        val wanted = EditRequest(id, from, star, cards)
+        val wanted = EditRequest(id, from, linkedStar ?: star, cards)
         if (vault.dirty && vault.draft.id != id) deferred = wanted else request = wanted
     }
     fun closeEditor() {
@@ -261,7 +261,8 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
             },
             memory={ id -> follow(EdgePage.MEMORY); memoryMatch=id })
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalCards provides { connections=it }) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalCards provides { connections=it },
+        LocalClimbRoute provides { visitCalendar(it) }, LocalClimbEntry provides { linked -> edit(linked?.entry,EdgePage.CALENDAR,linkedStar=linked?.id) }) {
     EdgeNavigation(pager, utility, choose, {
         if (utility==null && pager.currentPage==EdgePage.JOURNAL.ordinal && editor) closeEditor() else goBack()
     }, visits, vault.epoch, open, edge.vault::lock, status, milestone) { page ->

@@ -17,14 +17,14 @@ internal enum class HabitGoal(val label: String, val defaults: List<String>) {
     REDUCE("Reduce", listOf("I chose an alternative", "I delayed it", "I did it")),
     STOP("Stop", listOf("I resisted the urge", "I caught myself doing it", "I did it"))
 }
-internal data class HabitAction(val label: String, val visible: Boolean = true, val id: String = calendarId())
+internal data class HabitAction(val label: String, val visible: Boolean = true, val id: String = calendarId(), val outcome:Outcome? = null)
 internal data class Habit(val title: String = "", val goal: HabitGoal = HabitGoal.BUILD,
     val actions: List<HabitAction> = goal.defaults.map { HabitAction(it) }, val id: String = calendarId(),
     val revision: Long = 0) {
     fun valid(): Boolean {
         val shown = actions.filter { it.visible }
         return title.isNotBlank() && title.safeCalendarText(256) && actions.size == 3 && shown.isNotEmpty() &&
-            actions.distinctBy { it.id }.size == 3 && actions.all { it.label.isNotBlank() && it.label.safeCalendarText(192) } &&
+            actions.distinctBy { it.id }.size == 3 && actions.all { (it.outcome==null || (it.visible && it.outcome.fits(goal))) && it.label.isNotBlank() && it.label.safeCalendarText(192) } &&
             shown.distinctBy { it.label.trim().lowercase() }.size == shown.size
     }
 }

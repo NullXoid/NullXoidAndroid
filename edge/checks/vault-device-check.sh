@@ -393,7 +393,7 @@ upgrade_check() {
   local model_probe=no_backup/models/update-continuity.fixture
   local prepare=prepareArchive recover=recoverAfterFreshInstall reopen=reopenRestoredAfterProcessDeath
   if [[ "${EDGE_VAULT_BASE_VERSION:-2}" == 12 ]]; then
-    [[ "$("$analyzer" manifest version-code "$old_app")" == 19 && "$("$analyzer" manifest version-code "$app_apk")" == 23 ]] || return 1
+    [[ "$("$analyzer" manifest version-code "$old_app")" == 19 && "$("$analyzer" manifest version-code "$app_apk")" == 24 ]] || return 1
     prepare=prepareSchema12Archive
     recover=recoverSchema12AfterFreshInstall
     reopen=reopenRestoredSchema12AfterProcessDeath
@@ -458,7 +458,7 @@ fi
 if [[ "$suite" == browsing ]]; then
   install_pair
   checks=com.nullxoid.android.edge.vault.JournalBrowsingChecks
-  for test in chatDeletionAndEmptyTurns repeatedRequestsAndMissingEvidence longChatAndJournal memoryPrototype organizationLifecycle organizationRecovery memoryLifecycle memoryRecovery privatePlanningAndRecall linkedActivityProgress connectedPlanner overnightAndScheduleEdits fieldVoiceAndTimer reviewedPlanning reviewedMove universePagingAndSources connectedCardLifecycle vaultWideSearch searchAtScale largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
+  for test in chatDeletionAndEmptyTurns repeatedRequestsAndMissingEvidence longChatAndJournal memoryPrototype organizationLifecycle organizationRecovery memoryLifecycle memoryRecovery privatePlanningAndRecall linkedActivityProgress connectedPlanner overnightAndScheduleEdits fieldVoiceAndTimer reviewedPlanning reviewedMove climbLifecycle universePagingAndSources connectedCardLifecycle vaultWideSearch searchAtScale largeEncryptedJournal largeJournalRecovery cancellationAndIndexes capacityPreservesDraft; do
     independent_check "$test"
   done
   [[ ${#failures[@]} == 0 ]]

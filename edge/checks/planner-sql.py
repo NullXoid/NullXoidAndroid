@@ -118,6 +118,27 @@ with tempfile.TemporaryDirectory() as folder:
     stmts+=additions
     print('PASS schema 14 → 15 rollback, preservation, no implicit links and independent plan copies')
     assert all(stmt==db.execute("SELECT sql FROM sqlite_master WHERE name=?",(stmt.split()[2].split('(')[0],)).fetchone()[0] for stmt in stmts)
+    climb=[a or b for a,b in re.findall(r'"""(CREATE .*?)"""|"(CREATE [^"\n]*)"',source('ClimbSchema'),re.S)]
+    assert len(climb)==6
+    for commit in (False,True):
+        db.execute('BEGIN')
+        for statement in climb: db.execute(statement)
+        db.execute('PRAGMA user_version=16')
+        if commit: db.commit()
+        else: db.rollback()
+        db.close()
+        db=openDb()
+        assert db.execute('PRAGMA user_version').fetchone()==((16 if commit else 15),)
+        assert records(db,tables)==original
+        assert not list(db.execute('PRAGMA foreign_key_check'))
+        for statement in climb:
+            name=statement.split()[2].split('(')[0]
+            row=db.execute("SELECT sql FROM sqlite_master WHERE name=?",(name,)).fetchone()
+            assert row==((statement,) if commit else None)
+            if commit and statement.startswith('CREATE TABLE'):
+                assert not db.execute('SELECT 1 FROM '+name).fetchone()
+    stmts+=climb
+    print('PASS schema 15 → 16 rollback, preservation, reopen and no inferred habit outcomes')
     raw=re.findall('"""(.*?)"""|"([^"\n]*)"',pl+'\n'+co,re.S)
     queries=[expand(l or s) for l,s in raw if (l or s).startswith(('SELECT ','$PLAN_COLUMNS','INSERT ','DELETE FROM ','UPDATE '))]
     for q in queries:
