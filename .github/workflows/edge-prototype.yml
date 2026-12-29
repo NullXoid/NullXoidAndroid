@@ -1,7 +1,7 @@
 name: Verify Edge milestones
 on:
   push:
-    branches: [codex/edge-runtime-prototype, codex/edge-060-thought-organization, codex/edge-070-planner-preview, codex/edge-080-connected-planning, codex/edge-0100-the-climb, codex/edge-0101-climb-refinements]
+    branches: [codex/edge-runtime-prototype, codex/edge-060-thought-organization, codex/edge-070-planner-preview, codex/edge-080-connected-planning, codex/edge-0100-the-climb, codex/edge-0101-climb-refinements, codex/edge-0110-architecture]
     paths:
       - 'edge/**'
       - 'app/src/main/java/com/nullxoid/android/ui/theme/**'
@@ -21,7 +21,8 @@ jobs:
        ((github.ref == 'refs/heads/codex/edge-060-thought-organization' ||
          github.ref == 'refs/heads/codex/edge-080-connected-planning' ||
          github.ref == 'refs/heads/codex/edge-0100-the-climb' ||
-         github.ref == 'refs/heads/codex/edge-0101-climb-refinements') &&
+         github.ref == 'refs/heads/codex/edge-0101-climb-refinements' ||
+         github.ref == 'refs/heads/codex/edge-0110-architecture') &&
         github.event_name == 'push' && github.event.created == true))
     runs-on: ubuntu-latest
     outputs:
@@ -156,6 +157,8 @@ jobs:
             run: '52035802741'
           - prior: 24
             run: '52401792892'
+          - prior: 25
+            run: '52420064959'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
