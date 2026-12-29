@@ -4,7 +4,7 @@
 
 ## What the current code actually does
 
-Paths below are relative to [the Edge package](../../../edge/src/main/java/com/nullxoid/android/edge). These findings are from build 25. The proposed types below do not yet exist in Kotlin.
+Paths below are relative to [the Edge package](../../../edge/src/main/java/com/nullxoid/android/edge). These findings are from build 25. The [build 26 implementation](../../../edge/NAVIGATION.md) uses the existing EdgeVisits as the single route owner. The following proposal records the design stage.
 
 | Current owner | Observed behavior | Change in 0.11.0 |
 | --- | --- | --- |

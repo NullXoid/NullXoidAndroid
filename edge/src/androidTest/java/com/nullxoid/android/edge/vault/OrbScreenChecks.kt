@@ -72,8 +72,8 @@ internal fun checkControlledTurns(activity: EdgeActivity, vault: VaultController
                     CompositionLocalProvider(LocalConfiguration provides compactConfig) {
                         JournalTheme(prefs) {
                             NavigationFeedback(protection.epoch, open, prefs) { flash ->
-                                EdgeNavigation(rememberPagerState(initialPage = 1) { 2 }, null, {}, {},
-                                    androidx.compose.runtime.remember { com.nullxoid.android.edge.EdgeVisits() }, protection.epoch, open, vault::lock,
+                                EdgeNavigation({}, {},
+                                    androidx.compose.runtime.remember { com.nullxoid.android.edge.EdgeVisits().apply { root(EdgePage.DISCUSS) } }, protection.epoch, open, vault::lock,
                                     orbState(open, state.phase, state.stopped, false), flash) { page ->
                                     if (open && page == EdgePage.DISCUSS) {
                                         PrivateChatPanel(chat, vault, state.phase, {}, {}, {})

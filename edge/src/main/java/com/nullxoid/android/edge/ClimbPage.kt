@@ -22,7 +22,7 @@ private fun LocalDate.label()=format(DateTimeFormatter.ofLocalizedDate(FormatSty
 
 @Composable
 internal fun ClimbPage(ui:CalendarState,vault:VaultView,week:CalendarWeek,target:ClimbTarget,
-                       today:LocalDate,enabled:Boolean) {
+                       today:LocalDate,enabled:Boolean,canResume:Boolean) {
     val h=week.habits.find{it.id==target.habit}
     val controller=ui.controller
     val visit=ui.visit
@@ -91,6 +91,7 @@ internal fun ClimbPage(ui:CalendarState,vault:VaultView,week:CalendarWeek,target
     }
     var folded by remember{mutableStateOf(false)}
     var confirm by remember(view){mutableStateOf<ClimbRow?>(null)}
+    Returnable(ReturnArea.HABITS,canResume && !cover && confirm==null && event==null)
     val archive=target.goal!=h.goal
     val canLog=enabled && day<=today && !archive
     val monitor=target.goal==HabitGoal.MONITOR

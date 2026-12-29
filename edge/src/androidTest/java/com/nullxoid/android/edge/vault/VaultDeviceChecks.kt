@@ -734,6 +734,12 @@ class VaultDeviceChecks {
         verifyPromptAndLock(context,File(transfer,"credential"),"Unused note","Fictional draft",climb=true)
     }
 
+    @Test fun navigationScreens() {
+        check(context.packageName=="com.nullxoid.android.edge.testbuild")
+        check(android.os.Build.SUPPORTED_ABIS.first()=="x86_64")
+        verifyPromptAndLock(context,File(transfer,"credential"),"Unused note","Fictional draft",navigation=true)
+    }
+
     @Test fun continuityAndUniverse() {
         check(context.packageName=="com.nullxoid.android.edge.testbuild")
         check(android.os.Build.SUPPORTED_ABIS.first()=="x86_64")

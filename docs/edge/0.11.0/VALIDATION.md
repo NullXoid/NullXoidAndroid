@@ -1,6 +1,6 @@
 # Implementation sequence and acceptance · Edge 0.11.0
 
-This is a plan for future Kotlin work. [Results](RESULTS.md) identifies the design checks that have actually run.
+This is the original acceptance plan. See [Android implementation](../../../edge/NAVIGATION.md) for the native paths and [design results](RESULTS.md) for the separate prototype tests.
 
 ## 1. Establish a deterministic path
 

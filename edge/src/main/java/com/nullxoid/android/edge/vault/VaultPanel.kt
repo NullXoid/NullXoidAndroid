@@ -125,7 +125,7 @@ internal fun VaultPanel(
                     }
                     if (create) Text("Keep an encrypted backup and its recovery key to move your vault to another phone.",
                         style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton(onClick = documents.restore) { Text("Restore encrypted backup") }
+                    OutlinedButton(onClick = documents.restore, modifier = Modifier.fillMaxWidth()) { Text("Restore encrypted backup") }
                 }
             }
         }

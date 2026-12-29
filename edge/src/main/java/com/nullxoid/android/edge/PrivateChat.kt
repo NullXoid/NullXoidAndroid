@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 internal enum class ChatPhase { IDLE, LOADING, SENDING, GENERATING, SAVING }
 
 internal fun VaultView.allowsChat() =
-    phase == VaultPhase.OPEN && step == BackupStep.NONE && !needsRecoveryChoice
+    phase == VaultPhase.OPEN && step == BackupStep.NONE && !needsRecoveryChoice && offer==null
 
 internal data class ChatView(
     val page: ChatPage? = null,

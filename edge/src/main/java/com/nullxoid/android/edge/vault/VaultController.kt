@@ -77,6 +77,7 @@ internal data class VaultView(
     val needsRecoveryChoice: Boolean = false,
     val message: String = "",
     val timeout: Int = 60,
+    val offer: ReturnOffer? = null,
 ) {
     val dirty: Boolean get() = original?.takeIf { it.id == draft.id }.let { draft.body != it?.body.orEmpty() || draft.title != it?.title.orEmpty() }
 }
@@ -103,6 +104,51 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     @Volatile private var authorized = false
     private val planning = MutableStateFlow<PlanningSession?>(null)
     internal val activePlanning = planning.asStateFlow()
+    private val returns=ReturnWindow()
+    private val expireOffer=Runnable {
+        val now=SystemClock.elapsedRealtime()
+        returns.expire(now)
+        states.value.offer?.let { if(now>=it.expires)states.value=states.value.copy(offer=null) }
+    }
+    internal var offerReturn:Boolean
+        get()=prefs.getBoolean("offer-section",false)
+        set(value) {
+            prefs.edit().putBoolean("offer-section",value).apply()
+            if(!value)forgetReturn()
+        }
+
+    internal fun attachTask(task:Int) { if(returns.task(task))forgetReturn() }
+    internal fun forgetReturn() {
+        main.removeCallbacks(expireOffer)
+        returns.clear()
+        if(states.value.offer!=null)states.value=states.value.copy(offer=null)
+    }
+    internal fun registerSection(ticket:Long,key:Any,area:ReturnArea) {
+        if(live(ticket) && authorized && isOpen.value && states.value.offer==null)returns.surface(key,area)
+    }
+    internal fun detachSection(key:Any) = returns.detach(key)
+
+    private fun interrupted() {
+        val v=states.value
+        returns.interrupt(SystemClock.elapsedRealtime(),offerReturn,calendarCover(),isOpen.value,
+            v.offer!=null || v.step!=BackupStep.NONE || v.needsRecoveryChoice || planning.value!=null ||
+            (isOpen.value && (v.busy || !v.draftSaved)) || picking!=null || selection!=null || transfer!=null)
+        scheduleExpiry(returns.deadline)
+    }
+
+    private fun scheduleExpiry(end:Long?) {
+        main.removeCallbacks(expireOffer)
+        if(end!=null)main.postDelayed(expireOffer,(end-SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+    }
+
+    internal fun decideReturn(offer:ReturnOffer,accept:Boolean):ReturnArea? {
+        val v=states.value
+        if(v.offer!==offer || !live(v.epoch) || !authorized || !isOpen.value || v.phase!=VaultPhase.OPEN ||
+            v.step!=BackupStep.NONE || v.needsRecoveryChoice)return null
+        forgetReturn()
+        return offer.area.takeIf { accept && offerReturn && offer.valid(SystemClock.elapsedRealtime(),calendarCover()) }
+    }
+
     private var existing = false
     private var deadline = 0L
     private val timer = Runnable { checkDeadline() }
@@ -132,10 +178,10 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
 
     fun foreground() {
         if (visible) return
-        if (deadline != 0L && SystemClock.elapsedRealtime() >= deadline) lock()
+        if (deadline != 0L && SystemClock.elapsedRealtime() >= deadline) autoLock()
         visible = true
         if (keyguard.isDeviceLocked || authorized && !keyguard.isDeviceSecure) {
-            if (auth == null) lock()
+            if (auth == null) { if(keyguard.isDeviceSecure) autoLock() else lock() }
             return
         }
         if (auth?.passed == true) { resumeAuthentication(); return }
@@ -155,6 +201,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
 
     fun background() {
         if (!visible) return
+        interrupted()
         synchronized(gate) { visible = false; epoch++ }
         planning.value?.let(::dismissPlanning)
         cancelReads()
@@ -165,7 +212,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         cancelTransfer()
         forgetBackup()
         if (authorized) {
-            if (timeout == 0) lock() else armTimer(timeout)
+            if (timeout == 0) autoLock() else armTimer(timeout)
         } else if (auth != null) {
             // The system credential prompt can temporarily cover the activity.
             armTimer(60)
@@ -175,9 +222,15 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     }
 
     fun screenOff() {
+        if(auth!=null || picking!=null || selection!=null)forgetReturn()
         picking = null
         selection = null
-        lock()
+        autoLock()
+    }
+
+    private fun autoLock() {
+        if(auth!=null)forgetReturn() else interrupted()
+        lockWithNotice("",automatic=true)
     }
 
     fun interacted() {
@@ -201,12 +254,13 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     private fun checkDeadline() {
         val remaining = deadline - SystemClock.elapsedRealtime()
         if (deadline == 0L) return
-        if (remaining > 0) main.postDelayed(timer, remaining) else lock()
+        if (remaining > 0) main.postDelayed(timer, remaining) else autoLock()
     }
 
     fun lock() = lockWithNotice("")
 
-    private fun lockWithNotice(notice: String) {
+    private fun lockWithNotice(notice: String, automatic:Boolean=false) {
+        if(!automatic)forgetReturn()
         synchronized(gate) { epoch++; authorized = false }
         planning.value?.let(::dismissPlanning)
         cancelReads()
@@ -253,6 +307,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     }
 
     private fun authenticate(activity: ComponentActivity, action: VaultPrompt, discard: () -> Unit = {}, ok: () -> Unit) {
+        if(action!=VaultPrompt.UNLOCK)forgetReturn()
         if (!visible || auth != null || activity.isFinishing || activity.isDestroyed) { discard(); return }
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
             BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -260,6 +315,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
             app.getSystemService(BiometricManager::class.java)?.canAuthenticate(authenticators) !=
             BiometricManager.BIOMETRIC_SUCCESS) {
             discard()
+            forgetReturn()
             message("Enable a secure screen lock on this phone, then try again.")
             return
         }
@@ -279,12 +335,13 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
                 override fun onAuthenticationError(code: Int, error: CharSequence) {
                     if (auth !== pending) return
                     auth = null
+                    forgetReturn()
                     pending.discard()
                     if (visible) message("Confirmation closed. Try again when you’re ready.")
                 }
             })
         } catch (_: Exception) {
-            if (auth === pending) { auth = null; pending.discard() }
+            if (auth === pending) { auth = null; forgetReturn(); pending.discard() }
             message("Device authentication is unavailable.")
         }
     }
@@ -348,10 +405,15 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         main.post {
             if (live(ticket)) {
                 existing = true
+                val offer=if(!authorized || !isOpen.value)returns.take(SystemClock.elapsedRealtime(),
+                    offerReturn && recoveryStep==BackupStep.NONE && !needsChoice && selection==null && picking==null,
+                    calendarCover()) else states.value.offer
+                // Handler delays pause during deep sleep. Rebase against elapsed time on each open.
+                scheduleExpiry(offer?.expires)
                 authorized = true
                 isOpen.value = true
                 states.value = emptyView(VaultPhase.OPEN).copy(original = original, draft = draft, journalVersion = ++journalVersion, step = recoveryStep,
-                    preferences = preferences, needsRecoveryChoice = needsChoice, message = notice)
+                    preferences = preferences, needsRecoveryChoice = needsChoice, message = notice, offer=offer)
                 interacted()
                 consumeSelection()
                 after()
@@ -370,7 +432,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
     }
 
     private fun failure(ticket: Long, text: String) {
-        main.post { if (live(ticket)) message(text) }
+        main.post { if (live(ticket)) { forgetReturn(); message(text) } }
     }
 
     private fun message(text: String) {
@@ -636,6 +698,7 @@ class VaultController(val app: Application, val onLock: () -> Unit) {
         if (states.value.busy || picking != null || kind == VaultPicker.EXPORT && !isOpen.value) return false
         forgetBackup()
         selection = null
+        forgetReturn()
         picking = kind
         return true
     }

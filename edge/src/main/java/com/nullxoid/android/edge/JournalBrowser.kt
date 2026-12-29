@@ -127,6 +127,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
     val zone = localZone()
     val sky=session.universe
     if(!searchPage && sky!=null) {
+        Returnable(com.nullxoid.android.edge.vault.ReturnArea.UNIVERSE)
         UniversePage(controller,v,sky,zone,{session.universe=null},open)
         return
     }
@@ -139,6 +140,7 @@ internal fun JournalBrowser(controller: VaultController, v: VaultView, session: 
     var menu by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf("") }
     var monthChoice by remember { mutableStateOf<YearMonth?>(null) }
+    Returnable(com.nullxoid.android.edge.vault.ReturnArea.JOURNAL,!searchPage && !menu && picker.isEmpty())
     var retries by remember { mutableIntStateOf(0) }
     var loadError by remember(q, v.journalVersion) { mutableStateOf(false) }
     var frame by remember(q, v.journalVersion, retries) { mutableStateOf<Frame?>(null) }

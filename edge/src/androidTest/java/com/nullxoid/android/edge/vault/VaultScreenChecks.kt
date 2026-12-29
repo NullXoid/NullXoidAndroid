@@ -61,7 +61,7 @@ internal class ScreenChatProbe(val empty: () -> Boolean, val ready: () -> Boolea
                                val refresh:()->Unit, val verifyOrganization:()->Unit, val capture:(EdgeActivity,String)->Unit)
 
 /** Exercise the real activity lifecycle, controller and Android credential UI on an English test AVD. */
-internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String, chat: ScreenChatProbe? = null, fieldOnly: Boolean = false, continuity: Boolean = false, climb:Boolean=false) {
+internal fun verifyPromptAndLock(context: Context, credential: File, entry: String, draft: String, chat: ScreenChatProbe? = null, fieldOnly: Boolean = false, continuity: Boolean = false, climb:Boolean=false, navigation:Boolean=false) {
     val instrument = InstrumentationRegistry.getInstrumentation()
     val ui = instrument.uiAutomation
     ui.serviceInfo = requireNotNull(ui.serviceInfo).apply {
@@ -97,7 +97,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             // the old Screens action while waiting for the unlocked controls to appear.
             await("visible unlocked vault") {
                 controller.unlocked.value && controller.state.value.phase == VaultPhase.OPEN &&
-                    activity.hasWindowFocus() && (chat == null || rendered.visible("Lock vault"))
+                    activity.hasWindowFocus() && (create || chat == null || rendered.visible("Lock vault"))
             }
         }
         if (climb) {
@@ -156,6 +156,14 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             tap("The Climb")
             await("day 30"){rendered.visible("Day 30") && rendered.exactLabel("47")}
             capture("climb")
+            instrument.runOnMainSync { controller.offerReturn=true; controller.background() }
+            await("no climb while hidden") { rendered.excludes(habit.title,quote) && !controller.unlocked.value }
+            instrument.runOnMainSync { controller.foreground() }
+            await("climb offers only Habits") { rendered.visible("Continue to Habits") && rendered.excludes(habit.title,quote) }
+            tap("Continue to Habits")
+            await("no detail reopened") { rendered.visible("New habit") && rendered.excludes("Day 30",quote) }
+            tap("The Climb")
+            await("climb reopened by owner") { rendered.visible("Day 30") }
             tap("I slipped")
             await("recovery"){rendered.visible(quote)}
             capture("recovery")
@@ -196,7 +204,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             await("calendar after climb"){rendered.visible("Routines") && rendered.excludes(quote,habit.title)}
             return
         }
-        if(continuity) {
+        if(continuity || navigation) {
             val day=java.time.LocalDate.now()
             val tomorrow=day.plusDays(1)
             val proof=PlanItem(day,"Print the proof","Keep the margin",start=600,end=645)
@@ -222,9 +230,31 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             }
             fun capture(name: String) {
                 ui.waitForIdle(300,1500)
+                SystemClock.sleep(320)
                 captureSyntheticScreen(activity,name)
             }
-            await("continuity seed") { !controller.state.value.busy && rendered.click("Search vault") }
+            if(navigation) {
+                check(!controller.offerReturn)
+                await("new calendar root") { rendered.selected("Calendar") && !rendered.visible("Back") &&
+                    !controller.state.value.busy && rendered.visible("Review day") }
+                capture("calendar")
+                rendered.dock("Discuss")
+                rendered.dock("Calendar")
+                await("pager does not own calendar") { !rendered.visible("Back") }
+                rendered.dock("Journal")
+                await("journal appears") { rendered.visible("New entry") }
+                capture("journal")
+                // The 48 dp fast-scroll lane intentionally owns contact there. Start inside the list.
+                swipe(ui,requireNotNull(rendered.taggedBounds("journal-list")),.92f,.58f,.06f,.58f,shortDrag=true)
+                await("one settled swipe to Discuss") { rendered.selected("Discuss") && rendered.fieldBounds("Message")!=null }
+                ui.waitForIdle(300,1500)
+                swipe(ui,requireNotNull(rendered.pane("Discuss")),.12f,.58f,.86f,.58f,shortDrag=true)
+                await("one settled swipe to Journal") { rendered.selected("Journal") && rendered.visible("New entry") }
+                rendered.openChooser()
+                await("one linear chooser") { rendered.taggedBounds("linear-menu")!=null }
+                capture("menu")
+                rendered.pick("Search")
+            } else await("continuity seed") { !controller.state.value.busy && rendered.click("Search vault") }
             await("search exact plan") { rendered.typeInto("Search your vault","proof") }
             await("found proof") { rendered.visible(proof.title) }
             rendered.submitSearch()
@@ -233,8 +263,80 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             tap("Open day")
             await("deep link opens exact row") { rendered.visible("Keep the margin") }
             tap("Back")
+            await("Back reached search pane") { rendered.pane("Search")!=null }
+            await("query restored") { rendered.fieldShows("proof") }
             await("return to original search") { rendered.fieldShows("proof") && rendered.visible(proof.title) }
             tap("Back")
+            if(navigation) {
+                await("actual search caller") { rendered.selected("Journal") && rendered.visible("New entry") }
+                key(ui,KeyEvent.KEYCODE_BACK)
+                await("system back to root") { rendered.selected("Calendar") && !rendered.visible("Back") }
+                rendered.choose("Settings")
+                tap("Offer to return after unlock")
+                await("preference enabled") { controller.offerReturn }
+                capture("return-settings")
+                rendered.dock("Calendar")
+                tap("Habits")
+                fun habits() {
+                    await("fresh Habits") { rendered.selected("Calendar") && rendered.visible("New habit") }
+                    ui.waitForIdle(350,1500)
+                }
+                habits()
+                // Exercise the same revocation path as ACTION_SCREEN_OFF without changing device power.
+                instrument.runOnMainSync { controller.screenOff() }
+                await("neutral lock gate") { rendered.lockPanel(entry,draft) && rendered.taggedBounds("dock")==null &&
+                    rendered.excludes("Habits",proof.title,"New habit","Journal","Welcome back") }
+                capture("unlock")
+                tap("Settings")
+                await("locked model management") { rendered.pane("Settings")!=null &&
+                    rendered.taggedBounds("dock")==null && rendered.excludes("New habit",proof.title) }
+                tap("Back")
+                await("locked settings returns to gate") { rendered.pane("Vault")!=null && rendered.lockPanel(entry,draft) }
+                unlock(false)
+                await("safe offer before private content") { rendered.visible("Continue to Habits") &&
+                    rendered.taggedBounds("dock")==null && rendered.excludes(proof.title,"New habit","Keep the margin") }
+                capture("return-habits")
+                tap("Continue to Habits")
+                habits()
+                check(controller.state.value.offer==null)
+                tap("Lock vault")
+                await("explicit lock") { rendered.lockPanel(entry,draft) }
+                unlock(false)
+                await("manual lock clears shortcut") { rendered.selected("Calendar") && rendered.visible("Review day") &&
+                    rendered.excludes("Continue to Habits","New habit") }
+                rendered.dock("Journal")
+                await("journal before grace") { rendered.visible("New entry") }
+                fun interrupt() {
+                    ui.waitForIdle(350,1500)
+                    instrument.runOnMainSync { controller.background() }
+                    await("private shell disposed") { !controller.unlocked.value && rendered.taggedBounds("dock")==null }
+                    instrument.runOnMainSync { controller.foreground() }
+                }
+                interrupt()
+                await("grace still needs a choice") { rendered.visible("Continue to Journal") }
+                capture("return-journal")
+                key(ui,KeyEvent.KEYCODE_BACK)
+                await("decline by Back") { rendered.selected("Calendar") && rendered.visible("Review day") }
+                rendered.dock("Journal")
+                await("journal before second interruption") { rendered.visible("New entry") }
+                interrupt()
+                await("second offer") { rendered.visible("Continue to Journal") }
+                interrupt()
+                await("interrupted choice cannot return") { rendered.selected("Calendar") && rendered.visible("Review day") }
+                tap("Search vault")
+                await("search before hide") { rendered.typeInto("Search your vault","proof") }
+                await("result before hide") { rendered.visible(proof.title) }
+                interrupt()
+                await("search is never offered") { rendered.selected("Calendar") && !rendered.fieldShows("proof") }
+                tap("Habits")
+                habits()
+                controller.app.getSharedPreferences("appearance",0).edit().putBoolean("coverCalendar",true).apply()
+                interrupt()
+                await("cover invalidated the shortcut") { rendered.visible("Show calendar") &&
+                    rendered.excludes("Continue to Habits","New habit",proof.title,"Review day") }
+                instrument.runOnMainSync { controller.offerReturn=false }
+                return
+            }
             await("return to calendar") { rendered.pane("Calendar")!=null }
             tap("Review day")
             await("open and done counts") { rendered.visible("2 open · 1 completed") }
@@ -435,8 +537,8 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             await("draft stored") { controller.state.value.draftSaved && controller.state.value.draft.body==draft }
             await("lock while editing") { rendered.click("Lock vault") }
             await("draft redacted") { rendered.lockPanel(entry,draft) }
-            await("journal tab while locked") { rendered.click("Journal") }
-            await("locked journal keeps draft private") { rendered.pane("Journal")!=null && rendered.lockPanel(entry,draft) }
+            await("lock gate replaces navigation") { rendered.taggedBounds("dock")==null &&
+                rendered.pane("Vault")!=null && rendered.lockPanel(entry,draft) }
             unlock(false)
             await("calendar after unlock") {
                 rendered.pane("Calendar")!=null && rendered.visible("Routines") && rendered.excludes(draft,entry)
@@ -608,7 +710,7 @@ internal fun verifyPromptAndLock(context: Context, credential: File, entry: Stri
             rendered.openChooser()
             await("lock from screen picker") { rendered.click("Lock vault") }
             await("locked chat and dismissed picker") {
-                controller.state.value.phase == VaultPhase.LOCKED && rendered.pane("Calendar") != null &&
+                controller.state.value.phase == VaultPhase.LOCKED && rendered.pane("Vault") != null &&
                     rendered.lockPanel(entry, draft) && rendered.excludes(chat.draft)
             }
             unlock(create = false)
@@ -904,7 +1006,7 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
                                probe: ScreenChatProbe, controller: VaultController) {
     val instrument = InstrumentationRegistry.getInstrumentation()
     val config = activity.resources.configuration
-    val linear = config.fontScale > 1.2f || config.screenWidthDp < 370 || config.screenHeightDp < 510
+    val compact = config.fontScale > 1.2f || config.screenWidthDp < 370 || config.screenHeightDp < 510
     val firstTheme = if (config.isNightModeActive) "Dark" else "Light"
     val initial = controller.state.value.preferences
     fun apply(prefs: JournalPrefs) {
@@ -936,7 +1038,7 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
         await("browse unloaded orb") { screen.orbLabel() == "No model loaded" && screen.selected("Journal") }
         capture(prefix + "journal")
         screen.openChooser()
-        val expected = if (linear) "linear-menu" else "orbital-menu"
+        val expected = "linear-menu"
         await("browse layout $expected") { screen.taggedBounds(expected) != null && screen.selected("Journal") }
         await("browse focus in menu") { screen.focused("destination-JOURNAL") }
         capture(prefix + "menu")
@@ -973,7 +1075,7 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
         screen.choose("Memory")
         await("memory off by default") { screen.visible("Memory is off") }
         capture(prefix + "memory")
-        if (prefix.isEmpty() && !linear) {
+        if (prefix.isEmpty() && !compact) {
             fun tapMemory(text: String) = await("memory $text") {
                 if (screen.click(text)) true else {
                     if (!screen.keyboardVisible()) screen.scrollEditorToEnd()
@@ -1047,7 +1149,7 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
             agendaRow("Done", atEnd = true)
             await("browse complete task") { screen.click("Done") }
             agendaRow("Tasks · 1 of 1 complete")
-            if (!linear) {
+            if (!compact) {
                 agendaRow("Edit", atEnd = true)
                 await("browse edit task") { screen.click("Edit") }
                 await("browse optional deadline") { screen.click("Add due time") }
@@ -1199,7 +1301,7 @@ private fun checkVisualScreens(ui: UiAutomation, screen: RenderedVault, activity
     await("browse dock focus restored") { screen.focused("screens") && screen.selected("Journal") }
     instrument.sendStatus(2, Bundle().apply {
         putString("EDGE_BROWSE_METRIC", "night_mode=${if (firstTheme == "Dark") 1 else 0}")
-        putString("EDGE_VISUAL", "chooser=${if (linear) "linear" else "orbital"} keyboard=editor,composer themes=both")
+        putString("EDGE_VISUAL", "chooser=linear keyboard=editor,composer themes=both")
     })
 }
 

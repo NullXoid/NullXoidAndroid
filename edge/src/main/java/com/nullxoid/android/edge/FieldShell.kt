@@ -43,14 +43,23 @@ internal fun FieldShell(controller: VaultController, view: VaultView, date: (Loc
         ClockMode.TWELVE -> false
         ClockMode.FULL -> true
     }
-    var timer by remember(view.epoch, view.phase) { mutableStateOf<SessionTimer?>(null) }
-    LaunchedEffect(view.epoch, view.phase, view.journalVersion) {
-        if (view.allowsChat()) try {
+    val appearance=remember(context) { context.getSharedPreferences("appearance",Context.MODE_PRIVATE) }
+    var covered by remember(appearance) { mutableStateOf(appearance.getBoolean("coverCalendar",false)) }
+    DisposableEffect(appearance) {
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs,key ->
+            if(key=="coverCalendar" || key==null)covered=prefs.getBoolean("coverCalendar",false)
+        }
+        appearance.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { appearance.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    var timer by remember(view.epoch, view.phase, covered) { mutableStateOf<SessionTimer?>(null) }
+    LaunchedEffect(view.epoch, view.phase, view.journalVersion, covered) {
+        if (!covered && view.allowsChat()) try {
             timer = controller.readForScreen { store, _ -> store.currentTimer()?.checkedBoot(controller.bootNumber()) }
         } catch (stop: CancellationException) { throw stop } catch (_: Exception) { timer=null }
     }
     CompositionLocalProvider(LocalFullClock provides full, LocalMode provides mode, LocalDateLink provides date,
-        LocalTimer provides timer.takeIf { view.allowsChat() }, LocalTimerLink provides showTimer, content=content)
+        LocalTimer provides timer.takeIf { !covered && view.allowsChat() }, LocalTimerLink provides showTimer, content=content)
 }
 
 @Composable

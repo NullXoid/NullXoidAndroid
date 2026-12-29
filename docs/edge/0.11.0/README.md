@@ -1,8 +1,8 @@
 # NullXoid Edge 0.11.0 · Navigation and return after lock
 
-**Design review** · [Open the interactive concept](review.html) · [Desktop preview](previews/calendar-1280.png) · [Return choice](previews/return-390.png)
+**[Android implementation · build 26](../../../edge/NAVIGATION.md)** · [Android validation](ANDROID-RESULTS.md) · [Open the interactive concept](review.html) · [Desktop preview](previews/calendar-1280.png) · [Return choice](previews/return-390.png)
 
-Branch `codex/edge-0110-architecture` starts from 0.10.1 build 25, commit `1c16629`. This package contains an offline prototype and engineering plan. Android, the vault format and the installed app are unchanged. All examples are fictional. The preview simulates authentication without collecting credentials.
+Branch `codex/edge-0110-architecture` starts from 0.10.1 build 25, commit `1c16629`. The engineering plan and offline prototype below record the design stage. The Android implementation is on the same branch. The vault format is unchanged. All examples are fictional. The preview simulates authentication without collecting credentials.
 
 ## Take a two-minute tour
 

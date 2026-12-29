@@ -1,6 +1,6 @@
 package com.nullxoid.android.edge
 
-import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -11,15 +11,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -30,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
-import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -49,9 +45,15 @@ internal enum class EdgePage(val title: String, val detail: String) {
 }
 
 @Composable
-internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgePage) -> Unit, back: () -> Unit,
+internal fun EdgeNavigation(navigate: (EdgePage) -> Unit, back: () -> Unit,
     visits: EdgeVisits, privacyEpoch: Long, canLock: Boolean, lock: () -> Unit, status: OrbState, milestone: Boolean,
-    pageContent: @Composable (EdgePage) -> Unit) {
+    canSwipe:Boolean=true, pageContent: @Composable (EdgePage) -> Unit) {
+    val selected=visits.page
+    val page=selected.takeUnless { it.pagerIndex!=null }
+    // Navigation owns the initial index. Never restore a private pager from saved instance state.
+    val pager=remember(visits,selected) { PagerState(currentPage=selected.pagerIndex ?: 0) { 2 } }
+    val dispatcher=LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    var swiped by remember(visits) { mutableLongStateOf(-1) }
     var choosing by remember(privacyEpoch, canLock) { mutableStateOf(false) }
     var refocus by remember(privacyEpoch) { mutableStateOf(false) }
     val focus = LocalFocusManager.current
@@ -64,28 +66,37 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
     // equal across sessions even when they capture different navigation callbacks.
     val dateLink=LocalDateLink.current
     val go: (EdgePage) -> Unit = { dest -> dismissKeyboard(); navigate(dest) }
-    val canReturn = page != null || visits.available
+    val canReturn=visits.canBack
+    val localBack=visits.editor || selected==EdgePage.JOURNAL && visits.browsing.universe!=null ||
+        selected==EdgePage.SEARCH && visits.searching.advanced
     BackHandler(enabled = canReturn && !choosing, onBack = back)
-    LaunchedEffect(pager, page) {
-        snapshotFlow { pager.currentPage }.drop(1).collect { dismissKeyboard() }
+    val latestGo by rememberUpdatedState(go)
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { index ->
+            if(selected.pagerIndex!=null && index!=selected.pagerIndex && selected==visits.page) {
+                swiped=visits.instance+1
+                latestGo(pagerPage(index))
+            }
+        }
     }
     LaunchedEffect(refocus, choosing) {
-        if (refocus && !choosing) {
+        if (refocus && !choosing && canLock) {
             withFrameNanos { }
             opener.requestFocus()
             refocus = false
         }
     }
-    val selected = page ?: EdgePage.entries[pager.currentPage]
     val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val compact = ime || LocalConfiguration.current.screenHeightDp < 490
-    CompositionLocalProvider(LocalScreenChooser provides openChooser) {
+    val returning=LocalReturnController.current
+    CompositionLocalProvider(LocalReturnController provides returning.takeUnless{choosing || pager.isScrollInProgress},
+        LocalScreenChooser provides openChooser) {
         Scaffold { insets ->
             Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (canReturn && !ime) ToolButton(Glyph.BACK,"Back",action=back)
-                    if (compact) ScreenOpener(status, milestone, opener, true, openChooser)
+                    if (canReturn && !ime && !localBack) ToolButton(Glyph.BACK,"Back") { dispatcher?.onBackPressed() ?: back() }
+                    if (canLock && compact) ScreenOpener(status, milestone, opener, true, openChooser)
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(min=48.dp).then(
                         if (canLock && page != EdgePage.CALENDAR) Modifier.clickable(role=Role.Button,
                             onClickLabel="Open Calendar") { dismissKeyboard();dateLink(java.time.LocalDate.now()) }.calendarSwipe { dismissKeyboard();dateLink(java.time.LocalDate.now()) }
@@ -103,7 +114,8 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
                 if(canLock && page!=EdgePage.CALENDAR && !ime && !compact) TimerShortcut()
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (page != null) {
-                        Column(Modifier.fillMaxSize().arrive(visits.instance,direction=visits.direction).semantics { paneTitle = page.title }
+                        val arrival=if(visits.instant) Modifier else Modifier.arrive(visits.instance,direction=visits.direction)
+                        Column(Modifier.fillMaxSize().then(arrival).semantics { paneTitle = page.title }
                             .then(if (page == EdgePage.SETTINGS) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                             .padding(horizontal = if (page == EdgePage.CALENDAR && LocalConfiguration.current.screenWidthDp < 376)
                                 12.dp else 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -111,15 +123,22 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
                             pageContent(page)
                         }
                     } else {
-                        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().arrive(visits.instance,direction=visits.direction), verticalAlignment = Alignment.Top) { index ->
-                            val dest = EdgePage.entries[index]
+                        val universe=selected==EdgePage.JOURNAL && !visits.editor && visits.browsing.universe!=null
+                        val arrival=if(visits.instant || universe || swiped==visits.instance) Modifier
+                            else Modifier.arrive(visits.instance,direction=visits.direction)
+                        HorizontalPager(state=pager, userScrollEnabled=canLock && canSwipe && !choosing && !visits.editor &&
+                            visits.browsing.universe==null && !ime && visits.cards==null,
+                            modifier=Modifier.fillMaxSize().then(arrival), verticalAlignment=Alignment.Top) { index ->
+                            val dest=pagerPage(index)
                             Column(Modifier.fillMaxSize().semantics { paneTitle = dest.title }.padding(horizontal = 16.dp)) {
-                                pageContent(dest)
+                                CompositionLocalProvider(LocalReturnController provides LocalReturnController.current.takeIf { dest==selected }) {
+                                    if(dest==selected || pager.isScrollInProgress) pageContent(dest)
+                                }
                             }
                         }
                     }
                 }
-                if (!compact) NavigationDock(selected, status, milestone, opener, openChooser, go)
+                if (canLock && !compact) NavigationDock(selected, status, milestone, opener, openChooser, go)
             }
         }
         if (choosing) ScreenMenu(selected, status, milestone, canLock, lock = { choosing = false; lock() },
@@ -130,142 +149,96 @@ internal fun EdgeNavigation(pager: PagerState, page: EdgePage?, navigate: (EdgeP
 @Composable
 private fun ScreenOpener(state: OrbState, milestone: Boolean, requester: FocusRequester, compact: Boolean, open: () -> Unit) {
     val mod = Modifier.focusRequester(requester).focusProperties { canFocus = true }.testTag("screens")
-        .clip(RoundedCornerShape(24.dp))
+        .clip(RoundedCornerShape(14.dp))
         .semantics { stateDescription = if (milestone) "Milestone saved" else state.label }
         .clickable(role = Role.Button, onClickLabel = "Choose a screen", onClick = open)
-        .sizeIn(minHeight = 48.dp, minWidth = 48.dp)
-    if (compact) {
-        Row(mod.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            NullXoidOrb(state, milestone, 30.dp)
-            Text("Screens", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelMedium)
-        }
-    } else {
-        Column(mod.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            NullXoidOrb(state, milestone, 44.dp)
-            Text("Screens", style = MaterialTheme.typography.labelMedium)
-        }
+        .sizeIn(minHeight = 48.dp, minWidth = 48.dp).padding(horizontal=6.dp)
+    val short=compact || compactDock()
+    val button=if(short)mod.semantics { contentDescription="Screens" } else mod
+    Column(button, horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+        NullXoidOrb(state,milestone,if(compact)30.dp else 26.dp)
+        if(!short)Text("Screens",style=MaterialTheme.typography.labelMedium)
     }
 }
 
 @Composable
-private fun NavigationDock(current: EdgePage, status: OrbState, milestone: Boolean, requester: FocusRequester,
-    open: () -> Unit, navigate: (EdgePage) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth().testTag("dock").holdAndSwipeUp(open)
-        .padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-        Surface(Modifier.widthIn(max = 440.dp).fillMaxWidth(), color = colors.surfaceContainer.copy(alpha = .96f),
-            shape = RoundedCornerShape(36.dp), border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .54f)),
-            shadowElevation = 5.dp) {
-            Row(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (page in listOf(EdgePage.JOURNAL, EdgePage.DISCUSS)) {
-                    if (page == EdgePage.DISCUSS) ScreenOpener(status, milestone, requester, false, open)
-                    Destination(page, page == current, Modifier.weight(1f), true, navigate)
-                }
+private fun compactDock() = LocalDensity.current.fontScale>1.2f || LocalConfiguration.current.screenWidthDp<360
+
+private val primary=listOf(EdgePage.CALENDAR,EdgePage.JOURNAL,EdgePage.DISCUSS)
+private val menuOrder=primary+listOf(EdgePage.SEARCH,EdgePage.MEMORY,EdgePage.SETTINGS)
+
+@Composable
+private fun NavigationDock(current:EdgePage,status:OrbState,milestone:Boolean,requester:FocusRequester,
+    open:()->Unit,navigate:(EdgePage)->Unit) {
+    val colors=MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().testTag("dock").holdAndSwipeUp(open),horizontalAlignment=Alignment.CenterHorizontally) {
+        HorizontalDivider(color=colors.outlineVariant.copy(alpha=.55f))
+        Row(Modifier.widthIn(max=500.dp).fillMaxWidth().padding(horizontal=4.dp,vertical=5.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            for(dest in primary)Destination(dest,current==dest,Modifier.weight(1f),true,navigate)
+            Box(Modifier.weight(1f),contentAlignment=Alignment.Center) {
+                ScreenOpener(status,milestone,requester,false,open)
             }
         }
     }
 }
 
 @Composable
-private fun Destination(page: EdgePage, active: Boolean, modifier: Modifier, dock: Boolean, navigate: (EdgePage) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val ink = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
-    val fill = if (active) colors.primaryContainer else if (dock) androidx.compose.ui.graphics.Color.Transparent else colors.surfaceContainer
-    val shade by animateColorAsState(fill, tween(if(LocalMotionAllowed.current) 185 else 0), label="Destination")
-    val base = modifier.focusProperties { canFocus = true }.testTag("destination-${page.name}").clip(RoundedCornerShape(28.dp)).background(shade)
-        .semantics { selected = active }.clickable(role = Role.Button) { navigate(page) }
-        .heightIn(min = 52.dp).padding(horizontal = 6.dp, vertical = 4.dp)
-    val label: @Composable () -> Unit = {
-        Text(page.title, color = ink, style = if (dock) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+private fun Destination(page:EdgePage,active:Boolean,modifier:Modifier,dock:Boolean,navigate:(EdgePage)->Unit) {
+    val colors=MaterialTheme.colorScheme
+    val short=dock && compactDock()
+    val fill=if(active) colors.primaryContainer else Color.Transparent
+    val shade by animateColorAsState(fill,tween(if(LocalMotionAllowed.current)165 else 0),label="Destination")
+    val ink=if(active)colors.onPrimaryContainer else colors.onSurfaceVariant
+    val mod=modifier.focusProperties { canFocus=true }.testTag("destination-"+page.name)
+        .clip(RoundedCornerShape(18.dp)).semantics {
+            selected=active
+            if(short)contentDescription=page.title
+        }.clickable(role=Role.Tab){navigate(page)}.heightIn(min=48.dp)
+    if(dock)Column(mod, horizontalAlignment=Alignment.CenterHorizontally, verticalArrangement=Arrangement.Center) {
+        Box(Modifier.background(shade,RoundedCornerShape(20.dp)).padding(horizontal=14.dp,vertical=3.dp)) {
+            DestinationSymbol(page,ink)
+        }
+        if(!short)Text(page.title,style=MaterialTheme.typography.labelMedium,
+            color=if(active)colors.primary else ink,fontWeight=if(active)FontWeight.Bold else FontWeight.Medium)
+    } else Row(mod.background(shade).padding(horizontal=14.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+        DestinationSymbol(page,ink)
+        Spacer(Modifier.width(14.dp))
+        Text(page.title,Modifier.weight(1f),color=ink,style=MaterialTheme.typography.titleMedium)
+        if(active)Text("✓",color=ink,modifier=Modifier.clearAndSetSemantics {})
     }
-    if (dock) Column(base, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        DestinationSymbol(page, ink)
-        label()
-    } else Row(base, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        DestinationSymbol(page, ink)
-        Spacer(Modifier.width(8.dp))
-        label()
-    }
-}
-
-/** Compose's AccessibilityManager exposes timeout policy. Android owns touch exploration. */
-@Composable
-private fun touchExplorationEnabled(): Boolean {
-    val manager = LocalContext.current.getSystemService(AccessibilityManager::class.java)
-    var enabled by remember(manager) { mutableStateOf(manager?.isTouchExplorationEnabled == true) }
-    DisposableEffect(manager) {
-        val listener = AccessibilityManager.TouchExplorationStateChangeListener { enabled = it }
-        manager?.addTouchExplorationStateChangeListener(listener)
-        enabled = manager?.isTouchExplorationEnabled == true
-        onDispose { manager?.removeTouchExplorationStateChangeListener(listener) }
-    }
-    return enabled
 }
 
 @Composable
 private fun ScreenMenu(current: EdgePage, state: OrbState, milestone: Boolean, canLock: Boolean,
     lock: () -> Unit, dismiss: () -> Unit, choose: (EdgePage) -> Unit) {
-    val first = remember { FocusRequester() }
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false,
-        securePolicy = SecureFlagPolicy.SecureOn)) {
-        // A dedicated modal window isolates accessibility traversal and system Back.
-        BoxWithConstraints(Modifier.fillMaxSize().semantics { paneTitle = "Choose a screen" },
-            contentAlignment = Alignment.Center) {
-            val exploring = touchExplorationEnabled()
-            val linear = maxWidth < 370.dp || maxHeight < 510.dp || LocalDensity.current.fontScale > 1.2f || exploring
-            val colors = MaterialTheme.colorScheme
-            // Hide the private page and its Android text fields without disposing the editor.
-            Box(Modifier.matchParentSize().background(Brush.radialGradient(
-                listOf(colors.primaryContainer, colors.surfaceContainer, colors.background)
-            ))
-                .pointerInput(Unit) { detectTapGestures { dismiss() } })
-            Surface(Modifier.safeDrawingPadding().padding(16.dp).arrive(sheet=true).widthIn(max = 410.dp).fillMaxWidth(),
-                color = colors.surface, shape = RoundedCornerShape(30.dp), shadowElevation = 8.dp) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                        Text("Choose a screen",Modifier.weight(1f).padding(start=8.dp).semantics { heading() },
-                            style=MaterialTheme.typography.titleLarge)
+    val first=remember { FocusRequester() }
+    val colors=MaterialTheme.colorScheme
+    Dialog(onDismissRequest=dismiss,properties=DialogProperties(usePlatformDefaultWidth=false,
+        securePolicy=SecureFlagPolicy.SecureOn)) {
+        Box(Modifier.fillMaxSize().semantics { paneTitle="Choose a screen" },contentAlignment=Alignment.Center) {
+            Box(Modifier.matchParentSize().background(colors.background).pointerInput(Unit) { detectTapGestures { dismiss() } })
+            Surface(Modifier.safeDrawingPadding().padding(16.dp).widthIn(max=420.dp).fillMaxWidth().arrive(sheet=true),
+                color=colors.surfaceContainer,shape=RoundedCornerShape(28.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        PageHeading("Screens",Modifier.weight(1f).padding(start=10.dp))
                         ToolButton(Glyph.CLOSE,"Close",action=dismiss)
                     }
-                    if (linear) {
-                        Column(Modifier.fillMaxWidth().testTag("linear-menu"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            EdgePage.entries.forEach { dest ->
-                                Destination(dest, dest == current,
-                                    Modifier.fillMaxWidth().then(if (dest == EdgePage.JOURNAL) Modifier.focusRequester(first) else Modifier),
-                                    false, choose)
-                            }
-                        }
-                    } else {
-                        Box(Modifier.fillMaxWidth().height(276.dp).testTag("orbital-menu"), contentAlignment = Alignment.Center) {
-                            Canvas(Modifier.matchParentSize()) {
-                                val sky = colors.primary
-                                drawCircle(Brush.radialGradient(listOf(sky.copy(alpha=.2f), sky.copy(alpha=0f))))
-                                for (r in listOf(.54f, .8f)) {
-                                    val w = size.width*r
-                                    val h = size.height*r
-                                    drawOval(sky.copy(alpha=.24f), Offset(center.x-w/2,center.y-h/2), Size(w,h),style=Stroke(1.dp.toPx()))
-                                }
-                            }
-                            NullXoidOrb(state, milestone, 68.dp)
-                            for ((dest, where) in listOf(EdgePage.JOURNAL to Alignment.CenterStart,
-                                EdgePage.DISCUSS to Alignment.CenterEnd, EdgePage.SEARCH to Alignment.TopStart,
-                                EdgePage.MEMORY to Alignment.TopEnd,
-                                EdgePage.CALENDAR to Alignment.BottomStart, EdgePage.SETTINGS to Alignment.BottomEnd)) {
-                                Destination(dest, current == dest, Modifier.align(where).width(110.dp)
-                                    .then(if (dest == EdgePage.JOURNAL) Modifier.focusRequester(first) else Modifier), false, choose)
-                            }
-                        }
+                    Column(Modifier.fillMaxWidth().testTag("linear-menu"),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        for(dest in menuOrder)Destination(dest,current==dest,Modifier.fillMaxWidth().then(
+                            if(dest==current) Modifier.focusRequester(first) else Modifier),false,choose)
                     }
+                    HorizontalDivider()
                     Row(Modifier.fillMaxWidth().padding(start=10.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Text(state.label,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
-                        if (canLock) ToolButton(Glyph.LOCK,"Lock vault",action=lock)
+                        NullXoidOrb(state,milestone,28.dp)
+                        Text(state.label,Modifier.weight(1f).padding(start=12.dp),style=MaterialTheme.typography.bodyMedium,
+                            color=colors.onSurfaceVariant)
+                        if(canLock)ToolButton(Glyph.LOCK,"Lock vault",action=lock)
                     }
                 }
             }
-            LaunchedEffect(linear) { withFrameNanos { }; first.requestFocus() }
+            LaunchedEffect(Unit) { withFrameNanos { };first.requestFocus() }
         }
     }
 }

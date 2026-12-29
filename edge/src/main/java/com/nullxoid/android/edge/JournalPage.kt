@@ -78,7 +78,7 @@ internal fun JournalEditor(edge: EdgeApplication,v: VaultView,backLabel: String,
     }
     if (e!=null && v.dirty) Text("Saving these edits clears organized views for this entry.",
         style=MaterialTheme.typography.bodySmall)
-    Column(Modifier.fillMaxWidth().arrive().verticalScroll(rememberScrollState()).padding(vertical=8.dp),
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=8.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
         val goDate=LocalDateLink.current
         val stamp=e?.date ?: System.currentTimeMillis()

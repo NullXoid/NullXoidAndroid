@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +48,7 @@ class EdgeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        edge.vault.attachTask(taskId)
         setContent {
             val protection by edge.vault.state.collectAsState()
             JournalTheme(protection.preferences) {
@@ -73,6 +73,7 @@ class EdgeActivity : ComponentActivity() {
 
     override fun onStop() {
         edge.vault.background()
+        if(isFinishing)edge.vault.forgetReturn()
         super.onStop()
     }
 }
@@ -115,102 +116,91 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         )
     }
 
-    val pager = rememberPagerState { 2 }
-    // A dock choice on the locked screen must never select the first private frame.
-    val open = vault.phase == VaultPhase.OPEN
-    var utility by remember(vault.epoch,open) { mutableStateOf<EdgePage?>(EdgePage.CALENDAR) }
-    val visits = remember(vault.epoch, open) { EdgeVisits() }
-    var connections by remember(vault.epoch) { mutableStateOf<CardAnchor?>(null) }
-    var showTimer by remember(vault.epoch) { mutableStateOf(false) }
-    var memorySource by remember(vault.epoch) { mutableStateOf<PlanSource?>(null) }
-    var editor by remember(vault.epoch) { mutableStateOf(false) }
-    val browsing = remember(vault.epoch) { BrowserSession() }
-    val searching = remember(vault.epoch) { SearchSession() }
-    var memoryMatch by remember(vault.epoch) { mutableStateOf<String?>(null) }
-    var request by remember(vault.epoch) { mutableStateOf<EditRequest?>(null) }
-    var deferred by remember(vault.epoch) { mutableStateOf<EditRequest?>(null) }
-    var returnCards by remember(vault.epoch) { mutableStateOf<CardAnchor?>(null) }
-    var returnPage by remember(vault.epoch) { mutableStateOf(EdgePage.JOURNAL) }
-    var openError by remember(vault.epoch) { mutableStateOf(false) }
-    // These state holders are replaced on lock. Give the dock and chooser a new callback
-    // with the same lifetime, even when the pager and the visible page haven't changed.
-    val navigate: (EdgePage) -> Unit = remember(vault.epoch, open, pager) {
-        { dest: EdgePage ->
-            request = null
-            memorySource = null
-            memoryMatch = null
-            if (dest == EdgePage.MEMORY) edge.chat.hide()
-            if (dest==EdgePage.CALENDAR) editor=false
-            when (dest) {
-                EdgePage.JOURNAL, EdgePage.DISCUSS -> {
-                    utility = null
-                    pager.requestScrollToPage(dest.ordinal)
-                }
-                EdgePage.SEARCH, EdgePage.CALENDAR, EdgePage.MEMORY, EdgePage.SETTINGS -> utility = dest
-            }
-        }
+    // Recreate every private navigation owner on revocation, including a grace-period refresh.
+    val open = vault.allowsChat()
+    val visits = remember(vault.epoch,vault.phase==VaultPhase.OPEN) { EdgeVisits() }
+    var connections by visits::cards
+    var memorySource by visits::source
+    var memoryMatch by visits::memory
+    val editor = visits.editor
+    val browsing = visits.browsing
+    val searching = visits.searching
+    var showTimer by remember(visits) { mutableStateOf(false) }
+    var request by remember(visits) { mutableStateOf<EditRequest?>(null) }
+    var deferred by remember(visits) { mutableStateOf<EditRequest?>(null) }
+    var openError by remember(visits) { mutableStateOf(false) }
+    val serial=visits.instance
+    val ticket=vault.epoch
+    fun current() = edge.vault.state.value.epoch==ticket && visits.instance==serial
+    fun leaving() {
+        request=null
+        showTimer=false
     }
     fun follow(dest: EdgePage) {
-        val page = utility ?: EdgePage.entries[pager.currentPage]
-        visits.push(Caller(page,visits.calendar,editor,connections,memoryMatch))
-        connections=null
-        navigate(dest)
+        if(!current())return
+        leaving()
+        if(dest==EdgePage.MEMORY)edge.chat.hide()
+        visits.follow(dest)
     }
     fun visitCalendar(target: Destination.Calendar, timer: Boolean=false) {
+        if(!current())return
         follow(EdgePage.CALENDAR)
         visits.calendar=CalendarVisit(target.day,target.tab,target.plan,target.climb)
         showTimer=timer
     }
-    fun goBack() {
-        val previous=visits.pop()
-        if(previous==null) { utility=null; return }
-        navigate(previous.page)
-        editor=previous.editor
-        memoryMatch=previous.memory
-        connections=previous.cards
-        showTimer=false
+    // A local function reference can compare equal to the handler from a previous visit.
+    // Give BackHandler a distinct callback whenever the route serial changes.
+    val goBack: () -> Unit = remember(visits,serial) {
+        { if(current()) { leaving(); visits.back() } }
     }
     val choose: (EdgePage)->Unit = { dest ->
-        if(open && dest==EdgePage.SEARCH && utility!=dest) follow(dest)
-        else {
-            visits.root()
-            if(dest==EdgePage.CALENDAR) visits.calendar=CalendarVisit(visits.calendar.day)
-            navigate(dest)
+        if(current() && visits.choose(dest)) {
+            leaving()
+            if(dest==EdgePage.MEMORY)edge.chat.hide()
         }
     }
-    LaunchedEffect(vault.epoch,vault.phase) { if(vault.phase==VaultPhase.LOCKED || vault.phase==VaultPhase.NEW) {
-        editor=false
-        utility=EdgePage.CALENDAR
-        pager.requestScrollToPage(0)
-    } }
-    val openVault: () -> Unit = { follow(EdgePage.SETTINGS) }
+    val openVault: () -> Unit = { if(visits.page!=EdgePage.SETTINGS)follow(EdgePage.SETTINGS) }
     val documents = rememberVaultDocuments(edge.vault, openVault)
+    if(vault.phase==VaultPhase.HIDDEN)return
+    if(vault.offer!=null || (!open && visits.page!=EdgePage.SETTINGS)) {
+        VaultGate(vault.offer, vault.phase, decide={ accept ->
+            vault.offer?.let { offer ->
+                val area=edge.vault.decideReturn(offer,accept)
+                if(area!=null)visits.resume(area)
+            }
+        }) {
+            if(vault.phase==VaultPhase.LOCKED && vault.step==com.nullxoid.android.edge.vault.BackupStep.NONE)
+                PageHeading("Vault locked")
+            VaultPanel(activity,edge.vault,vault,documents,false,openVault) {}
+            if(vault.phase==VaultPhase.OPEN) TextButton(onClick=edge.vault::lock) { Text("Lock vault") }
+            if(!vault.busy && vault.step==com.nullxoid.android.edge.vault.BackupStep.NONE)
+                TextButton(onClick=openVault) { Text("Settings") }
+        }
+        return
+    }
     fun edit(id: String?, from: EdgePage, cards: CardAnchor?=null, linkedStar:String?=null) {
+        if(!current() || request!=null)return
         val star=if(from==EdgePage.JOURNAL && id!=null) browsing.universe?.takeIf { it.detail }?.selected else null
         val wanted = EditRequest(id, from, linkedStar ?: star, cards)
         if (vault.dirty && vault.draft.id != id) deferred = wanted else request = wanted
     }
-    fun closeEditor() {
-        editor = false
-        navigate(returnPage)
-        connections=returnCards
-        returnCards=null
-        returnPage = EdgePage.JOURNAL
+    fun resumeDraft() {
+        if(!current())return
+        deferred=null
+        visits.follow(EdgePage.JOURNAL,edit=true)
     }
-    LaunchedEffect(request, vault.epoch) {
+    LaunchedEffect(request, visits) {
         val target = request ?: return@LaunchedEffect
         try {
             val entry = target.id?.let { id -> edge.vault.readForScreen { store, _ -> store.entry(id) } }
+            if(!current() || request!==target || visits.page!=target.origin)return@LaunchedEffect
             if (target.id != null && (entry == null || (target.star!=null && entry.star?.id!=target.star))) openError = true
             else if (edge.vault.beginEditing(entry)) {
-                returnCards=target.cards
-                returnPage = target.origin
-                editor = true
-                navigate(EdgePage.JOURNAL)
+                visits.follow(EdgePage.JOURNAL,edit=true,anchor=target.cards)
             } else if (edge.vault.state.value.dirty) deferred = target
         } catch (stop: CancellationException) { throw stop }
-        catch (_: Exception) { openError = true }
-        request = null
+        catch (_: Exception) { if(current()) openError = true }
+        finally { if(request===target) request=null }
     }
     val waiting = deferred
     var triedSaving by remember(waiting) { mutableStateOf(false) }
@@ -221,9 +211,9 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         confirmButton = { TextButton(enabled = !vault.busy && vault.draft.body.isNotBlank(), onClick = {
             edge.invalidateJournalWork()
             triedSaving = true
-            edge.vault.commitEntry { if (deferred == waiting) { deferred = null; request = waiting } }
+            edge.vault.commitEntry { if (current() && deferred === waiting) { deferred = null; request = waiting } }
         }) { Text("Save and open") } },
-        dismissButton = { TextButton(onClick = { deferred = null; returnPage = EdgePage.JOURNAL; editor = true; navigate(EdgePage.JOURNAL) }) { Text("Resume draft") } })
+        dismissButton = { TextButton(onClick = { resumeDraft() }) { Text("Resume draft") } })
     if (openError) AlertDialog(onDismissRequest = { openError = false },
         title = { Text("This entry is unavailable") }, confirmButton = { TextButton(onClick = { openError = false }) { Text("Close") } })
     val chat = edge.chat.state.collectAsState()
@@ -255,17 +245,19 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
     }
     if (open && vault.allowsChat()) connections?.let { anchor ->
         ConnectedCards(anchor,edge.vault,vault,{connections=null},
-            journal={ id -> connections=null; edit(id,EdgePage.CALENDAR,anchor) },
+            journal={ id -> connections=null; edit(id,visits.page,anchor) },
             calendar={ plan ->
                 visitCalendar(Destination.Calendar(plan.day,plan=PlanTarget(plan.id,plan.revision)))
             },
             memory={ id -> follow(EdgePage.MEMORY); memoryMatch=id })
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalCards provides { connections=it },
+    val allowReturn=open && !status.busy && !processing && request==null && deferred==null &&
+        !editor && !openError && connections==null && organizing==null && removing==null && canManage &&
+        !vault.busy && vault.draftSaved
+    androidx.compose.runtime.CompositionLocalProvider(LocalReturnController provides edge.vault.takeIf{allowReturn},
+        LocalCards provides { connections=it },
         LocalClimbRoute provides { visitCalendar(it) }, LocalClimbEntry provides { linked -> edit(linked?.entry,EdgePage.CALENDAR,linkedStar=linked?.id) }) {
-    EdgeNavigation(pager, utility, choose, {
-        if (utility==null && pager.currentPage==EdgePage.JOURNAL.ordinal && editor) closeEditor() else goBack()
-    }, visits, vault.epoch, open, edge.vault::lock, status, milestone) { page ->
+    EdgeNavigation(choose, goBack, visits, vault.epoch, open, edge.vault::lock, status, milestone, canSwipe=allowReturn) { page ->
         if (page != EdgePage.SETTINGS) {
             if(!vault.allowsChat()) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=12.dp)) {
@@ -274,14 +266,14 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                 }
             } else when(page) {
                 EdgePage.JOURNAL -> if (editor) JournalEditor(edge, vault, when {
-                        returnPage!=EdgePage.JOURNAL -> "Back to ${returnPage.title}"
+                        visits.parent!=EdgePage.JOURNAL -> "Back to ${visits.parent.title}"
                         browsing.universe?.detail==true -> "Back to milestone"
                         else -> "Journal home"
-                    }, ::closeEditor,
-                    { id -> edge.chat.useEntry(id); navigate(EdgePage.DISCUSS) },
+                    }, goBack,
+                    { id -> edge.chat.useEntry(id); follow(EdgePage.DISCUSS) },
                     { id,rev -> organizing=OrganizeTarget.Entry(id,rev) })
                     else JournalBrowser(edge.vault, vault, browsing, false, { edit(it, EdgePage.JOURNAL) }, {
-                        returnPage = EdgePage.JOURNAL; editor = true
+                        resumeDraft()
                     })
                 EdgePage.DISCUSS -> PrivateChatPanel(edge.chat, edge.vault, state.phase, { edit(it, EdgePage.DISCUSS) }, openVault, { ref ->
                     follow(EdgePage.MEMORY)
@@ -294,7 +286,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
                     when (target) {
                         is Destination.Entry -> { edit(target.id,EdgePage.SEARCH); done(true) }
                         is Destination.Conversation -> edge.chat.openResult(hit,target) { ok ->
-                            if (ok && utility==EdgePage.SEARCH && vault.epoch==edge.vault.state.value.epoch) follow(EdgePage.DISCUSS)
+                            if (ok && current() && visits.page==EdgePage.SEARCH) follow(EdgePage.DISCUSS)
                             done(ok)
                         }
                         is Destination.Calendar -> {
@@ -316,7 +308,7 @@ private fun EdgeScreen(activity: ComponentActivity, edge: EdgeApplication, close
         }
         Text("Vault and recovery",style=MaterialTheme.typography.titleLarge)
         VaultPanel(activity,edge.vault,vault,documents,true,openVault) {}
-        if(vault.allowsChat()) { ClockSettings(); VoiceSettings(); JournalSettings(edge,vault) }
+        if(vault.allowsChat()) { ReturnPreference(edge.vault); ClockSettings(); VoiceSettings(); JournalSettings(edge,vault) }
         HorizontalDivider()
         Text("Models",style=MaterialTheme.typography.titleLarge)
         for (model in ModelStore.CATALOG) {

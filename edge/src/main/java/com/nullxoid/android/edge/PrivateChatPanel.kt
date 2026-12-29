@@ -96,6 +96,9 @@ internal fun PrivateChatPanel(chat: PrivateChat,vault: VaultController,model:Inf
         if(origin==null) LazyListState() else LazyListState(page.sequences.indexOf(origin.sequence)+1,origin.offset)
     }
     var expanded by remember(protection.epoch,page.id,page.page,s.focused) { mutableStateOf<Long?>(null) }
+    Returnable(com.nullxoid.android.edge.vault.ReturnArea.DISCUSS,
+        controls && !choose && !confirmDelete && expanded==null && s.draft.isEmpty())
+    androidx.activity.compose.BackHandler(enabled=expanded!=null) { expanded=null }
     val showCards=LocalCards.current
     LaunchedEffect(idle) { if (!idle) expanded=null }
     var follow by remember(page.id,page.page,s.focused) { mutableStateOf(s.focused == null && origin==null) }

@@ -318,8 +318,15 @@ internal fun CalendarPage(controller: VaultController, vault: VaultView,
             }
         }
     }
+    val canResume=ready && week!=null && !finding && removing==null && ui.editing==null &&
+        ui.viewing==null && ui.editingRule==null && ui.editingHabit==null && ui.detail==null &&
+        ui.observing==null && !ui.reflecting && ui.historyHabit==null && !ui.showDay && ui.repeat==null &&
+        ui.picker==null && ui.finishing==null && ui.pendingFinish==null && !ui.showSun &&
+        !ui.showNext && ui.timerConfirm==null
+    if(canResume && visit.climb==null && ui.tab in 1..2)
+        Returnable(if(ui.tab==2) ReturnArea.HABITS else ReturnArea.ROUTINES)
     if(week!=null && ui.editing==null && ui.editingHabit==null)visit.climb?.let { target ->
-        ClimbPage(ui,vault,week,target,today,enabled)
+        ClimbPage(ui,vault,week,target,today,enabled,canResume)
     }
     if(finding) TaskPicker(controller,vault.journalVersion,"Find task",{finding=false}) { finding=false;ui.openTask(it) }
     if(ui.editing==null && ui.finishing==null && (ready || failed)) ui.viewing?.let { id ->

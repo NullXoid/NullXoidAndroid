@@ -87,6 +87,9 @@ internal fun MemoryCenter(vault: VaultController, original: PlanSource?, match: 
     var filter by remember { mutableIntStateOf(0) }
     var search by remember { mutableStateOf("") }
 
+    Returnable(com.nullxoid.android.edge.vault.ReturnArea.MEMORY,
+        view!=null && from==null && match==null && selected==null && !editing && !busy &&
+            confirm==null && search.isEmpty() && !failed)
     fun reload() {
         view=null
         selected=null
