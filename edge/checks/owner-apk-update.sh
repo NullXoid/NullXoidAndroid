@@ -12,6 +12,7 @@ case "$prior_build" in
   18) prior_digest=78875a55fc3940838c337aa1929792c52e3a89fd45b048d49e52e75e6e84a24e ;;
   19) prior_digest=a4c404363288697858dca15509e58ad69e98746c3c10cd0881c5b98ec7bfba25 ;;
   22) prior_digest=a9e35584ef1ce059797bb40c60aa41ca7d52dbc6c9cb9c583467c64d2d47b6be ;;
+  24) prior_digest=8e2e10c47a8a8b3b8726a854c84dcee62388070c7293186210eca04d54cde652 ;;
   *) echo "Unexpected baseline version" >&2; exit 2 ;;
 esac
 [[ "$(sha256sum "$previous" | cut -d' ' -f1)" == "$prior_digest" ]]
