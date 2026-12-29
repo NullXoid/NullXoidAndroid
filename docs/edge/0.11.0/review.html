@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Edge 0.11.0 · Navigation study</title>
+<link rel="stylesheet" href="review.css">
+</head>
+<body>
+<main>
+<aside aria-label="Walkthrough controls">
+  <div class="brand"><i class="orb"></i>NullXoid Edge <span>0.11.0</span></div>
+  <div class="intro"><h1>Find your<br>way back.</h1>
+  <p>Try the proposed navigation with fictional plans. This offline preview never reads your vault or asks for credentials.</p></div>
+  <div class="modes">
+    <h2>Try a path</h2>
+    <button data-do="example-back"><b>01</b><span>Search and return<small>Open a plan, then go Back twice.</small></span><em>↗</em></button>
+    <button data-do="example-lock"><b>02</b><span>Return after lock<small>Try the optional shortcut from The Climb.</small></span><em>↗</em></button>
+    <button data-do="example-private"><b>03</b><span>Interrupt Ask once<small>See what disappears on screen off.</small></span><em>↗</em></button>
+  </div>
+  <div id="sim"><button data-do="off">Screen off</button><button data-do="expire">+5 minutes</button><button data-do="reset">Reset</button></div>
+  <div class="choices">
+    <label><input type="checkbox" id="motion"> Reduce motion</label>
+    <select id="theme" aria-label="Preview theme"><option value="dark">Dark</option><option value="light">Light</option><option value="amoled">AMOLED</option></select>
+  </div>
+  <p id="tip" role="status"></p>
+</aside>
+<section aria-label="Edge preview" id="phone" data-theme="dark"></section>
+</main>
+<script src="navigation.js"></script>
+<script src="review.js"></script>
+</body></html>
